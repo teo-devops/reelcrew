@@ -20,6 +20,11 @@ const STAGE_LABEL: Record<string, string> = {
   final_review: "Revisión final",
   promote_gold: "Publicando en gold",
   done: "Terminada",
+  completed: "Terminada",
+  running: "En marcha",
+  canceled: "Cancelada",
+  terminated: "Detenida",
+  timed_out: "Caducada",
   rejected: "Rechazada",
   failed: "Fallida",
   qa_passed: "QA superado",
@@ -74,4 +79,100 @@ export function kitsuProjectUrl(taskUrls: string[]): string {
     if (m) return m[1];
   }
   return "";
+}
+
+/** Estado de Temporal (job o campaña) → estado de la web, para pintarlo con StatusBadge. */
+export function execTone(s: string): TaskStatus {
+  switch (s) {
+    case "RUNNING":
+      return "running";
+    case "COMPLETED":
+      return "done";
+    case "CANCELED":
+      return "rejected";
+    case "FAILED":
+    case "TERMINATED":
+    case "TIMED_OUT":
+      return "failed";
+    default:
+      return "pending";
+  }
+}
+
+export const EXEC_LABEL: Record<string, string> = {
+  RUNNING: "En curso",
+  COMPLETED: "Terminado",
+  FAILED: "Fallido",
+  CANCELED: "Cancelado",
+  TERMINATED: "Detenido",
+  TIMED_OUT: "Caducado",
+  CONTINUED_AS_NEW: "Continuado",
+};
+export const execLabel = (s: string) => EXEC_LABEL[s] ?? s;
+
+/** Estado de un gate → estado de la web. */
+export const GATE_TONE: Record<string, TaskStatus> = {
+  pending: "awaiting_approval",
+  approved: "done",
+  rejected: "rejected",
+  timeout: "failed",
+};
+export const GATE_STATUS_LABEL: Record<string, string> = {
+  pending: "Pendiente",
+  approved: "Aprobado",
+  rejected: "Rechazado",
+  timeout: "Caducado",
+};
+
+export const CAPABILITY_LABEL: Record<string, string> = {
+  "gen.image": "Imagen generada",
+  "gen.video": "Vídeo generado",
+  "gen.voice": "Voz en off",
+  "timeline.preview": "Preview de montaje",
+  "timeline.conform": "Conformado en la NLE",
+  "render.master": "Render de master",
+  "gfx.overlay": "Grafismo (overlay)",
+  "render.master_overlay": "Master con overlay",
+};
+export const capabilityLabel = (c: string) => CAPABILITY_LABEL[c] ?? c;
+
+export const ROLE_LABEL: Record<string, string> = {
+  "creative-director": "Dirección creativa",
+  producer: "Producción",
+  "data-wrangler": "DIT / datos",
+  "story-editor": "Montaje",
+  colorist: "Color",
+  "sound-designer": "Sonido",
+  "finishing-editor": "Acabado",
+  "motion-designer": "Grafismo",
+  "genai-artist": "IA generativa",
+  "voice-artist": "Voz en off",
+  "social-strategist": "Estrategia social",
+  "qa-supervisor": "QA",
+};
+export const roleLabel = (r: string) => ROLE_LABEL[r] ?? r;
+
+export const LAYER_LABEL = { bronze: "Bronze", silver: "Silver", gold: "Gold" } as const;
+
+/** Etapas de una campaña en orden: el riel de la página de campaña y del resumen. */
+export const CAMPAIGN_STAGES = [
+  "branch",
+  "silver",
+  "creative_plan",
+  "production_plan",
+  "producing",
+  "final_review",
+  "promote_gold",
+  "done",
+] as const;
+
+/** Tiempo relativo corto («hace 5 min»). */
+export function ago(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  const rtf = new Intl.RelativeTimeFormat("es", { numeric: "auto" });
+  if (Math.abs(s) < 60) return rtf.format(-s, "second");
+  if (Math.abs(s) < 3600) return rtf.format(-Math.round(s / 60), "minute");
+  if (Math.abs(s) < 86400) return rtf.format(-Math.round(s / 3600), "hour");
+  return rtf.format(-Math.round(s / 86400), "day");
 }

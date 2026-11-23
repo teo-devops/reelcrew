@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { api, ApiError, reviewer, setReviewer } from "@/lib/api";
+import { invalidate } from "@/lib/use-api";
 import { ErrorState } from "./states";
 
 /**
@@ -38,6 +39,8 @@ export function GateDecision({
     try {
       setReviewer(name.trim());
       await api.decide(gateId, approved, notes.trim());
+      invalidate("inbox");
+      invalidate("campaigns");
       onDecided(approved);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && onStale) {

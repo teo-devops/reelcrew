@@ -44,7 +44,7 @@ src/studio/
   mcp/                 servidores MCP: studio, capabilities, medallion
   edge/                workers junto a herramientas: Resolve (conform/render/acabado), ComfyUI (GPU)
   api/                 FastAPI (campañas, gates, actividad AG-UI por SSE)
-web/                   web de revisión (Next.js): campañas, gates de texto, agentes en vivo
+web/                   web de producción (Next.js): resumen, campañas, aprobaciones, jobs, biblioteca (material, voces, plantillas, marca) y sistema (capacidades, plataformas, agentes)
 infra/compose/         entorno local completo
 infra/gpu-box/         ComfyUI + worker en máquina GPU dedicada (por defecto)
 infra/k8s/             kustomize base + overlays + componente GPU opcional + platform (Argo CD)

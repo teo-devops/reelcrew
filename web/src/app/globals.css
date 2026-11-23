@@ -29,6 +29,12 @@
   --color-status-failed-fg: var(--color-status-failed-fg);
   --color-status-rejected-bg: var(--color-status-rejected-bg);
   --color-status-rejected-fg: var(--color-status-rejected-fg);
+  --color-layer-bronze-bg: var(--color-layer-bronze-bg);
+  --color-layer-bronze-fg: var(--color-layer-bronze-fg);
+  --color-layer-silver-bg: var(--color-layer-silver-bg);
+  --color-layer-silver-fg: var(--color-layer-silver-fg);
+  --color-layer-gold-bg: var(--color-layer-gold-bg);
+  --color-layer-gold-fg: var(--color-layer-gold-fg);
 
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);
@@ -49,6 +55,7 @@
 }
 
 body {
+  -webkit-font-smoothing: antialiased;
   background: var(--color-surface-muted);
   color: var(--color-text);
   font-family: var(--font-sans);
@@ -60,6 +67,12 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
 }
 
 /* React Flow (grafo de tareas): sus colores salen del theme, no de su hoja de estilos */

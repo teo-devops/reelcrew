@@ -23,7 +23,7 @@ Brief ─▶ Plan creativo ─▶ Producción por vídeo y red ─▶ Control de
 
 | Para… | Abre | Dirección (en local) |
 |---|---|---|
-| Lanzar campañas, seguirlas y aprobar textos | **Web de revisión** | http://localhost:3001 |
+| Lanzar campañas, seguirlas, aprobar, ver jobs, material, voces, plantillas y capacidades | **Web de producción** | http://localhost:3001 |
 | Revisar vídeo fotograma a fotograma | **Kitsu** | http://localhost:8090 |
 | Ver qué hizo un agente paso a paso (equipo técnico) | **Langfuse** | http://localhost:3000 |
 

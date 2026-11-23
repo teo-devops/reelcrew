@@ -20,7 +20,7 @@ from studio.activity_feed import CHANNEL
 from studio.agui import gates_event, state_snapshot, to_agui
 from studio.config import get_settings
 from studio.models import AssetRef, Brief
-from studio.platforms import capabilities, platforms, provider_available
+from studio.platforms import capabilities, platforms, provider_available, routing
 
 log = logging.getLogger("studio.api")
 state: dict[str, Any] = {}
@@ -72,21 +72,135 @@ async def list_platforms() -> list[dict]:
              "ideal_duration_s": v.get("ideal_duration_s")} for k, v in sorted(platforms().items())]
 
 
+LAYERS = ("bronze/", "silver/", "gold/")
+
+
 @app.get("/assets")
-async def list_assets(prefix: str = Query("bronze/", description="prefijo dentro de la capa"),
+async def list_assets(prefix: str = Query("bronze/", description="prefijo: bronze/, silver/ o gold/…"),
+                      branch: str = Query("", description="rama de lakeFS (por defecto main)"),
                       limit: int = Query(200, le=1000)) -> list[dict]:
-    """Material ingestado (bronze en main) para elegir el de cada vídeo."""
-    if not prefix.startswith("bronze/"):
-        raise HTTPException(400, "Solo se puede listar bronze/ para formar un brief")
+    """Material del lago por capa. Bronze y gold se leen en main; silver, en la rama de la campaña."""
+    if not prefix.startswith(LAYERS) or ".." in prefix:
+        raise HTTPException(400, "El prefijo debe empezar por bronze/, silver/ o gold/")
+    if branch and not (branch == get_settings().lakefs_main_branch or branch.startswith("campaign-")):
+        raise HTTPException(400, "Solo se pueden listar main o ramas de campaña (campaign-<id>)")
     from studio.medallion.store import MediaStore
-    paths = await asyncio.to_thread(MediaStore().list, prefix, get_settings().lakefs_main_branch, limit)
-    return [{"path": p, "kind": _kind(p)} for p in paths]
+    ref = branch or get_settings().lakefs_main_branch
+    try:
+        paths = await asyncio.to_thread(MediaStore().list, prefix, ref, limit)
+    except Exception as e:  # noqa: BLE001 - lakeFS caído o rama inexistente
+        raise HTTPException(503, f"No se pudo listar el lago ({ref}): {e}") from e
+    return [{"path": p, "kind": _kind(p), "layer": p.split("/", 1)[0], "branch": ref} for p in paths]
 
 
 def _kind(path: str) -> str:
     ext = path.rsplit(".", 1)[-1].lower()
     return {"mov": "video", "mp4": "video", "mxf": "video", "wav": "audio", "mp3": "audio",
             "jpg": "image", "png": "image", "exr": "image"}.get(ext, "other")
+
+
+# ------------------------------------------------------------------ catálogo (solo lectura, desde config/)
+@app.get("/capabilities")
+async def list_caps() -> dict:
+    """Capacidades con todos sus proveedores: dónde corren, si facturan y si están configurados aquí."""
+    out: dict[str, Any] = {}
+    for k, v in capabilities().items():
+        out[k] = {"description": " ".join(str(v.get("description", "")).split()),
+                  "default_provider": v.get("default_provider", ""), "overflow": v.get("overflow"),
+                  "providers": {p: {"queue": spec.get("queue", ""), "activity": spec.get("activity", ""),
+                                    "templates": spec.get("templates", ""), "paid": bool(spec.get("paid")),
+                                    "requires": spec.get("requires", []), "available": provider_available(spec)}
+                                for p, spec in v.get("providers", {}).items()}}
+    return out
+
+
+@app.get("/templates")
+async def list_all_templates() -> dict:
+    """Plantillas aprobadas: de generación (gen.image/video/voice) y de grafismo (gfx.overlay)."""
+    from studio.gfx.templates import list_overlay_templates
+    from studio.integrations.templates import list_templates
+    return {"generation": list_templates(), "overlay": list_overlay_templates()}
+
+
+@app.get("/brand-kits")
+async def brand_kits() -> list[dict]:
+    """Brand kits de config/brand (colores, tipografías, movimiento). Sin rutas de fichero del servidor."""
+    import yaml
+    out = []
+    for f in sorted((get_settings().repo_root / "config" / "brand").glob("*.yaml")):
+        kit = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        fonts = {k: v for k, v in (kit.get("fonts") or {}).items() if k != "files"}
+        out.append({"id": f.stem, "name": kit.get("name", f.stem), "colors": kit.get("colors", {}),
+                    "fonts": fonts, "motion": kit.get("motion", {})})
+    return out
+
+
+def _frontmatter(text: str) -> dict[str, Any]:
+    import yaml
+    if not text.startswith("---"):
+        return {}
+    head = text.split("---", 2)[1]
+    return yaml.safe_load(head) or {}
+
+
+@app.get("/agents")
+async def agents() -> list[dict]:
+    """El equipo de agentes: rol (.claude/agents), dónde corre, modelo, MCP y skills."""
+    roles = routing().get("roles", {})
+    out = []
+    for f in sorted((get_settings().repo_root / ".claude" / "agents").glob("*.md")):
+        fm = _frontmatter(f.read_text(encoding="utf-8"))
+        name = fm.get("name", f.stem)
+        r = roles.get(name, {}) or {}
+        split = lambda v: [x.strip() for x in v.split(",")] if isinstance(v, str) else list(v or [])  # noqa: E731
+        out.append({"name": name, "description": fm.get("description", ""), "tools": split(fm.get("tools")),
+                    "skills": split(fm.get("skills")), "queue": r.get("queue", ""), "model": r.get("model", ""),
+                    "mcp": r.get("mcp", []), "providers": r.get("providers", {})})
+    return out
+
+
+@app.get("/voices")
+async def voices() -> list[dict]:
+    """Biblioteca de voces (con consentimiento). Necesita lakeFS."""
+    from studio.medallion.store import MediaStore
+    from studio.voice.library import list_voices, load_voice
+
+    def load() -> list[dict]:
+        store = MediaStore()
+        rows = []
+        for vid in list_voices(store):
+            try:
+                v = load_voice(vid, store)
+                rows.append({"id": vid, "version": v.version, "display_name": v.display_name, "accent": v.accent,
+                             "owner": v.owner, "lexicon_terms": len(v.lexicon), "error": ""})
+            except (PermissionError, KeyError, ValueError) as e:
+                rows.append({"id": vid, "version": 0, "display_name": vid, "accent": "", "owner": "",
+                             "lexicon_terms": 0, "error": str(e)})
+        return rows
+    try:
+        return await asyncio.to_thread(load)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"No se pudo leer la biblioteca de voces: {e}") from e
+
+
+# ------------------------------------------------------------------ jobs de capacidades
+@app.get("/jobs")
+async def jobs(limit: int = Query(50, le=200), campaign_id: str = "") -> list[dict]:
+    try:
+        return await studio().list_jobs(limit=limit, campaign_id=campaign_id)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"No se pudieron listar los jobs: {e}") from e
+
+
+@app.get("/jobs/{job_id}")
+async def job_detail(job_id: str) -> dict:
+    try:
+        res = await studio().get_job(job_id, 0)
+    except Exception as e:  # noqa: BLE001
+        if _not_found(e):
+            raise HTTPException(404, f"Job no encontrado: {job_id}") from e
+        raise HTTPException(503, f"No se pudo consultar el job: {e}") from e
+    return await asyncio.to_thread(_with_preview_urls, res)
 
 
 # ------------------------------------------------------------------ campañas
@@ -134,6 +248,21 @@ async def gates(campaign_id: str, all: bool = False) -> dict:  # noqa: A002
 
 
 # ------------------------------------------------------------------ gates
+@app.get("/gates")
+async def inbox(status: str = Query("pending", pattern="^(pending|all)$")) -> list[dict]:
+    """Bandeja de aprobaciones de todas las campañas en marcha (sin payload: es una lista)."""
+    rows = await studio().list_campaigns(limit=100, running_only=True)
+
+    async def of(c: dict) -> list[dict]:
+        try:
+            gs = await studio().gates(c["campaign_id"])
+        except Exception:  # noqa: BLE001 - una campaña sin worker no tumba la bandeja
+            return []
+        return [{**g.model_dump(mode="json", exclude={"payload"}), "campaign_title": c["title"]}
+                for g in gs if status == "all" or g.status == "pending"]
+    return [g for gs in await asyncio.gather(*(of(c) for c in rows)) for g in gs]
+
+
 def _with_preview_urls(payload: Any) -> Any:
     """Añade `url` (presignada) a los outputs de vídeo/imagen para poder verlos en la web."""
     def walk(x: Any) -> Any:
