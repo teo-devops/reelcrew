@@ -1,0 +1,241 @@
+# Plantilla reelkit del episodio de referencia. Los defaults son los del Reel publicado (v4).
+engine: reelkit
+description: 'Episodio «LLM → Agent → Harness»: diagramas LLM (texto→texto, modelos), AGENT (meta, memoria, tools,
+  bucle) y HARNESS (marco, permisos, límites, control). Referencia y test de regresión.'
+params:
+  hook:
+    type: object
+    description: series + nodes [[etiqueta, cue], x3]
+  blocks:
+    type: array
+    required: true
+    description: '[{key: llm|agent|harness, label, start: {word, after}}]'
+  cues:
+    type: object
+    description: 'nombre -> {word, after?, offset?} | {at: close, offset}'
+  close_card:
+    type: object
+    description: title, items [[k, v] x3], cta [guardar, seguir]
+  glossary:
+    type: object
+    description: fixes / seq_fixes / cond_fixes de la transcripción
+  overlay:
+    type: object
+    description: k (escala), top (px)
+  brand:
+    type: string
+    description: config/brand/<marca>.yaml
+defaults:
+  hook:
+    series: COLOMBIANIZANDO EL LENGUAJE DE IA & ML
+    nodes:
+    - - LLM
+      - n_llm
+    - - AGENT
+      - n_agent
+    - - HARNESS
+      - n_harness
+  blocks:
+  - key: llm
+    label: LLM
+    start:
+      word: Un
+      after: 14
+  - key: agent
+    label: AGENT
+    start:
+      word: Por
+      after: 53
+  - key: harness
+    label: HARNESS
+    start:
+      word: A estos
+      after: 88
+  close_card:
+    title: EL TRÍO DE LA IA SERIA
+    items:
+    - - LLM
+      - LENGUAJE
+    - - AGENT
+      - ACCIÓN
+    - - HARNESS
+      - CONTROL
+    cta:
+    - GUÁRDALO
+    - SÍGUEME
+  cues:
+    n_llm:
+      word: LLM
+    n_agent:
+      word: agente
+    n_harness:
+      word: IA.
+    llm_text:
+      word: entrenado
+    llm_det:
+      word: determinista.
+      after: 40
+    llm_locked:
+      word: capaces
+    m_anthropic:
+      word: Anthropic,
+    m_openai:
+      word: OpenAI,
+    m_deepseek:
+      word: DeepSeek,
+    m_qwen:
+      word: Qwen,
+    m_opus:
+      word: Opus
+    m_fable:
+      word: Fable
+    m_astra:
+      word: Astra,
+    m_gemini:
+      word: Gemini,
+    m_out:
+      word: Estos
+    meta:
+      word: dote
+    memoria:
+      word: habilidades
+      after: 50
+      offset: 0.35
+    tools:
+      word: doy
+      after: 50
+    world:
+      word: large language
+      after: 55
+    loop:
+      word: operar.
+    same:
+      word: mismos
+      after: 55
+    fw_langgraph:
+      word: LangGraph,
+    fw_google:
+      word: Google,
+    fw_anthropic:
+      word: Anthropic
+      after: 60
+    detok:
+      word: determinista
+      after: 68
+    err:
+      word: equivocarse
+    billete:
+      word: billete.
+    misma:
+      word: misma
+      after: 80
+    frame:
+      word: arnés.
+    box:
+      word: caja
+    perm:
+      word: capacidades
+    medir:
+      word: medir,
+    ctrl:
+      word: controlar
+    ver:
+      word: ver
+      after: 100
+    lim:
+      word: sin
+      after: 100
+    sum:
+      at: close
+      offset: 0.0
+    cta:
+      at: close
+      offset: 0.4
+  keywords:
+  - llm
+  - agente
+  - large language model
+  - modelo fundacional
+  - modelos fundacionales
+  - deterministas
+  - determinista
+  - programación agéntica
+  - ia agéntica
+  - habilidades
+  - mismos resultados
+  - arnés
+  - medir
+  - controlar
+  - langgraph
+  - frameworks
+  - misma manera
+  colombian:
+  - parce
+  - bejuco
+  - billete
+  - ahorita
+  - en fin
+  glue:
+  - modelo de lenguaje
+  - modelos de lenguaje
+  - tiempo y billete
+  - ver de cerca
+  close_after_last_word: 0.05
+  glossary:
+    fixes:
+      Parece: Parce,
+      antrópico,: Anthropic,
+      peneal,: OpenAI,
+      Queen,: Qwen,
+      diabilidades: habilidades
+      dot: dote
+      archerenguaje: large language
+      framos: frameworks
+      LandGraph,: LangGraph,
+      fundación.: fundacional.
+      ARNES.: arnés.
+      ARNES: arnés
+      equivocarse,: equivocarse
+    seq_fixes:
+    - match:
+      - dotar
+      - los
+      - diabilidades
+      replace:
+      - dotarlos
+      - de
+      - habilidades
+    - match:
+      - Antropiq
+      - y
+      - en
+      replace:
+      - Google,
+      - Anthropic
+      - tiene
+    - match:
+      - Y
+      - esto
+      - porque
+      - es
+      - importante,
+      replace:
+      - ¿Y
+      - null
+      - por qué
+      - null
+      - importante?
+    - match:
+      - Pero
+      - como
+      replace:
+      - Pero,
+      - ¿cómo
+    cond_fixes:
+    - word: Estos
+      after: 85
+      replace: A estos
+  overlay:
+    k: 0.62
+    top: 182
+  brand: colombianizando

@@ -26,8 +26,9 @@ roles:
   # Acabado: sesión interactiva con la NLE -> el agente corre en la workstation.
   colorist:           {queue: resolve-edge,  model: default,  mcp: [medallion, capabilities, davinci-resolve]}
   sound-designer:     {queue: resolve-edge,  model: default,  mcp: [medallion, capabilities, davinci-resolve]}
-  motion-designer:    {queue: resolve-edge,  model: default,  mcp: [medallion, capabilities, davinci-resolve]}
   finishing-editor:   {queue: resolve-edge,  model: default,  mcp: [medallion, capabilities, davinci-resolve]}
+  # Grafismo como capa (overlay con alfa vía gfx.overlay): no necesita la NLE, corre en el cluster.
+  motion-designer:    {queue: studio-agents, model: default,  mcp: [medallion, capabilities]}
   # La GPU la usa vía jobs: el agente puede estar en cualquier sitio.
   genai-artist:       {queue: studio-agents, model: default,  mcp: [medallion, capabilities]}
   voice-artist:       {queue: studio-agents, model: default,  mcp: [medallion, capabilities]}

@@ -1,0 +1,33 @@
+# Brand kit «Colombianizando el Lenguaje de IA & ML».
+# Fuente única de colores, tipografías y movimiento para grafismo (motion-designer, thumbnails, QA de marca).
+name: Colombianizando el Lenguaje de IA & ML
+colors:
+  accent_tech:  "#2EE6FF"   # conceptos técnicos, bordes activos, glow, contador
+  accent_local: "#FFD43B"   # expresiones locales, CTA, número del contador, avisos
+  text:         "#F5F7FA"
+  muted:        "#8F9BB3"
+  ink:          "#080D17"   # fondo de tarjetas (al 74 % sobre el vídeo)
+  card:         "#121A2B"
+  ok:           "#3DDC97"   # solo estados correctos
+  error:        "#FF5C5F"   # solo errores / bloqueos
+fonts:
+  display: Inter Black
+  heading: Inter ExtraBold
+  body: Inter
+  mono: DejaVu Sans Mono
+  files:                        # para subtítulos/medición de texto fuera de cairo
+    display: /usr/share/fonts/opentype/inter/Inter-Black.otf
+motion:
+  enter_ms: 180
+  pop_ms: 200
+  overshoot: 1.25
+  panel_slide_px: 90
+  counter_slide_px: 50
+  anticipate_ms: 100
+  loop_period_s: 1.4
+overlay:
+  k: 0.62          # escala de la tarjeta de paneles
+  top: 182         # borde superior (px, 1080x1920)
+  card_alpha: 0.74
+  face_zone: [545, 1345]
+  subtitle_band: [1380, 1560]

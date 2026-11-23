@@ -16,6 +16,12 @@ description: Principios de ritmo, hooks y retención para vídeo corto en redes.
 - Un mensaje por pieza; payoff antes del 80 % de la duración; CTA breve al final.
 - Diseña para el **loop** en Reels/Shorts: el último frame enlaza con el primero.
 
+## Patrón explainer «A → B → C» (de menos a más)
+- Gancho 0-3 s con la tesis y los tres conceptos conectados (badge A → B → C).
+- Un bloque por concepto con contador visible 1/3 · 2/3 · 3/3: el espectador sabe cuánto falta.
+- Cada bloque construye sobre el anterior (lo que entra se queda); el payoff es el tercero.
+- Cierre con tarjeta resumen en una línea + CTA (guardar / seguir). Grafismo: skill `motion-graphics-overlay`.
+
 ## Sonido
 - El primer sonido es parte del hook (impacto, palabra clave, música con ataque).
 - Subtítulos siempre: gran parte del consumo es sin sonido.

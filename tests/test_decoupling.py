@@ -54,10 +54,12 @@ def test_only_finishing_roles_get_native_nle_mcp():
 def test_capability_activities_are_implemented():
     from studio.edge.cloud_gen_worker import higgsfield_generate, runpod_comfy_generate
     from studio.edge.comfy_worker import comfy_generate
+    from studio.edge.gfx_worker import render_master_ffmpeg, render_overlay_hyperframes, render_overlay_reelkit
     from studio.edge.resolve_adapter import conform_otio_resolve, render_resolve
     from studio.timeline.ffmpeg_conform import conform_otio_ffmpeg
     impl = {f.__name__ for f in (comfy_generate, conform_otio_resolve, render_resolve, conform_otio_ffmpeg,
-                                 higgsfield_generate, runpod_comfy_generate)}
+                                 higgsfield_generate, runpod_comfy_generate, render_overlay_reelkit,
+                                 render_overlay_hyperframes, render_master_ffmpeg)}
     for spec in capabilities().values():
         for p in spec["providers"].values():
             assert p["activity"] in impl, f"activity '{p['activity']}' sin adaptador"

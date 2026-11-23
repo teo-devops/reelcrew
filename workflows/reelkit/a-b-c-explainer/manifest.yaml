@@ -1,0 +1,21 @@
+# Plantilla genérica: el motion-designer solo rellena parámetros (sin código por episodio).
+engine: reelkit
+description: "Explainer A → B → C: gancho con tres nodos, un panel por concepto (título + hasta 4 puntos que entran con su palabra), contador 1/3-3/3 y tarjeta resumen con CTA."
+params:
+  hook:       {type: object, required: true, description: "series (texto pequeño) + nodes [[ETIQUETA, cue] x3]"}
+  blocks:     {type: array, required: true,
+               description: "[{key: b1|b2|b3, label (contador), start: {word, after}, title, subtitle?, points: [{text, cue, tone?: tech|local|ok|error}]}]"}
+  cues:       {type: object, required: true, description: "nombre -> {word, after?, offset?} | {at: close, offset}"}
+  close_card: {type: object, required: true, description: "title, items [[ETIQUETA, VALOR] x3], cta [GUARDAR, SEGUIR]"}
+  glossary:   {type: object, description: "fixes / seq_fixes / cond_fixes"}
+  keywords:   {type: array, description: "términos técnicos (no se parten en subtítulos)"}
+  colombian:  {type: array, description: "expresiones locales"}
+  overlay:    {type: object, description: "k (escala, 0.62), top (px, 182)"}
+  brand:      {type: string, description: "config/brand/<marca>.yaml"}
+defaults:
+  brand: colombianizando
+  close_after_last_word: 0.05
+  overlay: {k: 0.62, top: 182}
+  cues:
+    sum: {at: close, offset: 0.0}
+    cta: {at: close, offset: 0.4}

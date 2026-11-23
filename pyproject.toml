@@ -25,6 +25,7 @@ dependencies = [
 
 [project.optional-dependencies]
 enrich = ["scenedetect[opencv]>=0.6", "faster-whisper>=1.1"]
+gfx = ["pycairo>=1.25", "numpy>=1.26", "pillow>=10"]     # grafismo reelkit (cola studio-media)
 kitsu = ["gazu>=1.0"]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13"]
 
@@ -38,6 +39,7 @@ studio-capabilities-mcp = "studio.mcp.capabilities_server:main"
 studio-comfy-edge = "studio.edge.comfy_worker:main"
 studio-kitsu-bridge = "studio.edge.kitsu_bridge:main"
 studio-cloud-gen = "studio.edge.cloud_gen_worker:main"
+studio-gfx-html = "studio.edge.gfx_worker:main"
 medallion-mcp = "studio.mcp.medallion_server:main"
 studio-voice = "studio.voice.cli:main"
 

@@ -18,6 +18,8 @@ description: Convierte un brief de marketing/creativo en un CreativePlan con con
 5. **Hook** por entregable: describe frame 1, primera frase/texto y el sonido de arranque.
 6. **Beats**: 3-6 beats con duración aproximada que sume la duración objetivo.
 7. **Look & sonido**: 3 adjetivos + referencias concretas (paleta, contraste, grano; ritmo musical, BPM).
+7b. **Modo de edición** por entregable: `edit_mode: overlay_on_base` + `base_asset` cuando el material ya
+   llega montado (solo grafismo como capa, la base no se toca); `full_edit` en el resto.
 8. **Riesgos y plan B**: falta de planos, derechos, claims. Marca `needs_genai` si el plan B es generativo.
 9. **Voz en off**: marca `needs_voiceover` si el entregable lleva locución generada. Solo con la voz del
    brief (`voice_id`), que debe estar en la biblioteca con consentimiento; si no hay, la locución es humana.

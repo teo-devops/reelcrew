@@ -18,3 +18,10 @@ Genera también `captions.srt` desde la transcripción corregida para subirlo co
 
 ## Verificación
 Exporta un frame por cada bloque de subtítulo y comprueba visualmente que no invade la safe zone.
+
+## Base con subtítulos quemados
+Si el material ya llega montado con subtítulos quemados (p. ej. una base editada por el talento):
+- Se respetan: no se generan otros quemados ni se borran, recortan o desplazan los existentes.
+- Los subtítulos son un **overlay encima del film**, nunca una franja reservada a la que se aparta el
+  contenido: el grafismo nuevo se coloca fuera de su franja (≈ y 1380-1560 en 1080×1920).
+- El SRT/VTT nativo sigue siendo recomendable: genéralo desde la transcripción corregida.

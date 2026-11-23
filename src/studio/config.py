@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     queue_agents: str = "studio-agents"          # agentes LLM genéricos (CPU)
     queue_media: str = "studio-media"            # ffmpeg / enriquecimiento (CPU/GPU)
     queue_resolve: str = "resolve-edge"          # workstations con DaVinci Resolve Studio
+    queue_gfx_html: str = "gfx-html"             # overlays HTML (HyperFrames): Node 22 + Chromium
 
     # --- Almacenamiento medallón (S3 + lakeFS) ---
     s3_endpoint: str = "http://localhost:8333"
@@ -62,6 +63,8 @@ class Settings(BaseSettings):
     runpod_endpoint_video: str = ""              # id del endpoint serverless worker-comfyui para vídeo
     runpod_endpoint_voice: str = ""              # id del endpoint serverless worker-comfyui para voz
     runpod_base_url: str = "https://api.runpod.ai/v2"
+    # --- Grafismo ---
+    gfx_html_enabled: bool = False               # hay worker gfx-html (HyperFrames): ofrece ese proveedor
     resolve_mcp_command: str = "python"
     resolve_mcp_args: str = ""                   # p.ej. "/opt/davinci-resolve-mcp/src/server.py"
 

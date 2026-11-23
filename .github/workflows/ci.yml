@@ -9,8 +9,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: uv sync --extra dev
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-inter fonts-dejavu-core libcairo2-dev pkg-config
+      - run: uv sync --extra dev --extra gfx
       - run: uv run ruff check src tests
       - run: uv run pytest -q          # incluye test e2e del orquestador con Temporal time-skipping
 
@@ -29,3 +29,10 @@ jobs:
           file: infra/docker/Dockerfile
           push: true
           tags: ghcr.io/${{ github.repository }}:${{ github.sha }},ghcr.io/${{ github.repository }}:latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          target: gfx-html
+          push: true
+          tags: ghcr.io/${{ github.repository }}-gfx-html:${{ github.sha }},ghcr.io/${{ github.repository }}-gfx-html:latest

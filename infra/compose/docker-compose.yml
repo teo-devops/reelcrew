@@ -222,4 +222,18 @@ services:
       STUDIO_TEMPORAL_ADDRESS: temporal:7233
       STUDIO_LAKEFS_ENDPOINT: http://lakefs:8000
 
+  # Overlays HTML con HyperFrames (gfx.overlay, proveedor hyperframes). Opcional:
+  #   docker compose --profile hyperframes up -d   y   STUDIO_GFX_HTML_ENABLED=true en .env
+  worker-gfx-html:
+    <<: *app
+    profiles: [hyperframes]
+    build: {context: ../.., dockerfile: infra/docker/Dockerfile, target: gfx-html}
+    command: ["studio-gfx-html"]
+    shm_size: 2gb
+    environment:
+      STUDIO_WORKER_QUEUE: gfx-html
+      STUDIO_TEMPORAL_ADDRESS: temporal:7233
+      STUDIO_LAKEFS_ENDPOINT: http://lakefs:8000
+      HYPERFRAMES_NO_TELEMETRY: "1"
+
 volumes: {pg: {}, temporal: {}, s3: {}, comfy-out: {}, clickhouse: {}, kitsu: {}, kitsu-previews: {}}

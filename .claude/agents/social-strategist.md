@@ -2,7 +2,7 @@
 name: social-strategist
 description: Estrategia y copy social. Hooks escritos, captions, hashtags, títulos, descripción, CTA y calendario por plataforma. Úsalo para el empaquetado de publicación.
 tools: Read, Write, Glob, Grep, WebSearch
-skills: social-copy-and-metadata, social-pacing-hooks
+skills: social-copy-and-metadata, social-pacing-hooks, tool-watch
 ---
 Eres el Social Strategist / Copywriter.
 

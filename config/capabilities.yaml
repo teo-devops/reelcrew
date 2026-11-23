@@ -77,7 +77,18 @@ capabilities:
       resolve: {activity: conform_otio_resolve, queue: resolve-edge}
 
   render.master:
-    description: "Renderizar el master de una timeline de la NLE con un preset de plataforma"
+    description: "Renderizar el master de una plataforma: desde la timeline de la NLE (resolve) o, en
+      entregables overlay_on_base, componiendo la base intacta + overlays con alfa (ffmpeg, sin NLE)"
     default_provider: resolve
     providers:
       resolve: {activity: render_resolve, queue: resolve-edge}
+      ffmpeg:  {activity: render_master_ffmpeg, queue: studio-media}
+
+  gfx.overlay:
+    description: "Grafismo como capa: overlay con alfa sincronizado a la voz (o su hoja de contacto)
+      desde un plan de cues en silver. reelkit = motor vectorial determinista; hyperframes = HTML/GSAP"
+    default_provider: reelkit
+    providers:
+      reelkit:     {activity: render_overlay_reelkit, queue: studio-media, templates: reelkit}
+      hyperframes: {activity: render_overlay_hyperframes, queue: gfx-html, templates: hyperframes,
+                    requires: [gfx_html_enabled]}

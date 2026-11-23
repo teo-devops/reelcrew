@@ -11,7 +11,10 @@ eso es config/capabilities.yaml.
 
 from __future__ import annotations
 
+import json
 import os
+import tempfile
+from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
@@ -156,6 +159,72 @@ async def render_master(nle_project: str, timeline_name: str, platform: str, out
     return await _run("render.master", {"nle_project": nle_project, "timeline_name": timeline_name,
                                         "platform": platform, "out_path": out_path},
                       branch, provider=provider, wait_s=wait_s)
+
+
+# ---------------------------------------------------------------- grafismo (gfx.overlay)
+@server.tool()
+def list_overlay_templates() -> dict[str, Any]:
+    """Plantillas de grafismo aprobadas (workflows/reelkit, workflows/hyperframes): motor, descripción y
+    parámetros. Rellena parámetros; no edites paneles desde un job."""
+    from studio.gfx.templates import list_overlay_templates as _list
+    return _list()
+
+
+@server.tool()
+def plan_overlay(template: str, params: dict[str, Any], transcript_path: str, base_path: str, branch: str,
+                 out_path: str, duration_s: float | None = None) -> dict[str, Any]:
+    """Crea el plan de un overlay (segmentos 1/3-3/3, cues por palabra, golpes de subtítulo) desde la
+    transcripción de silver y lo guarda en out_path (silver/{campaign}/{deliverable}/gfx/plan_v{n}.json),
+    con su .srt al lado. Determinista y rápido: no renderiza. Un cue sin palabra falla con el motivo.
+    duration_s: duración de la base si la transcripción no la trae."""
+    from studio.gfx.plan import make_plan, srt, summary
+    from studio.medallion.layers import layer_of
+    from studio.models import AssetRef
+
+    store = _store()
+    with tempfile.TemporaryDirectory() as tmp:
+        tpath = store.get_file(AssetRef(layer=layer_of(transcript_path), path=transcript_path, branch=branch),
+                               Path(tmp) / "transcript.json")
+        transcript = json.loads(tpath.read_text(encoding="utf-8"))
+    plan = make_plan(template, params, transcript, duration_s,
+                     sources={"transcript": transcript_path, "base": base_path})
+    store.put_json(plan, out_path, branch)
+    srt_path = out_path.rsplit(".", 1)[0] + ".srt"
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "captions.srt"
+        f.write_text(srt(plan), encoding="utf-8")
+        store.put_file(f, srt_path, branch, "other")
+    store.commit(branch, f"[{ROLE}] plan de grafismo {out_path}", {"template": template})
+    return {**summary(plan), "plan_path": out_path, "srt_path": srt_path}
+
+
+@server.tool()
+async def overlay_stills(plan_path: str, base_path: str, times: list[float], branch: str, out_path: str,
+                         wait_s: float = 180) -> dict:
+    """Hoja de contacto: un fotograma por tiempo con el overlay compuesto sobre la base (PNG en out_path).
+    Es lo que se revisa en el gate de storyboard: compruébala antes de render_overlay."""
+    return await _run("gfx.overlay", {"mode": "stills", "plan_path": plan_path, "base_path": base_path,
+                                      "times": times, "out_path": out_path}, branch, wait_s=wait_s)
+
+
+@server.tool()
+async def render_overlay(plan_path: str, branch: str, out_path: str, format: str = "mov",
+                         provider: str | None = None, project: str = "", wait_s: float = 600) -> dict:
+    """Renderiza el overlay con alfa (gfx.overlay): mov = QuickTime Animation (lo lee la NLE), webm = VP9.
+    provider: vacío = reelkit (plan_path); "hyperframes" = proyecto HyperFrames en `project`."""
+    params: dict[str, Any] = {"plan_path": plan_path, "out_path": out_path, "format": format}
+    if provider == "hyperframes":
+        params = {"project": project, "out_path": out_path, "format": format}
+    return await _run("gfx.overlay", params, branch, provider=provider, wait_s=wait_s)
+
+
+@server.tool()
+async def render_master_overlay(base_path: str, overlays: list[dict[str, Any]], platform: str, out_path: str,
+                                branch: str, wait_s: float = 900) -> dict:
+    """Master de un entregable overlay_on_base (render.master, proveedor ffmpeg): base intacta + overlays
+    [{path, start}] con alfa, una sola compresión, preset y loudness de la plataforma. Devuelve medidas."""
+    return await _run("render.master", {"base_path": base_path, "overlays": overlays, "platform": platform,
+                                        "out_path": out_path}, branch, provider="ffmpeg", wait_s=wait_s)
 
 
 @server.tool()
