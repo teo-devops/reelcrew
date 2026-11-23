@@ -50,6 +50,14 @@ Abre el repo en Claude Code o añade los MCP de `.mcp.json` a Claude Desktop. Ej
 - "Rechaza el picture lock del TikTok: el hook tarda demasiado, empieza en el plano del salto"
 - "Usa el rol colorist para proponerme 3 looks sobre el plano héroe" (subagente local)
 
+## 3b. Operar con IA
+`studio-ops` (en `.mcp.json`) da a Claude el diagnóstico de la instalación, de solo lectura: salud de
+dependencias, colas sin worker, workflows atascados y por qué falló uno, overlays, pods, eventos y logs
+de Kubernetes. Las skills `ops-desplegar` y `ops-operar` le dicen cómo desplegar y cómo diagnosticar.
+- "¿Está todo bien?" · "¿Por qué no avanza cmp-xxxx?" · "Despliégalo en mi kind con el overlay dev"
+- Sin IA: `uv run studio-doctor` (sale con 1 si algo falla), `studio-doctor stuck`,
+  `studio-doctor explain <workflow_id>`, la API `GET /ops/health` y la web en Sistema → Salud.
+
 ## 4. Kubernetes (producción)
 **Guía completa por modo (cloud, servidores propios, híbrido), proveedores de generación y Claude vía
 Bedrock/Vertex: [DEPLOYMENT.md](DEPLOYMENT.md).**

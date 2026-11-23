@@ -6,7 +6,8 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
 
 ## Mapa
 - `.claude/agents/` → roles del equipo (prompt + tools + skills). Un fichero = un rol.
-- `.claude/skills/` → conocimiento del oficio (neutral) + `tool-*` (cómo se hace en cada herramienta).
+- `.claude/skills/` → conocimiento del oficio (neutral) + `tool-*` (cómo se hace en cada herramienta)
+  + `ops-*` (operar y desplegar la propia plataforma: `ops-operar`, `ops-desplegar`).
 - `config/capabilities.yaml` → capacidad (gen.video, timeline.conform...) → proveedores → cola/máquina,
   desborde a GPU en la nube. Proveedor: explícito > campaña > rol > plantilla > por defecto.
 - `config/platforms.yaml` → specs técnicas por red social (fuente única para QA y render).
@@ -23,6 +24,8 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
   (Higgsfield, RunPod) y puente Kitsu.
 - `src/studio/llm.py` → Claude vía API de Anthropic, Bedrock o Vertex. `docs/DEPLOYMENT.md` → cloud,
   servidores propios o híbrido.
+- `src/studio/ops/` → diagnóstico de la instalación (una fuente): CLI `studio-doctor`, API `/ops/*`, MCP
+  `studio-ops` (solo lectura) y la página Sistema → Salud.
 - `src/studio/telemetry.py` · `activity_feed.py` · `agui.py` → trazas OTel, actividad en vivo, eventos AG-UI.
 - `web/` → web de producción (Next.js): una página por tema (Producción · Biblioteca · Sistema). Valores visuales solo en `web/src/styles/theme.css`; piezas
   compartidas en `web/src/components/studio/`.
@@ -32,7 +35,8 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
 2. Cada campaña trabaja en su rama de lakeFS `campaign-<id>`; nunca escribas en `main` a mano.
 3. Lo determinista (medir, convertir, validar) se hace con herramientas, no "a ojo" por un LLM.
 4. Cita siempre assets por ruta lakeFS y timecode en segundos.
-5. Ni roles ni skills de oficio nombran aplicaciones: piden capacidades. Lo específico vive en `tool-*`.
+5. Ni roles ni skills de oficio nombran aplicaciones: piden capacidades. Lo específico vive en `tool-*`
+   (y la operación de la plataforma, en `ops-*`).
 6. El montaje se entrega como OTIO; la NLE solo entra en el acabado.
 7. Idioma de trabajo: español; copy en el idioma que pida el brief.
 8. Una campaña puede tener varios vídeos (`Brief.videos`, cada uno con su temática): todo entregable

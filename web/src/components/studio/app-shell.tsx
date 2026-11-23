@@ -1,5 +1,6 @@
 "use client";
 import {
+  Activity,
   Bot,
   Boxes,
   CircleCheckBig,
@@ -51,6 +52,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: "/capabilities", label: "Capacidades", icon: Cpu },
       { href: "/platforms", label: "Plataformas", icon: MonitorSmartphone },
       { href: "/agents", label: "Agentes", icon: Bot },
+      { href: "/health", label: "Salud", icon: Activity },
     ],
   },
 ];

@@ -234,3 +234,22 @@ export interface LakeAsset {
   layer: "bronze" | "silver" | "gold";
   branch: string;
 }
+
+export type HealthStatus = "ok" | "warn" | "fail" | "skip";
+
+export interface HealthCheck {
+  id: string;
+  area: string;
+  status: HealthStatus;
+  summary: string;
+  detail: Record<string, unknown>;
+  hint: string;
+}
+
+export interface HealthReport {
+  status: HealthStatus;
+  at: string;
+  duration_ms: number;
+  counts: Record<HealthStatus, number>;
+  checks: HealthCheck[];
+}

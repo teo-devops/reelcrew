@@ -7,7 +7,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
 import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Query, Request
@@ -201,6 +201,37 @@ async def job_detail(job_id: str) -> dict:
             raise HTTPException(404, f"Job no encontrado: {job_id}") from e
         raise HTTPException(503, f"No se pudo consultar el job: {e}") from e
     return await asyncio.to_thread(_with_preview_urls, res)
+
+
+# ------------------------------------------------------------------ operación (solo lectura)
+@app.get("/ops/health")
+async def ops_health(area: Annotated[list[str] | None, Query()] = None) -> dict:
+    """Salud de la instalación (lo mismo que `studio-doctor` y la tool `doctor` del MCP studio-ops)."""
+    from studio.ops.checks import run_checks
+    return (await run_checks(set(area) if area else None)).model_dump()
+
+
+@app.get("/ops/stuck")
+async def ops_stuck(older_than_s: int = Query(900, ge=60)) -> list[dict]:
+    from studio.ops.temporal import client_or_none, stuck
+    client, err = await client_or_none()
+    if client is None:
+        raise HTTPException(503, f"Temporal no responde: {err}")
+    return await stuck(client, older_than_s)
+
+
+@app.get("/ops/workflows/{workflow_id}")
+async def ops_explain(workflow_id: str) -> dict:
+    from studio.ops.temporal import client_or_none, explain
+    client, err = await client_or_none()
+    if client is None:
+        raise HTTPException(503, f"Temporal no responde: {err}")
+    try:
+        return await explain(client, workflow_id)
+    except Exception as e:  # noqa: BLE001
+        if _not_found(e):
+            raise HTTPException(404, f"Workflow no encontrado: {workflow_id}") from e
+        raise HTTPException(503, f"No se pudo consultar el workflow: {e}") from e
 
 
 # ------------------------------------------------------------------ campañas
