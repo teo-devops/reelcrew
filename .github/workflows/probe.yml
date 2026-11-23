@@ -1,5 +1,8 @@
-name: probe
-on: push
+name: probe-on
+on:
+  push: {branches: [main, ci-probe]}
+  pull_request:
+
 jobs:
   hola:
     runs-on: ubuntu-latest
