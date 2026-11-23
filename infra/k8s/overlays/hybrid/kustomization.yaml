@@ -1,0 +1,9 @@
+# Híbrido: orquestación, API, web y agentes en Kubernetes gestionado; GPUs propias (infra/gpu-box) y
+# workstations con la NLE se conectan como workers edge SALIENTES hacia Temporal (Temporal Cloud o tu
+# Temporal expuesto con mTLS) y hacia lakeFS (ingress HTTPS). Sin puertos abiertos en la oficina.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: studio
+resources: [../cloud]
+components:
+  - ../../components/temporal-cloud

@@ -1,0 +1,24 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+*.egg-info/
+# media local: nunca al repo, va al lago (lakeFS)
+media/
+*.mov
+*.mp4
+*.braw
+*.r3d
+*.mxf
+*.wav
+.claude/settings.local.json
+
+# local
+.idea/
+node_modules/
+.next/
+Claude outputs/

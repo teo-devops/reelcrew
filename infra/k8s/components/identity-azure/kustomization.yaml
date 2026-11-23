@@ -1,0 +1,14 @@
+# AKS: Microsoft Entra Workload ID. Identidad gestionada con acceso a Blob Storage (lakeFS) y Key Vault.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: {kind: ServiceAccount, name: studio}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value: {azure.workload.identity/client-id: "<MANAGED_IDENTITY_CLIENT_ID>"}
+  - target: {kind: Deployment}
+    patch: |-
+      - op: add
+        path: /spec/template/metadata/labels/azure.workload.identity~1use
+        value: "true"

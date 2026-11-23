@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-comfy-remote
+  labels: {app: worker-comfy-remote}
+spec:
+  replicas: 1                 # = nº de ComfyUI remotos (una GPU remota atiende un job a la vez)
+  selector: {matchLabels: {app: worker-comfy-remote}}
+  template:
+    metadata: {labels: {app: worker-comfy-remote}}
+    spec:
+      serviceAccountName: studio
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: worker
+          image: studio-agents
+          command: ["studio-comfy-edge"]
+          env: [{name: STUDIO_WORKER_QUEUE, value: comfy-remote}]
+          envFrom:
+            - {configMapRef: {name: studio-config}}
+            - {secretRef: {name: studio-secrets}}
+            - {secretRef: {name: studio-comfy-remote, optional: true}}   # STUDIO_COMFYUI_HEADERS si el proxy pide auth
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {memory: 4Gi}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 50Gi}}]

@@ -1,0 +1,225 @@
+# Entorno local completo: `make up && make init`
+#   Web revisión -> http://localhost:3001   (campañas, gates de texto, agentes en vivo)
+#   Temporal UI  -> http://localhost:8233
+#   lakeFS UI    -> http://localhost:8000   (admin / claves de .env)
+#   Langfuse     -> http://localhost:3000   (trazas de agentes; usuario de .env)
+#   Kitsu        -> http://localhost:8090   (revisión de media; admin@example.com / mysecretpassword)
+#   API          -> http://localhost:8080/docs
+#   ComfyUI      -> http://localhost:8188   (perfil gpu: `make up-gpu`, incluye su worker edge)
+name: studio-agents
+
+x-app: &app
+  build: {context: ../.., dockerfile: infra/docker/Dockerfile}
+  env_file: ../../.env
+  environment:
+    STUDIO_TEMPORAL_ADDRESS: temporal:7233
+    STUDIO_LAKEFS_ENDPOINT: http://lakefs:8000
+    STUDIO_DATABASE_URL: postgresql://studio:studio@postgres:5432/studio
+    # Trazas -> Langfuse (OTLP), dirección interna. COMPOSE_OTEL_ENDPOINT= (vacío) las desactiva.
+    STUDIO_OTEL_ENDPOINT: ${COMPOSE_OTEL_ENDPOINT-http://langfuse-web:3000/api/public/otel}
+    STUDIO_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-pk-lf-studio}
+    STUDIO_LANGFUSE_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-sk-lf-studio}
+    STUDIO_LANGFUSE_PROJECT_ID: ${LANGFUSE_INIT_PROJECT_ID:-studio}
+    # Revisión de media en Kitsu, dirección interna. COMPOSE_KITSU_URL= (vacío) = todo en la web.
+    STUDIO_KITSU_URL: ${COMPOSE_KITSU_URL-http://kitsu}
+    STUDIO_KITSU_USER: ${STUDIO_KITSU_USER:-admin@example.com}
+    STUDIO_KITSU_PASSWORD: ${STUDIO_KITSU_PASSWORD:-mysecretpassword}
+  depends_on: [temporal, lakefs]
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: studio
+      POSTGRES_PASSWORD: studio
+      POSTGRES_DB: studio
+    volumes: [pg:/var/lib/postgresql/data, ./init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro]
+    ports: ["5432:5432"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U studio"], interval: 5s, retries: 20}
+
+  temporal:
+    image: temporalio/temporal:latest
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--namespace", "studio",
+              # La imagen corre como uid 1000 (temporal): el volumen va sobre su home para heredar dueño
+              "--db-filename", "/home/temporal/temporal.db",
+              # Filtros de Temporal UI (los usa studio; en k8s se registran con `temporal operator`)
+              "--search-attribute", "CampaignId=Keyword", "--search-attribute", "VideoId=Keyword",
+              "--search-attribute", "Platform=Keyword", "--search-attribute", "Stage=Keyword"]
+    # Ojo: con `start-dev` las colas comfy-*, resolve-edge y gen-cloud las atienden workers que se
+    # conectan a este puerto 7233. En producción híbrida usa Temporal Cloud o TLS (docs/DEPLOYMENT.md).
+    volumes: [temporal:/home/temporal]
+    ports: ["7233:7233", "8233:8233"]
+
+  s3:   # Object storage S3-compatible para dev. En prod: S3/GCS/Azure o Ceph RGW (Rook).
+    image: chrislusf/seaweedfs:latest
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json"]
+    volumes: [s3:/data, ./seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro]
+    ports: ["8333:8333"]
+
+  lakefs:
+    image: treeverse/lakefs:latest
+    depends_on:
+      postgres: {condition: service_healthy}
+      s3: {condition: service_started}
+    environment:
+      LAKEFS_DATABASE_TYPE: postgres
+      LAKEFS_DATABASE_POSTGRES_CONNECTION_STRING: postgres://studio:studio@postgres:5432/lakefs?sslmode=disable
+      LAKEFS_AUTH_ENCRYPT_SECRET_KEY: change-me-in-prod
+      LAKEFS_BLOCKSTORE_TYPE: s3
+      LAKEFS_BLOCKSTORE_S3_ENDPOINT: http://s3:8333
+      LAKEFS_BLOCKSTORE_S3_FORCE_PATH_STYLE: "true"
+      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_ACCESS_KEY_ID: studio
+      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_SECRET_ACCESS_KEY: studio-secret
+      LAKEFS_INSTALLATION_USER_NAME: admin
+      LAKEFS_INSTALLATION_ACCESS_KEY_ID: ${STUDIO_LAKEFS_ACCESS_KEY}
+      LAKEFS_INSTALLATION_SECRET_ACCESS_KEY: ${STUDIO_LAKEFS_SECRET_KEY}
+    ports: ["8000:8000"]
+
+  # GPU local de desarrollo (perfil gpu). En producción: infra/gpu-box o el componente k8s opcional.
+  comfyui:
+    profiles: [gpu]
+    image: ${COMFYUI_IMAGE:-ghcr.io/your-org/comfyui:latest}   # construye la tuya con tus custom nodes
+    ports: ["127.0.0.1:8188:8188"]                               # solo para uso interactivo local
+    volumes: ["${MODELS_DIR:-./models}:/opt/ComfyUI/models:ro", comfy-out:/opt/ComfyUI/output]
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+
+  comfy-worker:
+    <<: *app
+    profiles: [gpu]
+    command: ["studio-comfy-edge"]
+    environment:
+      STUDIO_WORKER_QUEUE: comfy-image      # en dev una sola GPU atiende imagen; cambia a comfy-video si quieres
+      STUDIO_COMFYUI_URL: http://comfyui:8188
+      STUDIO_TEMPORAL_ADDRESS: temporal:7233
+      STUDIO_LAKEFS_ENDPOINT: http://lakefs:8000
+    depends_on: [comfyui, temporal, lakefs]
+
+  # Voz en off (gen.voice): segundo worker contra el MISMO ComfyUI. El modelo de voz ocupa ~8 GB y
+  # ComfyUI serializa los jobs de ambos workers, así que una sola GPU de desarrollo atiende las dos colas.
+  comfy-voice-worker:
+    <<: *app
+    profiles: [gpu]
+    command: ["studio-comfy-edge"]
+    environment:
+      STUDIO_WORKER_QUEUE: comfy-voice
+      STUDIO_COMFYUI_URL: http://comfyui:8188
+      STUDIO_TEMPORAL_ADDRESS: temporal:7233
+      STUDIO_LAKEFS_ENDPOINT: http://lakefs:8000
+    depends_on: [comfyui, temporal, lakefs]
+
+  api:
+    <<: *app
+    command: ["studio-api"]
+    ports: ["8080:8080"]
+
+  # ------------------------------------------------------------ web de revisión (Next.js)
+  web:
+    build: {context: ../../web}
+    environment:
+      STUDIO_API_URL: http://api:8080             # el servidor Next hace de proxy hacia la API
+    ports: ["3001:3000"]
+    depends_on: [api]
+    restart: unless-stopped
+
+  # ------------------------------------------------------------ observabilidad: Langfuse v4
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3
+    environment: {CLICKHOUSE_DB: default, CLICKHOUSE_USER: clickhouse, CLICKHOUSE_PASSWORD: clickhouse}
+    volumes: [clickhouse:/var/lib/clickhouse]
+    healthcheck: {test: "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1",
+                  interval: 5s, retries: 20}
+
+  redis:
+    image: redis:7
+    command: ["--requirepass", "studio-redis"]
+    healthcheck: {test: ["CMD", "redis-cli", "-a", "studio-redis", "ping"], interval: 3s, retries: 20}
+
+  langfuse-worker: &langfuse
+    image: langfuse/langfuse-worker:4
+    depends_on:
+      postgres: {condition: service_healthy}
+      clickhouse: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    environment: &langfuse-env
+      DATABASE_URL: postgresql://studio:studio@postgres:5432/langfuse
+      NEXTAUTH_URL: http://localhost:3000
+      SALT: ${LANGFUSE_SALT:-change-me}
+      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+      TELEMETRY_ENABLED: "false"
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: clickhouse
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_AUTH: studio-redis
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse          # lo crea `make init`
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: studio
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: studio-secret
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://s3:8333
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+    restart: unless-stopped
+
+  langfuse-web:
+    <<: *langfuse
+    image: langfuse/langfuse:4
+    ports: ["3000:3000"]
+    environment:
+      <<: *langfuse-env
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:-change-me}
+      # Proyecto y claves creados al arrancar: son las que usan API y workers para enviar trazas.
+      LANGFUSE_INIT_ORG_ID: studio
+      LANGFUSE_INIT_ORG_NAME: Studio
+      LANGFUSE_INIT_PROJECT_ID: ${LANGFUSE_INIT_PROJECT_ID:-studio}
+      LANGFUSE_INIT_PROJECT_NAME: studio-agents
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-pk-lf-studio}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-sk-lf-studio}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL:-admin@studio.local}
+      LANGFUSE_INIT_USER_NAME: admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:-change-me-please}
+
+  # ------------------------------------------------------------ revisión de media: Kitsu + puente
+  kitsu:
+    image: cgwire/cgwire:latest      # Kitsu + Zou (API) en un contenedor; fija la versión en prod
+    ports: ["8090:80"]
+    volumes: [kitsu:/var/lib/postgresql, kitsu-previews:/opt/zou/previews]
+    restart: unless-stopped
+
+  kitsu-bridge:
+    <<: *app
+    command: ["studio-kitsu-bridge"]
+    depends_on: [temporal, kitsu]
+
+  worker-agents:
+    <<: *app
+    command: ["studio-worker"]
+    environment:
+      STUDIO_WORKER_QUEUE: studio-agents
+      STUDIO_TEMPORAL_ADDRESS: temporal:7233
+      STUDIO_LAKEFS_ENDPOINT: http://lakefs:8000
+
+  # Generación en la nube (Higgsfield, RunPod Serverless). Sin claves configuradas no hace nada.
+  worker-gen-cloud:
+    <<: *app
+    command: ["studio-cloud-gen"]
+    environment:
+      STUDIO_WORKER_QUEUE: gen-cloud
+      STUDIO_TEMPORAL_ADDRESS: temporal:7233
+      STUDIO_LAKEFS_ENDPOINT: http://lakefs:8000
+
+  worker-media:
+    <<: *app
+    command: ["studio-worker"]
+    environment:
+      STUDIO_WORKER_QUEUE: studio-media
+      STUDIO_TEMPORAL_ADDRESS: temporal:7233
+      STUDIO_LAKEFS_ENDPOINT: http://lakefs:8000
+
+volumes: {pg: {}, temporal: {}, s3: {}, comfy-out: {}, clickhouse: {}, kitsu: {}, kitsu-previews: {}}

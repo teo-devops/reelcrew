@@ -1,0 +1,279 @@
+"use client";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Plus, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Controller, useFieldArray, useForm } from "react-hook-form";
+import { z } from "zod";
+import { AppShell } from "@/components/studio/app-shell";
+import { ErrorState, LoadingState } from "@/components/studio/states";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Checkbox, Switch } from "@/components/ui/checkbox";
+import { Field, Input, Label, Textarea } from "@/components/ui/field";
+import { api } from "@/lib/api";
+import { platformLabel } from "@/lib/format";
+import { useApi } from "@/lib/use-api";
+
+/** Esquema del formulario (espejo de Brief / VideoTopic en studio/models.py). */
+const video = z.object({
+  title: z.string().trim().min(1, "Pon un título al vídeo"),
+  topic: z.string().trim().min(1, "¿De qué trata este vídeo?"),
+  notes: z.string(),
+  platforms: z.array(z.string()).min(1, "Elige al menos una plataforma"),
+  assets: z.array(z.string()),
+});
+const schema = z.object({
+  title: z.string().trim().min(1, "Pon un título a la campaña"),
+  objective: z.string().trim().min(1, "Describe el objetivo"),
+  audience: z.string(),
+  brand: z.string(),
+  tone: z.string(),
+  deadline: z.string(),
+  constraints: z.string(),
+  require_human_gates: z.boolean(),
+  videos: z.array(video).min(1, "La campaña necesita al menos un vídeo"),
+});
+type FormValues = z.infer<typeof schema>;
+
+const emptyVideo = (): FormValues["videos"][number] => ({ title: "", topic: "", notes: "", platforms: [], assets: [] });
+
+function toBrief(v: FormValues, kinds: Record<string, string>) {
+  const platforms = [...new Set(v.videos.flatMap((x) => x.platforms))];
+  return {
+    title: v.title.trim(),
+    objective: v.objective.trim(),
+    audience: v.audience.trim(),
+    brand: v.brand.trim() || "default",
+    tone: v.tone.trim(),
+    deadline: v.deadline ? new Date(v.deadline).toISOString() : null,
+    constraints: v.constraints.split("\n").map((s) => s.trim()).filter(Boolean),
+    require_human_gates: v.require_human_gates,
+    platforms,
+    videos: v.videos.map((x) => ({
+      title: x.title.trim(),
+      topic: x.topic.trim(),
+      notes: x.notes.trim(),
+      platforms: x.platforms,
+      source_assets: x.assets.map((path) => ({ layer: "bronze", path, kind: kinds[path] ?? "other" })),
+    })),
+  };
+}
+
+export default function NewCampaignPage() {
+  const router = useRouter();
+  const platforms = useApi(api.platforms);
+  const assets = useApi(() => api.assets());
+  const [failure, setFailure] = useState<string>();
+
+  const form = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    mode: "onChange",
+    defaultValues: {
+      title: "",
+      objective: "",
+      audience: "",
+      brand: "",
+      tone: "",
+      deadline: "",
+      constraints: "",
+      require_human_gates: true,
+      videos: [emptyVideo()],
+    },
+  });
+  const { register, control, handleSubmit, formState } = form;
+  const videos = useFieldArray({ control, name: "videos" });
+  const err = formState.errors;
+
+  const onSubmit = handleSubmit(async (values) => {
+    setFailure(undefined);
+    try {
+      const kinds = Object.fromEntries((assets.data ?? []).map((a) => [a.path, a.kind]));
+      const { campaign_id } = await api.submit(toBrief(values, kinds));
+      router.push(`/campaigns/${encodeURIComponent(campaign_id)}`);
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : String(e)); // los datos del formulario se conservan
+    }
+  });
+
+  return (
+    <AppShell>
+      <h1 className="text-title font-medium">Nueva campaña</h1>
+
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-8">
+        <Card className="flex flex-col gap-6">
+          <h2 className="text-section font-medium">Datos de la campaña</h2>
+          <Field label="Título" error={err.title?.message}>
+            {(a) => <Input {...a} {...register("title")} />}
+          </Field>
+          <Field label="Objetivo" hint="Qué debe pensar, sentir o hacer la audiencia." error={err.objective?.message}>
+            {(a) => <Textarea {...a} {...register("objective")} rows={3} />}
+          </Field>
+          <div className="grid gap-6 md:grid-cols-2">
+            <Field label="Audiencia">{(a) => <Input {...a} {...register("audience")} />}</Field>
+            <Field label="Marca" hint="Clave del brand kit; vacío = default.">
+              {(a) => <Input {...a} {...register("brand")} />}
+            </Field>
+            <Field label="Tono">{(a) => <Input {...a} {...register("tone")} />}</Field>
+            <Field label="Fecha límite">{(a) => <Input {...a} type="datetime-local" {...register("deadline")} />}</Field>
+          </div>
+          <Field label="Restricciones" hint="Una por línea.">
+            {(a) => <Textarea {...a} {...register("constraints")} rows={3} />}
+          </Field>
+          <Controller
+            control={control}
+            name="require_human_gates"
+            render={({ field }) => (
+              <div className="flex items-center gap-3">
+                <Switch id="gates" checked={field.value} onCheckedChange={field.onChange} />
+                <Label htmlFor="gates">Requiere aprobación humana</Label>
+              </div>
+            )}
+          />
+        </Card>
+
+        <section aria-labelledby="videos-title" className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <h2 id="videos-title" className="text-section font-medium">
+              Vídeos
+            </h2>
+            <Button variant="secondary" size="sm" onClick={() => videos.append(emptyVideo())}>
+              <Plus className="size-4" aria-hidden />
+              Añadir vídeo
+            </Button>
+          </div>
+          {(platforms.loading || assets.loading) && <LoadingState rows={1} />}
+          {platforms.error && (
+            <ErrorState title="No se pudieron cargar las plataformas" message={platforms.error.message} onRetry={platforms.retry} />
+          )}
+          {assets.error && (
+            <ErrorState title="No se pudo listar el material" message={assets.error.message} onRetry={assets.retry} />
+          )}
+
+          {videos.fields.map((f, i) => {
+            const ve = err.videos?.[i];
+            return (
+              <Card key={f.id}>
+                <fieldset className="flex flex-col gap-6">
+                  <legend className="sr-only">Vídeo {i + 1}</legend>
+                  <div className="flex items-center justify-between gap-4">
+                    <h3 aria-hidden className="text-lead font-medium">
+                      Vídeo {i + 1}
+                    </h3>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={videos.fields.length === 1}
+                      onClick={() => videos.remove(i)}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                      Quitar<span className="sr-only"> el vídeo {i + 1}</span>
+                    </Button>
+                  </div>
+                  <div className="grid gap-6 md:grid-cols-2">
+                    <Field label="Título" error={ve?.title?.message}>
+                      {(a) => <Input {...a} {...register(`videos.${i}.title`)} />}
+                    </Field>
+                    <Field label="Temática" error={ve?.topic?.message}>
+                      {(a) => <Input {...a} {...register(`videos.${i}.topic`)} />}
+                    </Field>
+                  </div>
+                  <Field label="Notas">{(a) => <Textarea {...a} {...register(`videos.${i}.notes`)} rows={2} />}</Field>
+
+                  <Controller
+                    control={control}
+                    name={`videos.${i}.platforms`}
+                    render={({ field }) => (
+                      <fieldset
+                        className="flex flex-col gap-2"
+                        aria-describedby={ve?.platforms ? `v${i}-platforms-error` : undefined}
+                      >
+                        <legend className="text-body font-medium">Plataformas</legend>
+                        {platforms.data && (
+                          <div className="flex flex-wrap gap-4">
+                            {platforms.data?.map((p) => {
+                              const id = `v${i}-p-${p.id}`;
+                              return (
+                                <div key={p.id} className="flex items-center gap-2">
+                                  <Checkbox
+                                    id={id}
+                                    checked={field.value.includes(p.id)}
+                                    aria-invalid={Boolean(ve?.platforms)}
+                                    onCheckedChange={(on) =>
+                                      field.onChange(on ? [...field.value, p.id] : field.value.filter((x) => x !== p.id))
+                                    }
+                                  />
+                                  <Label htmlFor={id} className="font-normal">
+                                    {platformLabel(p.id)} <span className="text-text-muted">{p.aspect}</span>
+                                  </Label>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                        {ve?.platforms && (
+                          <p id={`v${i}-platforms-error`} role="alert" className="text-caption text-danger">
+                            {ve.platforms.message}
+                          </p>
+                        )}
+                      </fieldset>
+                    )}
+                  />
+
+                  <Controller
+                    control={control}
+                    name={`videos.${i}.assets`}
+                    render={({ field }) => (
+                      <fieldset className="flex flex-col gap-2">
+                        <legend className="text-body font-medium">Material (bronze)</legend>
+                        {!assets.data ? null : !assets.data.length ? (
+                          <p className="text-text-muted">No hay material ingestado en bronze todavía.</p>
+                        ) : (
+                          <ul className="flex max-h-48 flex-col gap-2 overflow-y-auto rounded-md border border-border p-3">
+                            {assets.data.map((a) => {
+                              const id = `v${i}-a-${a.path}`;
+                              return (
+                                <li key={a.path} className="flex items-center gap-2">
+                                  <Checkbox
+                                    id={id}
+                                    checked={field.value.includes(a.path)}
+                                    onCheckedChange={(on) =>
+                                      field.onChange(on ? [...field.value, a.path] : field.value.filter((x) => x !== a.path))
+                                    }
+                                  />
+                                  <Label htmlFor={id} className="font-mono text-caption font-normal">
+                                    {a.path}
+                                  </Label>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </fieldset>
+                    )}
+                  />
+                </fieldset>
+              </Card>
+            );
+          })}
+        </section>
+
+        {failure && <ErrorState title="No se pudo lanzar la campaña" message={failure} />}
+        <div className="flex flex-wrap items-center gap-4">
+          <Button
+            type="submit"
+            disabled={!formState.isValid || formState.isSubmitting}
+            aria-describedby={!formState.isValid ? "submit-hint" : undefined}
+          >
+            {formState.isSubmitting ? "Lanzando…" : "Lanzar campaña"}
+          </Button>
+          {!formState.isValid && (
+            <p id="submit-hint" className="text-caption text-text-muted">
+              Completa título y objetivo de la campaña, y título, temática y al menos una plataforma de cada vídeo.
+            </p>
+          )}
+        </div>
+      </form>
+    </AppShell>
+  );
+}

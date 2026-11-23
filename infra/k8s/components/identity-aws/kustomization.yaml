@@ -1,0 +1,10 @@
+# EKS: IRSA / Pod Identity. Los pods de studio asumen un rol IAM con permisos para el bucket de media
+# (lakeFS), Secrets Manager (External Secrets) y, si usas Claude vía Bedrock, bedrock:InvokeModel*.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: {kind: ServiceAccount, name: studio}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value: {eks.amazonaws.com/role-arn: "arn:aws:iam::<ACCOUNT_ID>:role/studio-agents"}

@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: studio-config
+data:
+  STUDIO_TEMPORAL_ADDRESS: temporal-frontend.temporal.svc:7233
+  STUDIO_TEMPORAL_NAMESPACE: studio
+  STUDIO_LAKEFS_ENDPOINT: http://lakefs.lakefs.svc:80
+  STUDIO_LAKEFS_REPO: media
+  STUDIO_DEFAULT_MODEL: claude-sonnet-5-5
+  STUDIO_PLANNING_MODEL: claude-opus-5-5
+  STUDIO_MAX_BUDGET_USD_PER_TASK: "3.0"
+  STUDIO_OTEL_ENDPOINT: http://langfuse-web.langfuse.svc:3000/api/public/otel
+  STUDIO_LANGFUSE_URL: https://langfuse.studio.example.com
+  STUDIO_TEMPORAL_UI_URL: https://temporal.studio.example.com
+  STUDIO_LAKEFS_UI_URL: https://lakefs.studio.example.com
+  STUDIO_WEB_ORIGINS: https://studio.example.com
+  STUDIO_KITSU_URL: http://kitsu.internal.example.com
+  STUDIO_KITSU_PUBLIC_URL: https://kitsu.studio.example.com
+  STUDIO_LLM_PROVIDER: anthropic          # anthropic | bedrock | vertex (lo cambian los overlays)
+  # Proveedores de pago disponibles (no secreto). Ponlos a "true" cuando existan sus claves en el gestor.
+  STUDIO_HIGGSFIELD_ENABLED: "false"
+  STUDIO_RUNPOD_ENABLED: "false"
+  STUDIO_RUNPOD_ENDPOINT_IMAGE: ""          # ids de endpoint de RunPod (no secretos)
+  STUDIO_RUNPOD_ENDPOINT_VIDEO: ""
+  STUDIO_RUNPOD_ENDPOINT_VOICE: ""          # endpoint worker-comfyui con los nodos de voz

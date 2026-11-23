@@ -1,0 +1,23 @@
+# Temporal Cloud (o un Temporal propio expuesto con TLS): necesario en despliegue híbrido, donde las GPUs
+# y workstations propias se conectan desde fuera del cluster. Autenticación por API key (o mTLS con
+# STUDIO_TEMPORAL_TLS_CERT/KEY, que admiten el PEM directamente como variable).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [keda-auth.yaml]
+patches:
+  - target: {kind: ConfigMap, name: studio-config}
+    patch: |-
+      - {op: replace, path: /data/STUDIO_TEMPORAL_ADDRESS, value: "<namespace>.<account>.tmprl.cloud:7233"}
+      - {op: replace, path: /data/STUDIO_TEMPORAL_NAMESPACE, value: "<namespace>.<account>"}
+      - {op: add, path: /data/STUDIO_TEMPORAL_TLS, value: "true"}
+  - target: {kind: ExternalSecret, name: studio-secrets}
+    patch: |-
+      - op: add
+        path: /spec/data/-
+        value: {secretKey: STUDIO_TEMPORAL_API_KEY, remoteRef: {key: studio/temporal-cloud, property: api_key}}
+  # KEDA también escala mirando Temporal Cloud (si no, los workers con mínimo 0 no arrancarían nunca)
+  - target: {kind: ScaledObject}
+    patch: |-
+      - {op: replace, path: /spec/triggers/0/metadata/endpoint, value: "<namespace>.<account>.tmprl.cloud:7233"}
+      - {op: replace, path: /spec/triggers/0/metadata/namespace, value: "<namespace>.<account>"}
+      - {op: add, path: /spec/triggers/0/authenticationRef, value: {name: temporal-cloud}}

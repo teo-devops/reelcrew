@@ -1,0 +1,9 @@
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata: {name: default}
+spec:
+  provider:
+    azurekv:
+      vaultUrl: https://<vault-name>.vault.azure.net
+      authType: WorkloadIdentity
+      serviceAccountRef: {name: studio, namespace: studio}

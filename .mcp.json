@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "studio": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "studio-mcp"],
+      "env": {"STUDIO_TEMPORAL_ADDRESS": "localhost:7233"}
+    },
+    "medallion": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "medallion-mcp"],
+      "env": {"STUDIO_AGENT_ROLE": "human"}
+    },
+    "capabilities": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "studio-capabilities-mcp"]
+    }
+  }
+}

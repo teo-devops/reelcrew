@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: comfyui-image
+  labels: {app: comfyui, family: image}
+spec:
+  replicas: 1                      # = nº de GPUs dedicadas a esta familia
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: comfyui, family: image}}
+  template:
+    metadata: {labels: {app: comfyui, family: image}}
+    spec:
+      serviceAccountName: studio
+      nodeSelector: {nvidia.com/gpu.present: "true", studio/model-cache: "nvme"}
+      tolerations: [{key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}]
+      terminationGracePeriodSeconds: 900    # deja terminar la generación en curso
+      containers:
+        - name: comfyui
+          image: ghcr.io/your-org/comfyui:latest     # tu imagen con custom nodes fijados por versión
+          args: ["--listen", "127.0.0.1", "--port", "8188"]
+          resources:
+            limits: {nvidia.com/gpu: 1, memory: 32Gi}
+            requests: {cpu: "4", memory: 16Gi}
+          startupProbe: {httpGet: {path: /system_stats, port: 8188}, failureThreshold: 60, periodSeconds: 10}
+          volumeMounts:
+            - {name: models, mountPath: /opt/ComfyUI/models, readOnly: true}
+            - {name: scratch, mountPath: /opt/ComfyUI/output}
+        - name: edge-worker
+          image: studio-agents
+          command: ["studio-comfy-edge"]
+          env:
+            - {name: STUDIO_WORKER_QUEUE, value: comfy-image}
+            - {name: STUDIO_COMFYUI_URL, value: "http://127.0.0.1:8188"}
+          envFrom: [{configMapRef: {name: studio-config}}, {secretRef: {name: studio-secrets}}]
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {memory: 4Gi}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+        # Voz en off (gen.voice): ~8 GB de VRAM, comparte esta GPU y este ComfyUI.
+        - name: edge-worker-voice
+          image: studio-agents
+          command: ["studio-comfy-edge"]
+          env:
+            - {name: STUDIO_WORKER_QUEUE, value: comfy-voice}
+            - {name: STUDIO_COMFYUI_URL, value: "http://127.0.0.1:8188"}
+          envFrom: [{configMapRef: {name: studio-config}}, {secretRef: {name: studio-secrets}}]
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {memory: 2Gi}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes:
+        - {name: models, hostPath: {path: /mnt/nvme/comfy-models, type: Directory}}
+        - {name: scratch, emptyDir: {sizeLimit: 200Gi}}
+        - {name: tmp, emptyDir: {sizeLimit: 100Gi}}

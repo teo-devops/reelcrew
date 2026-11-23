@@ -1,0 +1,12 @@
+# Servidores propios (k3s / RKE2 / kubeadm) con GPUs dedicadas en el cluster. Todo dentro: Temporal,
+# lakeFS sobre Ceph RGW o MinIO, Postgres (CNPG), Langfuse. Sin componente de identidad de cloud.
+# Si prefieres las GPUs fuera de Kubernetes, quita comfyui-gpu y usa infra/gpu-box en cada máquina.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: studio
+resources: [../../base, ingress.yaml]
+components:
+  - ../../components/comfyui-gpu
+images:
+  - {name: studio-agents, newName: registry.studio.internal/studio-agents, newTag: v0.2.0}
+  - {name: studio-web, newName: registry.studio.internal/studio-web, newTag: v0.2.0}

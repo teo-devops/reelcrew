@@ -1,0 +1,12 @@
+# Voz a voz: una persona graba la locución guía con su ritmo y entonación y solo se cambia el timbre
+# por el de la voz de la biblioteca. Para hooks y piezas donde la interpretación importa.
+# Nodos: ComfyUI-Chatterbox (wildminder) -> ChatterboxVC; LoadAudio/SaveAudio son nodos core.
+family: voice
+description: "Locución guía grabada -> misma interpretación con el timbre de una voz de la biblioteca."
+outputs: audio
+params:
+  source_audio:    {target: "1.audio", required: true, type: input}     # locución guía (lakeFS)
+  reference_audio: {target: "2.audio", required: true, type: input}     # voz de la biblioteca (lakeFS)
+  flow_cfg_scale:  {target: "3.flow_cfg_scale", type: number, default: 0.7}
+  n_timesteps:     {target: "3.n_timesteps", type: integer, default: 10}
+  filename_prefix: {target: "4.filename_prefix", type: string, default: studio_voice}

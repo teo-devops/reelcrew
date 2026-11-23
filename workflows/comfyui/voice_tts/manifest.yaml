@@ -1,0 +1,19 @@
+# Locución desde texto con una voz de la biblioteca (clonación zero-shot desde la referencia).
+# Nodos: ComfyUI-Chatterbox (wildminder) -> ChatterboxMTLTTS; LoadAudio/SaveAudio son nodos core.
+# Entradas según el código del nodo (commit 7175b1e, oct-2026): fija esa versión en la imagen de ComfyUI
+# y valida el grafo con un job de prueba antes de producción (infra/gpu-box/README.md).
+# Los agentes no rellenan esto a mano: usan capabilities.voiceover(), que pone texto normalizado,
+# modelo por acento, semilla del vídeo y preset de la función del bloque.
+family: voice          # voice -> capacidad gen.voice -> cola comfy-voice
+description: "Voz en off desde texto con una voz clonada de la biblioteca. Bloques de 30 s como máximo."
+outputs: audio
+params:
+  text:          {target: "2.text", required: true, type: string}
+  language:      {target: "2.language", type: string, default: es}
+  model:         {target: "2.model_pack_name", type: string, default: chatterbox-multilingual-es-es}
+  exaggeration:  {target: "2.exaggeration", type: number, default: 0.5}
+  cfg_weight:    {target: "2.cfg_weight", type: number, default: 0.5}
+  temperature:   {target: "2.temperature", type: number, default: 0.8}
+  seed:          {target: "2.seed", type: integer, default: 4242}
+  reference_audio: {target: "1.audio", required: true, type: input}     # voz de la biblioteca (lakeFS)
+  filename_prefix: {target: "3.filename_prefix", type: string, default: studio_voice}

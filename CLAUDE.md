@@ -1,0 +1,40 @@
+# Studio Agents — instrucciones de proyecto
+
+Este repo es una plataforma de producción audiovisual multi-agente. Lo leen tanto los agentes
+autónomos (Claude Agent SDK, `setting_sources=["project"]`) como las personas del equipo que usan
+Claude Code / Claude Desktop con los MCP de `.mcp.json`.
+
+## Mapa
+- `.claude/agents/` → roles del equipo (prompt + tools + skills). Un fichero = un rol.
+- `.claude/skills/` → conocimiento del oficio (neutral) + `tool-*` (cómo se hace en cada herramienta).
+- `config/capabilities.yaml` → capacidad (gen.video, timeline.conform...) → proveedores → cola/máquina,
+  desborde a GPU en la nube. Proveedor: explícito > campaña > rol > plantilla > por defecto.
+- `config/platforms.yaml` → specs técnicas por red social (fuente única para QA y render).
+- `config/routing.yaml` → qué cola (dónde corre) y qué MCP (qué puede tocar) tiene cada rol.
+- `config/review.yaml` → dónde se revisa cada gate humano (web o Kitsu).
+- `workflows/comfyui/` · `workflows/higgsfield/` → plantillas de generación aprobadas: un nombre lógico,
+  una implementación por familia de proveedor (GPU propia/RunPod usan las de ComfyUI).
+- `src/studio/orchestrator/` → workflows durables de Temporal (coordinación).
+- `src/studio/medallion/` → capas bronze/silver/gold sobre lakeFS + S3.
+- `src/studio/timeline/` → OTIO como contrato del montaje (+ adaptador ffmpeg).
+- `src/studio/edge/` → workers junto a las herramientas (Resolve, GPUs con ComfyUI), `gen-cloud`
+  (Higgsfield, RunPod) y puente Kitsu.
+- `src/studio/llm.py` → Claude vía API de Anthropic, Bedrock o Vertex. `docs/DEPLOYMENT.md` → cloud,
+  servidores propios o híbrido.
+- `src/studio/telemetry.py` · `activity_feed.py` · `agui.py` → trazas OTel, actividad en vivo, eventos AG-UI.
+- `web/` → web de revisión (Next.js). Valores visuales solo en `web/src/styles/theme.css`; piezas
+  compartidas en `web/src/components/studio/`.
+
+## Reglas comunes
+1. Bronze es inmutable. Silver es el espacio de trabajo. Gold solo vía QA + aprobación humana.
+2. Cada campaña trabaja en su rama de lakeFS `campaign-<id>`; nunca escribas en `main` a mano.
+3. Lo determinista (medir, convertir, validar) se hace con herramientas, no "a ojo" por un LLM.
+4. Cita siempre assets por ruta lakeFS y timecode en segundos.
+5. Ni roles ni skills de oficio nombran aplicaciones: piden capacidades. Lo específico vive en `tool-*`.
+6. El montaje se entrega como OTIO; la NLE solo entra en el acabado.
+7. Idioma de trabajo: español; copy en el idioma que pida el brief.
+8. Una campaña puede tener varios vídeos (`Brief.videos`, cada uno con su temática): todo entregable
+   lleva el `video_id` de su vídeo.
+9. Por defecto se genera en la GPU propia. Higgsfield solo se usa si la campaña, el rol o la persona lo
+   eligen. RunPod se usa si se elige o, si está configurado, como desborde cuando la GPU propia no
+   arranca el job a tiempo.

@@ -1,0 +1,83 @@
+# Capa de CAPACIDADES: la plataforma pide "qué" (capacidad), nunca "con qué herramienta".
+#
+#   capability ─▶ provider ─▶ activity (adaptador) + queue (dónde vive la herramienta)
+#
+# Cambiar de herramienta (Resolve → otra NLE, ComfyUI local → nube, Higgsfield…) = añadir un provider
+# aquí y un adaptador que implemente la activity. Agentes, skills de oficio y workflows no cambian.
+#
+# Campos de un provider:
+#   activity   adaptador (activity de Temporal) que ejecuta el job
+#   queue      cola donde vive (worker edge junto a la herramienta, o gen-cloud para APIs en la nube)
+#   templates  familia de plantillas que entiende (workflows/<templates>/<plantilla>/manifest.yaml)
+#   paid       factura por uso a un tercero: solo se usa si alguien lo elige (nunca por defecto)
+#   requires   ajustes NO secretos que deben estar activos para ofrecerlo (las claves solo las tiene el
+#              worker que ejecuta; quien elige la ruta mira el indicador, p.ej. STUDIO_HIGGSFIELD_ENABLED)
+#
+# Elección del provider de un job (de más a menos prioridad):
+#   1. el que pide explícitamente quien lanza el job (agente o persona)
+#   2. el de la campaña  (Brief.generation_providers, p.ej. {"gen.video": "higgsfield"})
+#   3. el del rol        (config/routing.yaml → roles.<rol>.providers)
+#   4. el de la plantilla (manifest.yaml → provider)
+#   5. default_provider de la capacidad
+# y siempre entre los que implementan la plantilla pedida y están configurados.
+#
+# overflow: si el provider elegido es una cola propia y ningún worker toma el job en `after_s`
+# (GPU ocupada o apagada), se ejecuta en el provider de desborde. Solo se activa si ese provider
+# está configurado. La ruta (provider + desborde) se fija al empezar el job y queda en el historial.
+
+capabilities:
+  gen.image:
+    description: "Generar imagen fija (miniaturas, fondos, conceptos) desde plantilla aprobada"
+    default_provider: comfy-local
+    overflow: {provider: runpod-serverless, after_s: 600}
+    providers:
+      comfy-local:        {activity: comfy_generate, queue: comfy-image, templates: comfyui}
+      comfy-remote:       {activity: comfy_generate, queue: comfy-remote, templates: comfyui,
+                           requires: [comfyui_remote_url]}
+      runpod-serverless:  {activity: runpod_comfy_generate, queue: gen-cloud, templates: comfyui, paid: true,
+                           requires: [runpod_enabled, runpod_endpoint_image]}
+      higgsfield:         {activity: higgsfield_generate, queue: gen-cloud, templates: higgsfield, paid: true,
+                           requires: [higgsfield_enabled]}
+
+  gen.video:
+    description: "Generar plano de vídeo (b-roll, i2v, extensiones) desde plantilla aprobada"
+    default_provider: comfy-local
+    overflow: {provider: runpod-serverless, after_s: 900}
+    providers:
+      comfy-local:        {activity: comfy_generate, queue: comfy-video, templates: comfyui}
+      comfy-remote:       {activity: comfy_generate, queue: comfy-remote, templates: comfyui,
+                           requires: [comfyui_remote_url]}
+      runpod-serverless:  {activity: runpod_comfy_generate, queue: gen-cloud, templates: comfyui, paid: true,
+                           requires: [runpod_enabled, runpod_endpoint_video]}
+      higgsfield:         {activity: higgsfield_generate, queue: gen-cloud, templates: higgsfield, paid: true,
+                           requires: [higgsfield_enabled]}
+
+  gen.voice:
+    description: "Locución con una voz de la biblioteca (clonada con consentimiento): desde texto o desde una
+      locución guía grabada por una persona (cambia el timbre, conserva ritmo y entonación)"
+    default_provider: comfy-local
+    overflow: {provider: runpod-serverless, after_s: 600}
+    providers:
+      comfy-local:        {activity: comfy_generate, queue: comfy-voice, templates: comfyui}
+      comfy-remote:       {activity: comfy_generate, queue: comfy-remote, templates: comfyui,
+                           requires: [comfyui_remote_url]}
+      runpod-serverless:  {activity: runpod_comfy_generate, queue: gen-cloud, templates: comfyui, paid: true,
+                           requires: [runpod_enabled, runpod_endpoint_voice]}
+
+  timeline.preview:
+    description: "Materializar un timeline OTIO en un borrador mp4 (sin NLE, desde proxies)"
+    default_provider: ffmpeg
+    providers:
+      ffmpeg: {activity: conform_otio_ffmpeg, queue: studio-media}
+
+  timeline.conform:
+    description: "Materializar un timeline OTIO dentro de la NLE para acabado (color, audio, gfx)"
+    default_provider: resolve
+    providers:
+      resolve: {activity: conform_otio_resolve, queue: resolve-edge}
+
+  render.master:
+    description: "Renderizar el master de una timeline de la NLE con un preset de plataforma"
+    default_provider: resolve
+    providers:
+      resolve: {activity: render_resolve, queue: resolve-edge}

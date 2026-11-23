@@ -1,0 +1,13 @@
+# La web sirve la interfaz y hace de proxy de /api hacia studio-api (mismo origen, sin CORS).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: studio
+  annotations: {cert-manager.io/cluster-issuer: studio-internal-ca}
+spec:
+  ingressClassName: traefik   # k3s trae Traefik; nginx también vale
+  tls: [{hosts: [studio.studio.internal], secretName: studio-tls}]
+  rules:
+    - host: studio.studio.internal
+      http:
+        paths: [{path: /, pathType: Prefix, backend: {service: {name: studio-web, port: {number: 80}}}}]

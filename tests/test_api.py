@@ -1,0 +1,121 @@
+"""API de revisión con un Studio falso (sin Temporal)."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from studio.api import main
+from studio.models import GateInfo, GateKind
+from studio.orchestrator.client import Studio
+
+
+class FakeStudio:
+    def __init__(self) -> None:
+        self.submitted: list = []
+        self.decisions: list = []
+        self.gates = {
+            "cmp-1:creative-plan:r1": GateInfo(id="cmp-1:creative-plan:r1", kind=GateKind.CREATIVE_PLAN,
+                                               title="Plan creativo", campaign_id="cmp-1",
+                                               payload={"plan": {"concept": "c"}}),
+            "cmp-1--v1--d1:edit:0": GateInfo(id="cmp-1--v1--d1:edit:0", kind=GateKind.TASK, title="picture lock",
+                                             campaign_id="cmp-1", review_in="kitsu", kitsu_url="http://k/1"),
+            "cmp-1:creative-plan:r0": GateInfo(id="cmp-1:creative-plan:r0", kind=GateKind.CREATIVE_PLAN,
+                                               title="Plan creativo", campaign_id="cmp-1", status="rejected",
+                                               decided_by="Ana", notes="más épico"),
+        }
+
+    async def list_campaigns(self, limit=50, running_only=False):
+        return [{"campaign_id": "cmp-1", "title": "Vlog", "videos": 2, "stage": "creative_plan",
+                 "pending_gates": 1, "cost_usd": 0.4}]
+
+    async def submit(self, brief):
+        self.submitted.append(brief)
+        return "cmp-new"
+
+    async def gate(self, gate_id):
+        g = self.gates.get(gate_id)
+        if g is None:
+            return None
+        hist = [x.model_dump(include={"id", "status", "decided_by", "notes"}) for x in self.gates.values()
+                if x.series == g.series and x.id != g.id and x.status != "pending"]
+        return {**g.model_dump(mode="json"), "history": hist}
+
+    async def approve(self, gate_id, approved, notes, by):
+        self.decisions.append((gate_id, approved, notes, by))
+
+    decide = Studio.decide   # las comprobaciones reales, sobre este gate()/approve() falsos
+
+
+@pytest.fixture
+def client():
+    fake = FakeStudio()
+    main.state["studio"] = fake
+    with TestClient(main.app) as c:
+        c.fake = fake
+        yield c
+    main.state.clear()
+
+
+def test_list_campaigns(client):
+    assert client.get("/campaigns").json()[0]["title"] == "Vlog"
+
+
+def test_submit_brief_with_videos(client):
+    r = client.post("/campaigns", json={"title": "Vlog", "objective": "o", "platforms": ["tiktok"], "videos": [
+        {"title": "Ep 1", "topic": "Elegir zapatilla"},
+        {"title": "Ep 2", "topic": "Primer trail", "platforms": ["youtube_shorts"]}]})
+    assert r.status_code == 200 and r.json() == {"campaign_id": "cmp-new"}
+    b = client.fake.submitted[0]
+    assert [v.topic for v in b.effective_videos()] == ["Elegir zapatilla", "Primer trail"]
+
+
+def test_submit_validates_generation_providers(client, monkeypatch):
+    from studio.config import get_settings
+    monkeypatch.setattr(get_settings(), "higgsfield_enabled", False)
+    base = {"title": "x", "objective": "o"}
+    r = client.post("/campaigns", json={**base, "generation_providers": {"gen.video": "midjourney"}})
+    assert r.status_code == 422 and "midjourney" in r.json()["detail"]
+    r = client.post("/campaigns", json={**base, "generation_providers": {"gen.video": "higgsfield"}})
+    assert r.status_code == 422 and "no está configurado" in r.json()["detail"]
+    monkeypatch.setattr(get_settings(), "higgsfield_enabled", True)   # indicador del ConfigMap, sin claves
+    r = client.post("/campaigns", json={**base, "generation_providers": {"gen.video": "higgsfield"}})
+    assert r.status_code == 200
+
+
+def test_submit_rejects_unknown_platform(client):
+    r = client.post("/campaigns", json={"title": "x", "objective": "o", "videos": [
+        {"title": "Ep 1", "topic": "t", "platforms": ["myspace"]}]})
+    assert r.status_code == 422 and "myspace" in r.json()["detail"]
+
+
+def test_gate_detail_with_history(client):
+    g = client.get("/gates/cmp-1:creative-plan:r1").json()
+    assert g["payload"]["plan"]["concept"] == "c"
+    assert g["history"] == [{"id": "cmp-1:creative-plan:r0", "status": "rejected", "decided_by": "Ana",
+                             "notes": "más épico"}]
+    assert client.get("/gates/nope:x:0").status_code == 404
+
+
+def test_reject_needs_notes(client):
+    r = client.post("/gates/cmp-1:creative-plan:r1", json={"approved": False, "notes": "  "})
+    assert r.status_code == 422 and not client.fake.decisions
+
+
+def test_decide_uses_reviewer_header(client):
+    r = client.post("/gates/cmp-1:creative-plan:r1", json={"approved": True}, headers={"X-Studio-User": "ana"})
+    assert r.status_code == 200
+    assert client.fake.decisions == [("cmp-1:creative-plan:r1", True, "", "ana")]
+
+
+def test_kitsu_and_resolved_gates_cannot_be_decided_here(client):
+    assert client.post("/gates/cmp-1--v1--d1:edit:0", json={"approved": True}).status_code == 409
+    assert client.post("/gates/cmp-1:creative-plan:r0", json={"approved": True}).status_code == 409
+
+
+def test_platforms_and_links(client):
+    ids = [p["id"] for p in client.get("/platforms").json()]
+    assert "tiktok" in ids and "youtube_shorts" in ids
+    assert set(client.get("/links").json()) == {"temporal", "lakefs", "langfuse", "kitsu"}
+
+
+def test_assets_only_bronze(client):
+    assert client.get("/assets", params={"prefix": "gold/"}).status_code == 400

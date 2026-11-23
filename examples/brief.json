@@ -1,0 +1,50 @@
+{
+  "title": "Lanzamiento zapatilla Trail X",
+  "objective": "Generar deseo y tráfico a la landing en la semana de lanzamiento",
+  "audience": "Corredores de montaña 25-40, España",
+  "platforms": [
+    "tiktok",
+    "instagram_reels",
+    "youtube_shorts"
+  ],
+  "tone": "Épico pero cercano, sin postureo",
+  "brand": "trailx",
+  "constraints": [
+    "No mostrar marcas de terceros",
+    "Música solo de la librería licenciada"
+  ],
+  "require_human_gates": true,
+  "videos": [
+    {
+      "title": "Ep. 1 — Elegir zapatilla",
+      "topic": "Cómo elegir zapatilla de trail según el terreno",
+      "source_assets": [
+        {
+          "layer": "bronze",
+          "path": "bronze/trailx-launch/2026-11-12/fx3-a/A001_C003.mov",
+          "kind": "video"
+        }
+      ],
+      "platforms": [
+        "tiktok",
+        "instagram_reels",
+        "youtube_shorts"
+      ]
+    },
+    {
+      "title": "Ep. 2 — Primer trail",
+      "topic": "Mi primera carrera de montaña con la Trail X",
+      "source_assets": [
+        {
+          "layer": "bronze",
+          "path": "bronze/trailx-launch/2026-11-12/fx3-a/A001_C007.mov",
+          "kind": "video"
+        }
+      ],
+      "platforms": [
+        "tiktok",
+        "youtube_shorts"
+      ]
+    }
+  ]
+}

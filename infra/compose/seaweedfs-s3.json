@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "studio",
+      "credentials": [{"accessKey": "studio", "secretKey": "studio-secret"}],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

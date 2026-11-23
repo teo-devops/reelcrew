@@ -1,0 +1,16 @@
+# Plantilla de referencia con nodos core de ComfyUI (funciona con cualquier checkpoint SDXL).
+# Para producción: exporta tus grafos (Flux, Qwen-Image, Wan/LTX i2v, upscalers) con
+# "Export (API)" en ComfyUI, guárdalos como workflow.json en una carpeta nueva y declara aquí
+# qué inputs se exponen a los agentes. Lo no declarado queda fijo (aprobado por el equipo).
+family: image          # image -> cola comfy-image · video -> cola comfy-video
+description: "Imagen fija desde texto (miniaturas, fondos, conceptos). Vertical por defecto."
+outputs: images
+params:
+  prompt:   {target: "6.text", required: true, type: string}
+  negative: {target: "7.text", type: string}
+  seed:     {target: "3.seed", type: integer, default: 42}
+  steps:    {target: "3.steps", type: integer, default: 28}
+  width:    {target: "5.width", type: integer, default: 768}
+  height:   {target: "5.height", type: integer, default: 1344}
+  batch:    {target: "5.batch_size", type: integer, default: 1}
+  checkpoint: {target: "4.ckpt_name", type: string}

@@ -1,0 +1,8 @@
+# Autenticación de KEDA contra Temporal Cloud con la misma API key que usan los workers.
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: temporal-cloud
+spec:
+  secretTargetRef:
+    - {parameter: apiKey, name: studio-secrets, key: STUDIO_TEMPORAL_API_KEY}

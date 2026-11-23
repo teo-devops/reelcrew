@@ -1,0 +1,20 @@
+# lakeFS sobre Postgres (CNPG) + object storage S3.
+secrets:
+  databaseConnectionString: postgres://studio:CHANGE@studio-pg-rw.data.svc:5432/lakefs
+  authEncryptSecretKey: CHANGE-ME
+lakefsConfig: |
+  database:
+    type: postgres
+  blockstore:
+    type: s3
+    s3:
+      region: eu-west-1
+      # endpoint: https://rgw.ceph.internal   # si usas Ceph RGW / S3 compatible
+      # force_path_style: true
+
+# --- Variantes de almacenamiento (elige una en lakefsConfig.blockstore) -------------------------------
+# AWS S3 (EKS, credenciales por IRSA):           type: s3 · s3.region: eu-west-1
+# Google Cloud Storage (GKE, Workload Identity): type: gs   (sin claves: usa las credenciales del pod)
+# Azure Blob (AKS, Workload ID):                 type: azure · azure.storage_account: <cuenta>
+# On-prem (Ceph RGW / MinIO / SeaweedFS):         type: s3 · s3.endpoint: https://rgw.interno · s3.force_path_style: true
+# La plataforma siempre habla con lakeFS por su pasarela S3: cambiar el almacenamiento no toca el código.

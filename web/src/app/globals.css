@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@import "../styles/theme.css";
+
+/* Expone los tokens de theme.css a Tailwind. Nada de valores nuevos aquí. */
+@theme inline {
+  --spacing: 4px;
+
+  --color-surface: var(--color-surface);
+  --color-surface-muted: var(--color-surface-muted);
+  --color-text: var(--color-text);
+  --color-text-muted: var(--color-text-muted);
+  --color-border: var(--color-border);
+  --color-focus: var(--color-focus);
+  --color-primary: var(--color-primary);
+  --color-primary-hover: var(--color-primary-hover);
+  --color-on-primary: var(--color-on-primary);
+  --color-danger: var(--color-danger);
+  --color-danger-surface: var(--color-danger-surface);
+  --color-on-danger: var(--color-on-danger);
+  --color-status-pending-bg: var(--color-status-pending-bg);
+  --color-status-pending-fg: var(--color-status-pending-fg);
+  --color-status-running-bg: var(--color-status-running-bg);
+  --color-status-running-fg: var(--color-status-running-fg);
+  --color-status-awaiting-bg: var(--color-status-awaiting-bg);
+  --color-status-awaiting-fg: var(--color-status-awaiting-fg);
+  --color-status-done-bg: var(--color-status-done-bg);
+  --color-status-done-fg: var(--color-status-done-fg);
+  --color-status-failed-bg: var(--color-status-failed-bg);
+  --color-status-failed-fg: var(--color-status-failed-fg);
+  --color-status-rejected-bg: var(--color-status-rejected-bg);
+  --color-status-rejected-fg: var(--color-status-rejected-fg);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --text-caption: var(--text-caption);
+  --text-caption--line-height: var(--leading-normal);
+  --text-body: var(--text-body);
+  --text-body--line-height: var(--leading-normal);
+  --text-lead: var(--text-lead);
+  --text-lead--line-height: var(--leading-tight);
+  --text-section: var(--text-section);
+  --text-section--line-height: var(--leading-tight);
+  --text-title: var(--text-title);
+  --text-title--line-height: var(--leading-tight);
+}
+
+body {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-normal);
+}
+
+/* Foco visible y único para todo lo interactivo */
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* React Flow (grafo de tareas): sus colores salen del theme, no de su hoja de estilos */
+.react-flow {
+  --xy-edge-stroke-default: var(--color-text-muted);
+  --xy-connectionline-stroke-default: var(--color-text-muted);
+  --xy-background-color-default: var(--color-surface-muted);
+  --xy-background-pattern-dots-color-default: var(--color-border);
+  --xy-node-border-radius-default: var(--radius-md);
+}

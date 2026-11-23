@@ -1,0 +1,333 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { use } from "react";
+import { AppShell } from "@/components/studio/app-shell";
+import { GateDecision } from "@/components/studio/gate-decision";
+import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { api, ApiError } from "@/lib/api";
+import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, revisionLabel } from "@/lib/format";
+import type { AssetRef, CampaignStatus, CreativePlan, DeliverableSpec, Gate, QAReport, VideoTopic } from "@/lib/types";
+import { useApi } from "@/lib/use-api";
+
+const DECISION_LABEL: Record<string, string> = {
+  approved: "aprobado",
+  rejected: "rechazado",
+  timeout: "caducado sin respuesta",
+  pending: "pendiente",
+};
+
+function gateTitle(g: Gate) {
+  return g.kind === "task" ? g.title : GATE_KIND_LABEL[g.kind];
+}
+
+function Outputs({ outputs }: { outputs: AssetRef[] }) {
+  if (!outputs.length) return <EmptyState message="La tarea no dejó ficheros." />;
+  return (
+    <ul className="flex flex-col gap-4">
+      {outputs.map((o) => (
+        <li key={o.path} className="flex flex-col gap-2">
+          <span className="font-mono text-caption text-text-muted">
+            {o.branch ? `${o.branch}/` : ""}
+            {o.path}
+          </span>
+          {o.url && o.kind === "video" && (
+            <video controls preload="metadata" src={o.url} className="max-h-96 w-auto rounded-md border border-border" />
+          )}
+          {o.url && o.kind === "image" && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={o.url} alt={`Vista previa de ${o.path}`} className="max-h-96 w-auto rounded-md border border-border" />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PlanReview({ plan, videos }: { plan: CreativePlan; videos: VideoTopic[] }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <dl className="grid gap-4 md:grid-cols-2">
+        {[
+          ["Concepto", plan.concept],
+          ["Mensaje clave", plan.key_message],
+          ["Look", plan.look_and_feel],
+          ["Sonido", plan.sound_direction],
+        ].map(([k, v]) => (
+          <div key={k}>
+            <dt className="text-caption text-text-muted">{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {videos.map((v) => (
+        <div key={v.id} className="flex flex-col gap-2">
+          <h3 className="text-lead font-medium">{v.topic}</h3>
+          <ul className="flex flex-col gap-2">
+            {plan.deliverables
+              .filter((d) => (videos.some((x) => x.id === d.video_id) ? d.video_id : videos[0]?.id) === v.id)
+              .map((d) => (
+                <li key={d.id}>
+                  <span className="font-medium">{deliverableLabel(d)}</span>
+                  {d.hook && <span className="text-text-muted"> — hook: {d.hook}</span>}
+                </li>
+              ))}
+          </ul>
+        </div>
+      ))}
+      {plan.risks.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-lead font-medium">Riesgos</h3>
+          <ul className="list-disc pl-6">
+            {plan.risks.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type FinalItem = {
+  deliverable_id: string;
+  video_id: string;
+  platform: string;
+  name: string;
+  qa: QAReport | null;
+  outputs: AssetRef[];
+};
+
+/** Resultado de QA, escrito igual que en la página de Campaña. */
+function QaResult({ qa }: { qa: QAReport | null }) {
+  if (!qa) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="font-medium">{qa.passed ? "QA superado" : "QA no superado"}</p>
+      {qa.blocking_issues.length > 0 && (
+        <ul className="list-disc pl-6 text-text-muted">
+          {qa.blocking_issues.map((b, i) => (
+            <li key={i}>{b}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function FinalReview({
+  approved,
+  failed,
+  videos,
+  specs,
+  kitsu,
+}: {
+  approved: FinalItem[];
+  failed: string[];
+  videos: VideoTopic[];
+  specs: Record<string, DeliverableSpec>;
+  kitsu: string;
+}) {
+  const label = (id: string, platform?: string) =>
+    specs[id] ? deliverableLabel(specs[id]) : platform ? platformLabel(platform) : id;
+  return (
+    <div className="flex flex-col gap-4">
+      <ul className="flex flex-col divide-y divide-border">
+        {approved.map((d) => (
+          <li key={d.deliverable_id} className="flex flex-col gap-2 py-3">
+            <h3 className="text-lead font-medium">
+              {label(d.deliverable_id, d.platform)}
+              <span className="text-body font-normal text-text-muted">
+                {" "}
+                · {videos.find((v) => v.id === d.video_id)?.topic ?? d.video_id}
+              </span>
+            </h3>
+            {d.name && <p className="text-text-muted">{d.name}</p>}
+            <QaResult qa={d.qa} />
+            <Outputs outputs={(d.outputs ?? []).slice(-1)} />
+          </li>
+        ))}
+      </ul>
+      {failed.length > 0 && (
+        <p className="text-text-muted">Sin entregar (fallaron): {failed.map((f) => label(f)).join(", ")}</p>
+      )}
+      {kitsu && (
+        <p>
+          <a href={kitsu} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+            Revisar en Kitsu<span className="sr-only"> (se abre en otra pestaña)</span>
+          </a>
+        </p>
+      )}
+    </div>
+  );
+}
+
+export default function GatePage({ params }: { params: Promise<{ gateId: string }> }) {
+  const { gateId } = use(params);
+  const id = decodeURIComponent(gateId);
+  const router = useRouter();
+  const gate = useApi(() => api.gate(id), [id]);
+  const g = gate.data;
+  const campaign = useApi<CampaignStatus | undefined>(
+    () => (g ? api.campaign(g.campaign_id) : Promise.resolve(undefined)),
+    [g?.campaign_id],
+  );
+  // Para enlazar el proyecto de Kitsu en la revisión final: sale de las tareas de Kitsu de la campaña
+  const campaignGates = useApi(
+    () => (g?.kind === "final-review" ? api.campaignGates(g.campaign_id) : Promise.resolve({ gates: [] as Gate[] })),
+    [g?.campaign_id, g?.kind],
+  );
+
+  if (gate.loading && !g) {
+    return (
+      <AppShell>
+        <LoadingState rows={6} />
+      </AppShell>
+    );
+  }
+  if (gate.error || !g) {
+    const notFound = gate.error instanceof ApiError && gate.error.status === 404;
+    return (
+      <AppShell>
+        {notFound ? (
+          <ErrorState title="Aprobación no encontrada" message={`No existe ninguna aprobación con id ${id}.`} />
+        ) : (
+          <ErrorState title="No se pudo cargar la aprobación" message={gate.error?.message} onRetry={gate.retry} />
+        )}
+      </AppShell>
+    );
+  }
+
+  const c = campaign.data;
+  const videos = c?.videos ?? ((g.payload.videos as VideoTopic[] | undefined) ?? []);
+  const video = videos.find((v) => v.id === g.video_id);
+  const specs: Record<string, DeliverableSpec> = Object.fromEntries(
+    Object.values(c?.children_status ?? {})
+      .flatMap((s) => ("deliverable" in s && s.deliverable ? [s.deliverable] : []))
+      .map((d) => [d.id, d]),
+  );
+  const dlvSpec = specs[g.deliverable_id] ?? null;
+  const campaignHref = `/campaigns/${encodeURIComponent(g.campaign_id)}`;
+
+  return (
+    <AppShell>
+      <nav aria-label="Miga de pan">
+        <ol className="flex flex-wrap items-center gap-2 text-caption text-text-muted">
+          <li>
+            <Link href={campaignHref} className="text-primary hover:underline">
+              {c?.title || g.campaign_id}
+            </Link>
+          </li>
+          {g.video_id && (
+            <li className="flex items-center gap-2" aria-current={g.deliverable_id ? undefined : "page"}>
+              <span aria-hidden>›</span>
+              {video?.topic ?? g.video_id}
+            </li>
+          )}
+          {g.deliverable_id && (
+            <li className="flex items-center gap-2" aria-current="page">
+              <span aria-hidden>›</span>
+              {dlvSpec ? deliverableLabel(dlvSpec) : g.deliverable_id}
+            </li>
+          )}
+        </ol>
+      </nav>
+
+      <h1 className="text-title font-medium">{gateTitle(g)}</h1>
+      {campaign.error && (
+        <ErrorState
+          title="No se pudieron cargar los datos de la campaña"
+          message="Se muestran los identificadores en lugar de los nombres."
+          onRetry={campaign.retry}
+        />
+      )}
+
+      <Card className="flex flex-col gap-4">
+        <h2 className="text-section font-medium">Qué revisar</h2>
+        {g.kind === "creative-plan" && g.payload.plan ? (
+          <PlanReview plan={g.payload.plan as CreativePlan} videos={videos} />
+        ) : g.kind === "final-review" ? (
+          <FinalReview
+            approved={(g.payload.approved as FinalItem[]) ?? []}
+            failed={(g.payload.failed as string[]) ?? []}
+            videos={videos}
+            specs={specs}
+            kitsu={kitsuProjectUrl((campaignGates.data?.gates ?? []).map((x) => x.kitsu_url).filter(Boolean))}
+          />
+        ) : (
+          <div className="flex flex-col gap-4">
+            {typeof g.payload.summary === "string" && <p>{g.payload.summary}</p>}
+            <Outputs outputs={(g.payload.outputs as AssetRef[]) ?? []} />
+          </div>
+        )}
+      </Card>
+
+      {g.acceptance_criteria.length > 0 && (
+        <section aria-labelledby="criteria-title" className="flex flex-col gap-2">
+          <h2 id="criteria-title" className="text-section font-medium">
+            Criterios de aceptación
+          </h2>
+          <ul className="list-disc pl-6">
+            {g.acceptance_criteria.map((a, i) => (
+              <li key={i}>{a}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {g.history.length > 0 && (
+        <section aria-labelledby="history-title" className="flex flex-col gap-2">
+          <h2 id="history-title" className="text-section font-medium">
+            Revisiones anteriores
+          </h2>
+          <ol className="flex flex-col gap-3">
+            {g.history.map((h) => (
+              <li key={h.id} className="rounded-md border border-border bg-surface p-3">
+                <p className="text-caption text-text-muted">
+                  Revisión {revisionLabel(h.id)} · {DECISION_LABEL[h.status] ?? h.status}
+                  {h.decided_by && h.status !== "timeout" && ` por ${h.decided_by}`}
+                </p>
+                {h.notes && <p>{h.notes}</p>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <section aria-labelledby="decision-title" className="flex flex-col gap-4">
+        <h2 id="decision-title" className="text-section font-medium">
+          Decisión
+        </h2>
+        {g.status !== "pending" ? (
+          <p role="status" className="rounded-md border border-border bg-surface p-4">
+            Ya está {DECISION_LABEL[g.status] ?? g.status}
+            {g.decided_by && g.status !== "timeout" && ` por ${g.decided_by}`}.{g.notes && ` Notas: ${g.notes}`}
+          </p>
+        ) : g.review_in === "kitsu" ? (
+          <div className="flex flex-col gap-3 rounded-md border border-border bg-surface p-4">
+            <p>Se revisa en Kitsu: ahí puedes anotar el vídeo por fotograma. Done aprueba; Retake con comentario rechaza.</p>
+            {g.kitsu_url && (
+              <div>
+                <Button asChild>
+                  <a href={g.kitsu_url} target="_blank" rel="noreferrer">
+                    Revisar en Kitsu<span className="sr-only"> (se abre en otra pestaña)</span>
+                  </a>
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <Card>
+            <GateDecision
+              gateId={g.id}
+              onDecided={(approved) => router.push(`${campaignHref}?decision=${approved ? "aprobado" : "rechazado"}`)}
+              onStale={gate.retry}
+            />
+          </Card>
+        )}
+      </section>
+    </AppShell>
+  );
+}

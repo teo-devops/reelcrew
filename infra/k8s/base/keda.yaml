@@ -1,0 +1,53 @@
+# Autoescalado por backlog de cada cola de Temporal (scaler `temporal` de KEDA).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: {name: worker-agents}
+spec:
+  scaleTargetRef: {name: worker-agents}
+  minReplicaCount: 1
+  maxReplicaCount: 20
+  cooldownPeriod: 300
+  triggers:
+    - type: temporal
+      metadata:
+        endpoint: temporal-frontend.temporal.svc:7233
+        namespace: studio
+        taskQueue: studio-agents
+        targetQueueSize: "4"
+        queueTypes: activity
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: {name: worker-media}
+spec:
+  scaleTargetRef: {name: worker-media}
+  minReplicaCount: 0
+  maxReplicaCount: 8
+  cooldownPeriod: 600
+  triggers:
+    - type: temporal
+      metadata:
+        endpoint: temporal-frontend.temporal.svc:7233
+        namespace: studio
+        taskQueue: studio-media
+        targetQueueSize: "2"
+        queueTypes: activity
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: {name: worker-gen-cloud}
+spec:
+  scaleTargetRef: {name: worker-gen-cloud}
+  # Nunca a 0: el scaler mira el backlog, no las generaciones en curso; bajar a 0 mataría una
+  # generación ya pagada mientras se sondea.
+  minReplicaCount: 1
+  maxReplicaCount: 4          # el límite real es la concurrencia de la cuenta del proveedor
+  cooldownPeriod: 300
+  triggers:
+    - type: temporal
+      metadata:
+        endpoint: temporal-frontend.temporal.svc:7233
+        namespace: studio
+        taskQueue: gen-cloud
+        targetQueueSize: "8"
+        queueTypes: activity

@@ -1,0 +1,20 @@
+# Temporal sobre Postgres (CNPG). Revisa el values.yaml del chart en la versión que fijes.
+server:
+  replicaCount: 2
+  config:
+    persistence:
+      default:
+        driver: sql
+        sql: {driver: postgres12, host: studio-pg-rw.data.svc, port: 5432, database: temporal,
+              user: studio, existingSecret: temporal-db}
+      visibility:
+        driver: sql
+        sql: {driver: postgres12, host: studio-pg-rw.data.svc, port: 5432, database: temporal_visibility,
+              user: studio, existingSecret: temporal-db}
+cassandra: {enabled: false}
+mysql: {enabled: false}
+postgresql: {enabled: false}
+elasticsearch: {enabled: false}
+prometheus: {enabled: false}
+grafana: {enabled: false}
+web: {enabled: true}

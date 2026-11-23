@@ -1,0 +1,253 @@
+"use client";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { use, useCallback, useEffect, useRef } from "react";
+import { AgentActivity } from "@/components/studio/agent-activity";
+import { AppShell } from "@/components/studio/app-shell";
+import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
+import { TaskDag } from "@/components/studio/task-dag";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { api, ApiError } from "@/lib/api";
+import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, stageLabel, usd } from "@/lib/format";
+import type { CampaignStatus, Gate, StatusView } from "@/lib/types";
+import { useApi } from "@/lib/use-api";
+
+const POLL_MS = 10_000; // si el stream cae, se sondea
+
+const TOOL_LINKS: { key: keyof CampaignStatus["links"]; label: string }[] = [
+  { key: "temporal", label: "Temporal" },
+  { key: "langfuse", label: "Traza en Langfuse" },
+  { key: "lakefs", label: "Rama en lakeFS" },
+];
+
+function isView(s: StatusView | { error: string }): s is StatusView {
+  return !("error" in s);
+}
+
+export default function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const decision = useSearchParams().get("decision"); // confirmación al volver de un gate
+  const status = useApi(() => api.campaign(id), [id]);
+  const gates = useApi(() => api.campaignGates(id), [id]);
+  const lastSnapshot = useRef(0);
+  const pendingKey = useRef("");
+
+  // El stream entrega snapshots de estado: refresca sin recargar y vuelve a pedir los gates si cambian.
+  const onSnapshot = useCallback(
+    (s: CampaignStatus) => {
+      lastSnapshot.current = Date.now();
+      status.setData(s);
+    },
+    [status.setData], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const data = status.data;
+  const allPending = data
+    ? [...data.pending_gates, ...Object.values(data.children_status).flatMap((c) => (isView(c) ? c.pending_gates : []))]
+    : [];
+  const key = allPending.sort().join("|");
+  useEffect(() => {
+    if (data && key !== pendingKey.current) {
+      pendingKey.current = key;
+      void gates.retry();
+    }
+  }, [key, data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (Date.now() - lastSnapshot.current > POLL_MS * 1.5) void status.retry();
+    }, POLL_MS);
+    return () => clearInterval(t);
+  }, [status.retry]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (status.loading && !data) {
+    return (
+      <AppShell>
+        <LoadingState rows={6} />
+      </AppShell>
+    );
+  }
+  if (status.error && !data) {
+    const notFound = status.error instanceof ApiError && status.error.status === 404;
+    return (
+      <AppShell>
+        {notFound ? (
+          <ErrorState title="Campaña no encontrada" message={`No existe ninguna campaña con id ${id}.`} />
+        ) : (
+          <ErrorState title="No se pudo cargar la campaña" message={status.error.message} onRetry={status.retry} />
+        )}
+      </AppShell>
+    );
+  }
+  if (!data) return null;
+
+  const pending: Gate[] = (gates.data?.gates ?? []).filter((g) => g.status === "pending");
+  const childEntries = Object.entries(data.children_status);
+  const children = childEntries.map(([, c]) => c).filter(isView);
+  const brokenChildren = childEntries.filter(([, c]) => !isView(c)).map(([cid]) => cid);
+  const kitsuProject = kitsuProjectUrl((gates.data?.gates ?? []).map((g) => g.kitsu_url).filter(Boolean));
+  const deliverableOf = (dlvId: string) => children.find((c) => c.deliverable?.id === dlvId)?.deliverable ?? null;
+
+  return (
+    <AppShell aside={<AgentActivity campaignId={id} onSnapshot={onSnapshot} />}>
+      <header className="flex flex-col gap-2">
+        <h1 className="text-title font-medium">{data.title || id}</h1>
+        <p className="text-text-muted">
+          {stageLabel(data.stage)} · coste {usd(data.cost_usd)}
+        </p>
+        <ul className="flex flex-wrap gap-4">
+          {TOOL_LINKS.filter((l) => data.links[l.key]).map((l) => (
+            <li key={l.key}>
+              <a href={data.links[l.key]} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                {l.label}
+                <span className="sr-only"> (se abre en otra pestaña)</span>
+              </a>
+            </li>
+          ))}
+          {kitsuProject && (
+            <li>
+              <a href={kitsuProject} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                Proyecto en Kitsu
+                <span className="sr-only"> (se abre en otra pestaña)</span>
+              </a>
+            </li>
+          )}
+        </ul>
+      </header>
+      {decision && (
+        <p role="status" className="rounded-md border border-border bg-surface p-4">
+          Decisión enviada: {decision}. El agente continúa con ella.
+        </p>
+      )}
+      {status.error && (
+        <ErrorState
+          title="No se pudo actualizar el estado"
+          message={`Se muestran los últimos datos recibidos. ${status.error.message}`}
+          onRetry={status.retry}
+        />
+      )}
+
+      <section aria-labelledby="pending-title" className="flex flex-col gap-3">
+        <h2 id="pending-title" className="text-section font-medium">
+          Pendiente de ti
+        </h2>
+        {gates.loading && !gates.data ? (
+          <LoadingState rows={2} />
+        ) : gates.error ? (
+          <ErrorState title="No se pudieron cargar las aprobaciones" message={gates.error.message} onRetry={gates.retry} />
+        ) : pending.length === 0 ? (
+          <EmptyState message="Nada pendiente de aprobar ahora mismo." />
+        ) : (
+          <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
+            {pending.map((g) => {
+              const dlv = g.deliverable_id ? deliverableOf(g.deliverable_id) : null;
+              const where = [
+                g.video_id && (data.videos.find((v) => v.id === g.video_id)?.topic ?? g.video_id),
+                g.deliverable_id && (dlv ? deliverableLabel(dlv) : g.deliverable_id),
+                g.review_in === "kitsu" ? "se revisa en Kitsu" : "se revisa aquí",
+              ].filter(Boolean);
+              return (
+              <li key={g.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="font-medium">{g.kind === "task" ? g.title : GATE_KIND_LABEL[g.kind]}</span>
+                  <span className="text-caption text-text-muted">{where.join(" · ")}</span>
+                </div>
+                {g.review_in === "kitsu" && g.kitsu_url ? (
+                  <Button asChild variant="secondary" size="sm">
+                    <a href={g.kitsu_url} target="_blank" rel="noreferrer">
+                      Revisar en Kitsu<span className="sr-only"> (se abre en otra pestaña)</span>
+                    </a>
+                  </Button>
+                ) : (
+                  <Button asChild size="sm">
+                    <Link href={`/gates/${encodeURIComponent(g.id)}`}>Revisar</Link>
+                  </Button>
+                )}
+              </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {data.creative_plan && (
+        <Card className="flex flex-col gap-3">
+          <h2 className="text-section font-medium">Plan creativo</h2>
+          <details>
+            <summary className="cursor-pointer text-primary">Ver concepto y mensaje clave</summary>
+            <dl className="mt-4 flex flex-col gap-3">
+              <div>
+                <dt className="text-caption text-text-muted">Concepto</dt>
+                <dd>{data.creative_plan.concept}</dd>
+              </div>
+              <div>
+                <dt className="text-caption text-text-muted">Mensaje clave</dt>
+                <dd>{data.creative_plan.key_message}</dd>
+              </div>
+            </dl>
+          </details>
+        </Card>
+      )}
+
+      {data.videos.map((v) => {
+        const mine = children.filter((c) => c.video_id === v.id);
+        const headingId = `video-${v.id}`;
+        return (
+          <section key={v.id} aria-labelledby={headingId} className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1">
+              <h2 id={headingId} className="text-section font-medium">
+                {v.topic}
+              </h2>
+              <p className="text-caption text-text-muted">{v.title}</p>
+            </div>
+            {brokenChildren.some((cid) => cid.includes(`--${v.id}--`)) && (
+              <ErrorState
+                title="No se pudo consultar algún entregable de este vídeo"
+                message="Puede haber terminado o su worker no responde; reintenta en unos segundos."
+                onRetry={status.retry}
+              />
+            )}
+            {mine.length === 0 ? (
+              <EmptyState message="Los entregables aparecerán cuando el plan de producción esté listo." />
+            ) : (
+              mine.map((c) =>
+                c.deliverable ? (
+                  <Card key={c.deliverable.id} className="flex flex-col gap-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="text-lead font-medium">{deliverableLabel(c.deliverable)}</h3>
+                      <span className="text-caption text-text-muted">
+                        {stageLabel(c.stage)} · {usd(c.cost_usd)}
+                      </span>
+                    </div>
+                    {c.graph ? (
+                      <TaskDag
+                        tasks={c.graph.tasks}
+                        statuses={c.tasks}
+                        label={`Tareas de ${platformLabel(c.deliverable.platform)}`}
+                      />
+                    ) : (
+                      <LoadingState rows={2} />
+                    )}
+                    {c.qa && (
+                      <div className="flex flex-col gap-1">
+                        <p className="font-medium">{c.qa.passed ? "QA superado" : "QA no superado"}</p>
+                        {c.qa.blocking_issues.length > 0 && (
+                          <ul className="list-disc pl-6 text-text-muted">
+                            {c.qa.blocking_issues.map((b, i) => (
+                              <li key={i}>{b}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </Card>
+                ) : null,
+              )
+            )}
+          </section>
+        );
+      })}
+    </AppShell>
+  );
+}

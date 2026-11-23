@@ -1,0 +1,38 @@
+# Enrutado de ROLES -> cola de Temporal (dónde corre el bucle del agente) + MCP que recibe.
+#
+# Dos niveles de herramientas:
+#   capabilities  -> operaciones de producción neutrales (gen.video, timeline.conform, render.master...)
+#                    ejecutadas como jobs durables junto a la herramienta (config/capabilities.yaml)
+#   davinci-resolve -> MCP nativo de la herramienta: VÍA DE ESCAPE para trabajo creativo fino
+#                    (sesión interactiva con estado). Solo lo tienen los roles que corren en la workstation.
+mcp_servers:
+  medallion:
+    type: stdio
+    command: medallion-mcp
+  capabilities:
+    type: stdio
+    command: studio-capabilities-mcp
+  davinci-resolve:
+    type: stdio
+    command: "${STUDIO_RESOLVE_MCP_COMMAND}"
+    args: ["${STUDIO_RESOLVE_MCP_ARGS}"]
+
+roles:
+  creative-director:  {queue: studio-agents, model: planning, mcp: [medallion]}
+  producer:           {queue: studio-agents, model: planning, mcp: [medallion]}
+  data-wrangler:      {queue: studio-media,  model: default,  mcp: [medallion, capabilities]}
+  # El montaje de decisiones (OTIO) no necesita la NLE: corre en el cluster y previsualiza con ffmpeg.
+  story-editor:       {queue: studio-agents, model: default,  mcp: [medallion, capabilities]}
+  # Acabado: sesión interactiva con la NLE -> el agente corre en la workstation.
+  colorist:           {queue: resolve-edge,  model: default,  mcp: [medallion, capabilities, davinci-resolve]}
+  sound-designer:     {queue: resolve-edge,  model: default,  mcp: [medallion, capabilities, davinci-resolve]}
+  motion-designer:    {queue: resolve-edge,  model: default,  mcp: [medallion, capabilities, davinci-resolve]}
+  finishing-editor:   {queue: resolve-edge,  model: default,  mcp: [medallion, capabilities, davinci-resolve]}
+  # La GPU la usa vía jobs: el agente puede estar en cualquier sitio.
+  genai-artist:       {queue: studio-agents, model: default,  mcp: [medallion, capabilities]}
+  voice-artist:       {queue: studio-agents, model: default,  mcp: [medallion, capabilities]}
+  # Proveedor preferido por capacidad para un rol (tras el explícito y el de la campaña), p.ej.:
+  #   genai-artist: {queue: studio-agents, model: default, mcp: [medallion, capabilities],
+  #                  providers: {gen.video: higgsfield}}
+  social-strategist:  {queue: studio-agents, model: default,  mcp: [medallion]}
+  qa-supervisor:      {queue: studio-media,  model: default,  mcp: [medallion]}

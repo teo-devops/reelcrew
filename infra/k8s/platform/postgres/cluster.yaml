@@ -1,0 +1,17 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: studio-pg}
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:17   # usa una imagen con pgvector para el catálogo
+  storage: {size: 100Gi}
+  bootstrap:
+    initdb:
+      database: studio
+      owner: studio
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS vector;
+        - CREATE DATABASE temporal OWNER studio;
+        - CREATE DATABASE temporal_visibility OWNER studio;
+        - CREATE DATABASE lakefs OWNER studio;
+  monitoring: {enablePodMonitor: true}

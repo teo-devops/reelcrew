@@ -1,0 +1,12 @@
+# Dónde se revisa cada gate humano.
+#   kitsu -> media con anotación por frame (picture lock, look, versión final)
+#   web   -> texto/estructura (plan creativo, copy, revisión final de campaña)
+# Si Kitsu no está configurado (STUDIO_KITSU_URL vacío) todo cae a la web.
+default: web
+kinds:
+  creative-plan: web
+  final-review: web
+roles:
+  story-editor: kitsu        # picture lock (edit-otio)
+  colorist: kitsu            # look de color
+  finishing-editor: kitsu    # versión final (render-master)

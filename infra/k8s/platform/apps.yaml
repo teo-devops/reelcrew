@@ -1,0 +1,95 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: external-secrets, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "0"}}
+spec:
+  project: default
+  source: {repoURL: https://charts.external-secrets.io, chart: external-secrets, targetRevision: "<PIN>"}
+  destination: {server: https://kubernetes.default.svc, namespace: external-secrets}
+  syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true]}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: gpu-operator, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "0"}}
+spec:
+  project: default
+  source: {repoURL: https://helm.ngc.nvidia.com/nvidia, chart: gpu-operator, targetRevision: "<PIN>"}
+  destination: {server: https://kubernetes.default.svc, namespace: gpu-operator}
+  syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true]}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: keda, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "0"}}
+spec:
+  project: default
+  source: {repoURL: https://kedacore.github.io/charts, chart: keda, targetRevision: "<PIN>"}
+  destination: {server: https://kubernetes.default.svc, namespace: keda}
+  syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true]}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: cnpg, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "0"}}
+spec:
+  project: default
+  source: {repoURL: https://cloudnative-pg.github.io/charts, chart: cloudnative-pg, targetRevision: "<PIN>"}
+  destination: {server: https://kubernetes.default.svc, namespace: cnpg-system}
+  syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true, ServerSideApply=true]}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: studio-postgres, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "1"}}
+spec:
+  project: default
+  source: {repoURL: https://github.com/your-org/studio-agents, path: infra/k8s/platform/postgres, targetRevision: main}
+  destination: {server: https://kubernetes.default.svc, namespace: data}
+  syncPolicy: {automated: {prune: false, selfHeal: true}, syncOptions: [CreateNamespace=true]}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: temporal, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "2"}}
+spec:
+  project: default
+  sources:
+    - repoURL: https://go.temporal.io/helm-charts
+      chart: temporal
+      targetRevision: "<PIN>"
+      helm: {valueFiles: [$values/infra/k8s/platform/values/temporal.yaml]}
+    - {repoURL: https://github.com/your-org/studio-agents, targetRevision: main, ref: values}
+  destination: {server: https://kubernetes.default.svc, namespace: temporal}
+  syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true]}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: lakefs, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "2"}}
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.lakefs.io
+      chart: lakefs
+      targetRevision: "<PIN>"
+      helm: {valueFiles: [$values/infra/k8s/platform/values/lakefs.yaml]}
+    - {repoURL: https://github.com/your-org/studio-agents, targetRevision: main, ref: values}
+  destination: {server: https://kubernetes.default.svc, namespace: lakefs}
+  syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true]}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: langfuse, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "2"}}
+spec:
+  project: default
+  sources:
+    - repoURL: https://langfuse.github.io/langfuse-k8s
+      chart: langfuse
+      targetRevision: "<PIN>"
+      helm: {valueFiles: [$values/infra/k8s/platform/values/langfuse.yaml]}
+    - {repoURL: https://github.com/your-org/studio-agents, targetRevision: main, ref: values}
+  destination: {server: https://kubernetes.default.svc, namespace: langfuse}
+  syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true]}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: studio, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "3"}}
+spec:
+  project: default
+  source: {repoURL: https://github.com/your-org/studio-agents, path: infra/k8s/overlays/prod, targetRevision: main}
+  destination: {server: https://kubernetes.default.svc, namespace: studio}
+  syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true]}

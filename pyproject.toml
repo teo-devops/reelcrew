@@ -1,0 +1,61 @@
+[project]
+name = "studio-agents"
+version = "0.1.0"
+description = "Plataforma multi-agente para dirección, control y edición de vídeo y contenido social"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "claude-agent-sdk>=0.2",
+  "temporalio>=1.18",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.6",
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "httpx>=0.28",
+  "boto3>=1.35",
+  "pyyaml>=6",
+  "mcp>=2.0",
+  "psycopg[binary]>=3.2",
+  "opentelemetry-sdk>=1.28",
+  "opentelemetry-exporter-otlp-proto-http>=1.28",
+  "opentimelineio>=0.17",
+  "ag-ui-protocol>=1.0",
+  "num2words>=0.5.13",          # guiones de voz: números a palabras (studio.voice.script)
+]
+
+[project.optional-dependencies]
+enrich = ["scenedetect[opencv]>=0.6", "faster-whisper>=1.1"]
+kitsu = ["gazu>=1.0"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13"]
+
+[project.scripts]
+studio-api = "studio.api.main:run"
+studio-worker = "studio.orchestrator.worker:main"
+studio-resolve-edge = "studio.edge.resolve_worker:main"
+studio-ingest = "studio.medallion.ingest:main"
+studio-mcp = "studio.mcp.studio_server:main"
+studio-capabilities-mcp = "studio.mcp.capabilities_server:main"
+studio-comfy-edge = "studio.edge.comfy_worker:main"
+studio-kitsu-bridge = "studio.edge.kitsu_bridge:main"
+studio-cloud-gen = "studio.edge.cloud_gen_worker:main"
+medallion-mcp = "studio.mcp.medallion_server:main"
+studio-voice = "studio.voice.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/studio"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["UP047"]

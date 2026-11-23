@@ -1,0 +1,10 @@
+# GKE: Workload Identity. La cuenta de servicio de Kubernetes `studio` actúa como una cuenta de servicio
+# de GCP con acceso a GCS (lakeFS), Secret Manager y, si usas Claude vía Vertex, roles/aiplatform.user.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: {kind: ServiceAccount, name: studio}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value: {iam.gke.io/gcp-service-account: "studio-agents@<PROJECT_ID>.iam.gserviceaccount.com"}

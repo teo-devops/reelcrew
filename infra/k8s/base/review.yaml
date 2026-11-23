@@ -1,0 +1,53 @@
+# Web de revisión (Next.js) y puente Kitsu -> Temporal.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: studio-web
+  labels: {app: studio-web}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: studio-web}}
+  template:
+    metadata: {labels: {app: studio-web}}
+    spec:
+      serviceAccountName: studio
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: web
+          image: studio-web
+          ports: [{containerPort: 3000, name: http}]
+          env: [{name: STUDIO_API_URL, value: "http://studio-api"}]
+          readinessProbe: {httpGet: {path: /, port: http}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: studio-web
+spec:
+  selector: {app: studio-web}
+  ports: [{port: 80, targetPort: http, name: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kitsu-bridge
+  labels: {app: kitsu-bridge}
+spec:
+  replicas: 1          # una sola réplica: el puente es idempotente pero no necesita más
+  selector: {matchLabels: {app: kitsu-bridge}}
+  template:
+    metadata: {labels: {app: kitsu-bridge}}
+    spec:
+      serviceAccountName: studio
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: bridge
+          image: studio-agents
+          command: ["studio-kitsu-bridge"]
+          envFrom: [{configMapRef: {name: studio-config}}, {secretRef: {name: studio-secrets}}]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}

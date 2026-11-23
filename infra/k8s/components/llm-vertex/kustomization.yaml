@@ -1,0 +1,15 @@
+# Claude vía Google Cloud (Vertex / Agent Platform). Credenciales por Workload Identity (identity-gcp).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: {kind: ConfigMap, name: studio-config}
+    patch: |-
+      - {op: replace, path: /data/STUDIO_LLM_PROVIDER, value: vertex}
+      - {op: add, path: /data/STUDIO_VERTEX_PROJECT_ID, value: "<PROJECT_ID>"}
+      - {op: add, path: /data/STUDIO_VERTEX_REGION, value: global}
+  # Sin API key de Anthropic: con esta plataforma no se usa, y si no existe en el gestor bloquearía
+  # studio-secrets. (Es la primera entrada de base/externalsecret.yaml; `test` falla si cambia.)
+  - target: {kind: ExternalSecret, name: studio-secrets}
+    patch: |-
+      - {op: test, path: /spec/data/0/secretKey, value: ANTHROPIC_API_KEY}
+      - {op: remove, path: /spec/data/0}

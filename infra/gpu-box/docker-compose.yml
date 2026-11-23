@@ -1,0 +1,58 @@
+# Máquina GPU dedicada SIN Kubernetes (despliegue por defecto recomendado para 1-N GPUs).
+# Rendimiento nativo: el contenedor recibe la GPU física; los modelos viven en NVMe local.
+# Una instancia ComfyUI + un worker edge por GPU. Copia el bloque para más GPUs (GPU_ID=1...).
+#
+#   cp .env.example .env   # STUDIO_TEMPORAL_ADDRESS y credenciales lakeFS (vía VPN/Tailscale)
+#   docker compose up -d
+name: studio-gpu-box
+
+x-worker: &worker
+  image: ghcr.io/your-org/studio-agents:latest
+  command: ["studio-comfy-edge"]
+  env_file: .env
+  network_mode: host            # habla con ComfyUI por localhost y sale a Temporal/lakeFS
+  restart: unless-stopped
+
+services:
+  comfyui-0:
+    image: ${COMFYUI_IMAGE:-ghcr.io/your-org/comfyui:latest}
+    command: ["--listen", "127.0.0.1", "--port", "8188"]
+    network_mode: host
+    environment: {CUDA_VISIBLE_DEVICES: "0"}
+    volumes:
+      - ${MODELS_DIR:-/mnt/nvme/comfy-models}:/opt/ComfyUI/models:ro
+      - comfy-out-0:/opt/ComfyUI/output
+    deploy:
+      resources:
+        reservations: {devices: [{driver: nvidia, device_ids: ["0"], capabilities: [gpu]}]}
+    restart: unless-stopped
+
+  worker-0:
+    <<: *worker
+    environment:
+      STUDIO_WORKER_QUEUE: ${GPU0_QUEUE:-comfy-video}
+      STUDIO_COMFYUI_URL: http://127.0.0.1:8188
+    depends_on: [comfyui-0]
+
+  # Voz en off (gen.voice) en la misma GPU: ~8 GB de VRAM, comparte el ComfyUI de la GPU 0.
+  # Con una GPU dedicada a vídeo pesado (>16 GB en uso), mueve este worker a la GPU de imagen.
+  worker-voice-0:
+    <<: *worker
+    environment:
+      STUDIO_WORKER_QUEUE: comfy-voice
+      STUDIO_COMFYUI_URL: http://127.0.0.1:8188
+    depends_on: [comfyui-0]
+
+  # --- segunda GPU (descomenta): otra familia de modelos en el puerto 8189
+  # comfyui-1:
+  #   image: ${COMFYUI_IMAGE:-ghcr.io/your-org/comfyui:latest}
+  #   command: ["--listen", "127.0.0.1", "--port", "8189"]
+  #   network_mode: host
+  #   environment: {CUDA_VISIBLE_DEVICES: "1"}
+  #   volumes: ["${MODELS_DIR:-/mnt/nvme/comfy-models}:/opt/ComfyUI/models:ro", "comfy-out-1:/opt/ComfyUI/output"]
+  #   deploy: {resources: {reservations: {devices: [{driver: nvidia, device_ids: ["1"], capabilities: [gpu]}]}}}
+  # worker-1:
+  #   <<: *worker
+  #   environment: {STUDIO_WORKER_QUEUE: comfy-image, STUDIO_COMFYUI_URL: "http://127.0.0.1:8189"}
+
+volumes: {comfy-out-0: {}, comfy-out-1: {}}

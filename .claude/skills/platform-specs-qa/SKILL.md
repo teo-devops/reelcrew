@@ -1,0 +1,28 @@
+---
+name: platform-specs-qa
+description: QA técnico, creativo y de marca de un master contra la spec de plataforma, el brief y el brand kit. Úsala antes de promover cualquier entregable a gold.
+---
+# QA de entregables
+
+## 1. Técnico (automático, ver `scripts/check_master.py`)
+```bash
+python .claude/skills/platform-specs-qa/scripts/check_master.py master.mp4 tiktok
+```
+Resolución · fps · duración · codec · loudness integrado · true peak · frames negros.
+
+## 2. Creativo
+- Hook en 0-3 s presente y coherente con el plan.
+- Beats del plan reconocibles; payoff antes del 80 %; CTA.
+- Sin cortes con salto de audio, frames negros o flashes no intencionados.
+
+## 3. Marca y legal
+- Logos, tipografías y colores del brand kit. Claims verificados en el brief.
+- Música con licencia registrada. Sin personas/logos de terceros no autorizados.
+
+## 4. Subtítulos y gráficos
+- Dentro de safe zone; ortografía revisada; sincronía.
+
+## Formato del informe
+`passed` = true solo sin issues bloqueantes. Cada `blocking_issue`:
+`"[rol] qué falla @ timecode → cómo arreglarlo"`, p.ej.
+`"[sound-designer] loudness -18.2 LUFS (objetivo -14±1) → subir ganancia master y re-limitar"`.

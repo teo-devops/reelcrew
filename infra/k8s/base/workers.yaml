@@ -1,0 +1,89 @@
+# Un Deployment por cola de Temporal. KEDA escala cada uno según su backlog (keda.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-agents
+  labels: {app: worker-agents}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: worker-agents}}
+  template:
+    metadata: {labels: {app: worker-agents}}
+    spec:
+      serviceAccountName: studio
+      terminationGracePeriodSeconds: 300   # deja terminar sesiones de agente en curso
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: worker
+          image: studio-agents
+          command: ["studio-worker"]
+          env:
+            - {name: STUDIO_WORKER_QUEUE, value: studio-agents}
+            - {name: STUDIO_WORKER_CONCURRENCY, value: "6"}
+          envFrom: [{configMapRef: {name: studio-config}}, {secretRef: {name: studio-secrets}}]
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {memory: 3Gi}
+          volumeMounts: [{name: scratch, mountPath: /tmp}]
+      volumes: [{name: scratch, emptyDir: {sizeLimit: 20Gi}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-media
+  labels: {app: worker-media}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: worker-media}}
+  template:
+    metadata: {labels: {app: worker-media}}
+    spec:
+      serviceAccountName: studio
+      terminationGracePeriodSeconds: 600
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: worker
+          image: studio-agents
+          command: ["studio-worker"]
+          env:
+            - {name: STUDIO_WORKER_QUEUE, value: studio-media}
+            - {name: STUDIO_WORKER_CONCURRENCY, value: "2"}
+          envFrom: [{configMapRef: {name: studio-config}}, {secretRef: {name: studio-secrets}}]
+          resources:
+            requests: {cpu: "4", memory: 8Gi}
+            limits: {memory: 16Gi}
+          volumeMounts: [{name: scratch, mountPath: /tmp}]
+      volumes: [{name: scratch, emptyDir: {sizeLimit: 200Gi}}]
+---
+# Generación en servicios de la nube (Higgsfield, RunPod Serverless): sin GPU, solo llamadas a API.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-gen-cloud
+  labels: {app: worker-gen-cloud}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: worker-gen-cloud}}
+  template:
+    metadata: {labels: {app: worker-gen-cloud}}
+    spec:
+      serviceAccountName: studio
+      terminationGracePeriodSeconds: 300    # > STUDIO_WORKER_GRACE_S: deja acabar el apagado ordenado
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: worker
+          image: studio-agents
+          command: ["studio-cloud-gen"]
+          env:
+            - {name: STUDIO_WORKER_QUEUE, value: gen-cloud}
+            - {name: STUDIO_WORKER_CONCURRENCY, value: "16"}
+          envFrom:
+            - {configMapRef: {name: studio-config}}
+            - {secretRef: {name: studio-secrets}}
+            - {secretRef: {name: studio-higgsfield, optional: true}}
+            - {secretRef: {name: studio-runpod, optional: true}}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {memory: 2Gi}
+          volumeMounts: [{name: scratch, mountPath: /tmp}]
+      volumes: [{name: scratch, emptyDir: {sizeLimit: 50Gi}}]

@@ -1,0 +1,9 @@
+# Componente opcional: ComfyUI + worker edge en el MISMO pod (localhost), un Deployment por familia.
+# Optimizaciones respecto a un despliegue ingenuo:
+#  - modelos en NVMe LOCAL del nodo (hostPath), no en volumen de red: carga en segundos, no minutos
+#  - sin scale-to-zero: los modelos se quedan calientes en VRAM entre jobs
+#  - una familia de modelos por Deployment/cola: no se recargan pesos al alternar imagen/vídeo
+#  - sin Service ni Ingress: el worker hace PULL de Temporal; ComfyUI nunca se expone
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [comfyui-video.yaml, comfyui-image.yaml]

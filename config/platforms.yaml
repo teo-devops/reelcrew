@@ -1,0 +1,55 @@
+# Especificaciones técnicas por plataforma. Las usa el QA supervisor (skill platform-specs-qa)
+# y los presets de render. Revisa periódicamente: las plataformas cambian límites a menudo.
+tiktok:
+  aspect: "9:16"
+  resolution: [1080, 1920]
+  fps: [24, 25, 30, 60]
+  max_duration_s: 600
+  ideal_duration_s: [15, 45]
+  codec: h264
+  max_bitrate_mbps: 20
+  loudness_lufs: -14
+  true_peak_dbtp: -1
+  safe_zone: {top_px: 150, bottom_px: 420, right_px: 140}
+  captions: burned_in_recommended
+instagram_reels:
+  aspect: "9:16"
+  resolution: [1080, 1920]
+  fps: [24, 25, 30]
+  max_duration_s: 180
+  ideal_duration_s: [7, 30]
+  codec: h264
+  max_bitrate_mbps: 25
+  loudness_lufs: -14
+  true_peak_dbtp: -1
+  safe_zone: {top_px: 220, bottom_px: 450, right_px: 120}
+  cover: {resolution: [1080, 1920], grid_crop: "4:5"}
+youtube_shorts:
+  aspect: "9:16"
+  resolution: [1080, 1920]
+  fps: [24, 25, 30, 50, 60]
+  max_duration_s: 180
+  ideal_duration_s: [20, 55]
+  codec: h264
+  max_bitrate_mbps: 35
+  loudness_lufs: -14
+  true_peak_dbtp: -1
+  safe_zone: {top_px: 120, bottom_px: 380, right_px: 150}
+youtube:
+  aspect: "16:9"
+  resolution: [3840, 2160]
+  fps: [24, 25, 30, 50, 60]
+  codec: h264
+  max_bitrate_mbps: 68
+  loudness_lufs: -14
+  true_peak_dbtp: -1
+  thumbnail: {resolution: [1280, 720], max_mb: 2}
+linkedin:
+  aspect: "1:1"
+  resolution: [1080, 1080]
+  fps: [24, 25, 30]
+  max_duration_s: 600
+  codec: h264
+  loudness_lufs: -16
+  true_peak_dbtp: -1
+  captions: required

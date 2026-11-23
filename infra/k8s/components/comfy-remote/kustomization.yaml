@@ -1,0 +1,11 @@
+# ComfyUI en una GPU de la nube que ya tiene URL (RunPod Pod, Modal, VM con GPU): un worker en el cluster
+# (sin GPU) atiende la cola `comfy-remote` contra esa URL. Proveedor `comfy-remote` en capabilities.yaml.
+# Configura STUDIO_COMFYUI_REMOTE_URL (configmap) y, si el proxy pide auth, STUDIO_COMFYUI_HEADERS (secreto),
+# p.ej. "Authorization: Bearer <token>".
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [worker.yaml, externalsecret.yaml]
+patches:
+  - target: {kind: ConfigMap, name: studio-config}
+    patch: |-
+      - {op: add, path: /data/STUDIO_COMFYUI_REMOTE_URL, value: "https://<pod-id>-8188.proxy.runpod.net"}

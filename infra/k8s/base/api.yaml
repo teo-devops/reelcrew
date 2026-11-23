@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: studio-api
+  labels: {app: studio-api}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: studio-api}}
+  template:
+    metadata: {labels: {app: studio-api}}
+    spec:
+      serviceAccountName: studio
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: api
+          image: studio-agents
+          command: ["studio-api"]
+          ports: [{containerPort: 8080, name: http}]
+          envFrom: [{configMapRef: {name: studio-config}}, {secretRef: {name: studio-secrets}}]
+          readinessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 20}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: studio-api
+spec:
+  selector: {app: studio-api}
+  ports: [{port: 80, targetPort: http, name: http}]

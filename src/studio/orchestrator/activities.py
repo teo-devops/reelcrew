@@ -1,0 +1,276 @@
+"""Activities de Temporal: aquí vive todo lo no determinista (LLMs, ffmpeg, S3, APIs).
+
+Temporal reintenta, hace timeout y heartbeat de cada activity; si un pod muere a mitad
+de un render o de una sesión de agente, el workflow continúa desde la última activity completada.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import tempfile
+from pathlib import Path
+
+from pydantic import BaseModel
+from temporalio import activity
+
+from studio.activity_feed import FeedContext
+from studio.agents.runtime import run_role
+from studio.integrations.kitsu import publish_gate_to_kitsu
+from studio.medallion import campaign_branch, gold_manifest_path, media, silver_path
+from studio.medallion.store import MediaStore
+from studio.models import (
+    AssetRef,
+    Brief,
+    CapabilityJob,
+    CreativePlan,
+    DeliverableSpec,
+    ProductionPlan,
+    QACheck,
+    QAReport,
+    Role,
+    TaskResult,
+    TaskSpec,
+    TaskStatus,
+    VideoTopic,
+)
+from studio.orchestrator import dag
+from studio.platforms import choose_route, platform_spec, review
+
+
+# ---------------------------------------------------------------- inputs
+class TaskInput(BaseModel):
+    campaign_id: str
+    branch: str
+    brief: Brief
+    plan: CreativePlan
+    deliverable: DeliverableSpec
+    task: TaskSpec
+    upstream: list[TaskResult] = []
+    video: VideoTopic | None = None   # vídeo (temática) al que pertenece el entregable
+    silver_assets: list[AssetRef] = []
+    feedback: str = ""             # notas de rechazo humano o de QA para revisiones
+
+
+class QAInput(BaseModel):
+    campaign_id: str
+    branch: str
+    deliverable: DeliverableSpec
+    results: list[TaskResult]
+
+
+def _ctx(i: TaskInput) -> str:
+    return json.dumps({
+        "campaign_id": i.campaign_id, "lakefs_branch": i.branch,
+        "brief": i.brief.model_dump(mode="json"),
+        "creative_plan": i.plan.model_dump(mode="json"),
+        "video": i.video.model_dump(mode="json") if i.video else None,
+        "deliverable": i.deliverable.model_dump(mode="json"),
+        "platform_spec": platform_spec(i.deliverable.platform),
+        "upstream_results": [r.model_dump(mode="json") for r in i.upstream],
+        "silver_assets": [a.model_dump(mode="json") for a in i.silver_assets],
+    }, ensure_ascii=False, indent=2)
+
+
+# ---------------------------------------------------------------- config que debe quedar en el historial
+@activity.defn
+async def resolve_review_targets() -> dict:
+    """Dónde se revisa cada gate (config/review.yaml), fijado al arrancar la campaña.
+
+    Se ejecuta como local activity: el resultado queda en el historial, así que cambiar review.yaml
+    no altera campañas en curso (el replay no puede divergir).
+    """
+    return review()
+
+
+@activity.defn
+async def route_capability(job: CapabilityJob) -> dict:
+    """Provider (y desborde) de un job de capacidad, fijado en el historial como local activity:
+    cambiar capabilities.yaml, preferencias o credenciales no altera jobs en curso."""
+    return choose_route(job.capability, explicit=job.provider, campaign=job.campaign_providers,
+                        role=job.requested_by, template=str(job.params.get("template", "")))
+
+
+# ---------------------------------------------------------------- data layer
+@activity.defn
+async def prepare_campaign_branch(campaign_id: str) -> str:
+    branch = campaign_branch(campaign_id)
+    MediaStore().ensure_branch(branch)
+    return branch
+
+
+@activity.defn
+async def enrich_to_silver(campaign_id: str, branch: str, sources: list[AssetRef]) -> list[AssetRef]:
+    """Bronze -> Silver determinista: probe, proxy, audio, hoja de contactos."""
+    store = MediaStore()
+    out: list[AssetRef] = []
+    project = campaign_id
+    with tempfile.TemporaryDirectory() as tmp:
+        for src in sources:
+            if src.kind != "video":
+                continue
+            activity.heartbeat(src.path)
+            local = store.get_file(src, Path(tmp) / Path(src.path).name)
+            asset_id = (src.checksum or media.sha256(local))[:16]
+            probe = media.probe(local)
+            proxy = media.make_proxy(local, Path(tmp) / asset_id / "proxy.mp4")
+            audio = media.extract_audio(local, Path(tmp) / asset_id / "audio.wav")
+            sheet = media.contact_sheet(local, Path(tmp) / asset_id / "contact.jpg")
+            store.put_json(probe, silver_path(project, asset_id, "probe.json"), branch)
+            meta = {"source": src.path, "duration": probe.get("format", {}).get("duration")}
+            out.append(store.put_file(proxy, silver_path(project, asset_id, "proxy.mp4"), branch, "video", meta))
+            out.append(store.put_file(audio, silver_path(project, asset_id, "audio.wav"), branch, "audio", meta))
+            out.append(store.put_file(sheet, silver_path(project, asset_id, "contact.jpg"), branch, "image", meta))
+    store.commit(branch, f"silver: enrich {len(sources)} sources", {"campaign": campaign_id})
+    return out
+
+
+@activity.defn
+async def promote_to_gold(campaign_id: str, branch: str, manifests: list[dict]) -> str:
+    store = MediaStore()
+    for m in manifests:
+        store.put_json(m, gold_manifest_path(campaign_id, m["deliverable_id"], m.get("version", 1)), branch)
+    store.commit(branch, f"gold: {len(manifests)} entregables aprobados", {"campaign": campaign_id})
+    return store.merge(branch, message=f"Campaign {campaign_id}: promote to gold")
+
+
+# ---------------------------------------------------------------- agentes
+SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def assign_videos(plan: CreativePlan, videos: list[VideoTopic]) -> CreativePlan:
+    """Cada entregable debe pertenecer a un vídeo del brief (con un solo vídeo se asigna solo)
+    y tener un id único y seguro: forma parte de ids de workflows y de gates."""
+    seen: set[str] = set()
+    for d in plan.deliverables:
+        if not SAFE_ID.match(d.id):
+            raise ValueError(f"Id de entregable no válido '{d.id}': solo letras, números, '-' y '_'")
+        if d.id in seen:
+            raise ValueError(f"Id de entregable repetido '{d.id}': debe ser único en toda la campaña")
+        seen.add(d.id)
+    ids = {v.id for v in videos}
+    for d in plan.deliverables:
+        if d.video_id in ids:
+            continue
+        if len(videos) == 1:
+            d.video_id = videos[0].id
+        else:
+            raise ValueError(f"Entregable {d.id} con video_id '{d.video_id}' desconocido. Válidos: {sorted(ids)}")
+    missing = ids - {d.video_id for d in plan.deliverables}
+    if missing:
+        raise ValueError(f"Vídeos sin entregables en el plan: {sorted(missing)}")
+    return plan
+
+
+@activity.defn
+async def plan_creative(brief: Brief, silver_assets: list[AssetRef]) -> CreativePlan:
+    videos = brief.effective_videos()
+    prompt = (
+        "Convierte este brief en un plan creativo. La campaña tiene VARIOS VÍDEOS, cada uno con su "
+        "temática; genera entregables por vídeo y por plataforma (las del vídeo) y pon en cada "
+        "entregable el `video_id` del vídeo al que pertenece. Usa la skill `brief-to-creative-plan`.\n\n"
+        f"VÍDEOS:\n{json.dumps([v.model_dump(mode='json') for v in videos], ensure_ascii=False, indent=2)}\n\n"
+        f"BRIEF:\n{brief.model_dump_json(indent=2)}\n\n"
+        f"MATERIAL DISPONIBLE (silver):\n{json.dumps([a.model_dump(mode='json') for a in silver_assets])}"
+    )
+    plan, _ = await run_role(Role.CREATIVE_DIRECTOR, prompt, CreativePlan,
+                             feed=FeedContext(campaign_id=activity.info().workflow_id, role=Role.CREATIVE_DIRECTOR,
+                                              task_id="creative-plan"))
+    return assign_videos(plan, videos)  # type: ignore[arg-type]
+
+
+@activity.defn
+async def plan_production(brief: Brief, plan: CreativePlan) -> ProductionPlan:
+    prompt = (
+        "Descompón el plan creativo en un TaskGraph por entregable (fan-out). Maximiza el paralelismo "
+        "seguro, marca human_gate en hitos creativos (picture lock, color look, versión final). "
+        "Usa la skill `production-task-decomposition`.\n\n"
+        f"Roles válidos: {[r.value for r in Role]}\n\n"
+        f"BRIEF:\n{brief.model_dump_json(indent=2)}\n\nPLAN:\n{plan.model_dump_json(indent=2)}"
+    )
+    prod, _ = await run_role(Role.PRODUCER, prompt, ProductionPlan,
+                             feed=FeedContext(campaign_id=activity.info().workflow_id, role=Role.PRODUCER,
+                                              task_id="production-plan"))
+    check_production(plan, prod)  # type: ignore[arg-type]
+    return prod  # type: ignore[return-value]
+
+
+def check_production(plan: CreativePlan, prod: ProductionPlan) -> None:
+    """Exactamente un grafo válido por entregable del plan, con ids de tarea seguros."""
+    want = [d.id for d in plan.deliverables]
+    got = [g.deliverable_id for g in prod.graphs]
+    if sorted(got) != sorted(want):
+        raise ValueError(f"Hace falta un TaskGraph por entregable. Plan: {sorted(want)}; grafos: {sorted(got)}")
+    for g in prod.graphs:
+        dag.validate(g)
+        bad = [t.id for t in g.tasks if not SAFE_ID.match(t.id)]
+        if bad:
+            raise ValueError(f"Ids de tarea no válidos en {g.deliverable_id}: {bad}")
+
+
+class _AgentTaskOut(BaseModel):
+    status: TaskStatus
+    summary: str
+    outputs: list[AssetRef] = []
+
+
+@activity.defn
+async def run_task(i: TaskInput) -> TaskResult:
+    """Activity genérica: ejecuta cualquier rol. Se registra en todas las colas;
+    el workflow decide la cola según el rol (cluster vs workstation con Resolve)."""
+    prompt = (
+        f"# Tarea {i.task.id} ({i.task.role})\n{i.task.objective}\n\n"
+        "## Criterios de aceptación\n" + "\n".join(f"- {c}" for c in i.task.acceptance_criteria)
+        + (f"\n\n## Feedback a resolver (revisión)\n{i.feedback}" if i.feedback else "")
+        + f"\n\n## Contexto\n```json\n{_ctx(i)}\n```\n"
+        "Devuelve status=done solo si cumples TODOS los criterios; outputs = assets escritos."
+    )
+    out, res = await run_role(i.task.role, prompt, _AgentTaskOut,
+                              feed=FeedContext(campaign_id=i.campaign_id, role=i.task.role, task_id=i.task.id,
+                                               deliverable_id=i.deliverable.id, video_id=i.deliverable.video_id))
+    return TaskResult(task_id=i.task.id, role=i.task.role, status=out.status, summary=out.summary,  # type: ignore[union-attr]
+                      outputs=out.outputs, cost_usd=res.total_cost_usd or 0.0,  # type: ignore[union-attr]
+                      session_id=res.session_id)
+
+
+@activity.defn
+async def qa_deliverable(i: QAInput) -> QAReport:
+    """QA híbrido: checks deterministas (ffprobe/ebur128) + revisión del agente QA."""
+    spec = platform_spec(i.deliverable.platform)
+    store = MediaStore()
+    checks: list[QACheck] = []
+    masters = [o for r in i.results for o in r.outputs if o.kind == "video" and o.path.endswith(".mp4")]
+    with tempfile.TemporaryDirectory() as tmp:
+        for ref in masters[-1:]:  # el último master producido
+            local = store.get_file(ref, Path(tmp) / "master.mp4")
+            p = media.probe(local)
+            v = next((s for s in p["streams"] if s["codec_type"] == "video"), {})
+            w, h = v.get("width"), v.get("height")
+            exp_w, exp_h = spec["resolution"]
+            checks.append(QACheck(name="resolution", passed=(w, h) == (exp_w, exp_h), detail=f"{w}x{h}"))
+            dur = float(p["format"].get("duration", 0))
+            checks.append(QACheck(name="duration", passed=dur <= spec.get("max_duration_s", 1e9),
+                                  detail=f"{dur:.1f}s"))
+            ld = media.loudness(local)
+            lufs = ld["integrated_lufs"]
+            checks.append(QACheck(name="loudness", passed=lufs is not None and abs(lufs - spec["loudness_lufs"]) <= 1,
+                                  detail=str(ld)))
+    if not masters:
+        checks.append(QACheck(name="master_present", passed=False, detail="No hay master .mp4"))
+
+    prompt = (
+        "Revisa el entregable contra plataforma, brief y marca. Usa la skill `platform-specs-qa`.\n"
+        f"Checks automáticos:\n{json.dumps([c.model_dump() for c in checks], ensure_ascii=False)}\n"
+        f"Entregable: {i.deliverable.model_dump_json()}\nResultados: "
+        f"{json.dumps([r.model_dump(mode='json') for r in i.results], ensure_ascii=False)}"
+    )
+    report, _ = await run_role(Role.QA_SUPERVISOR, prompt, QAReport,
+                               feed=FeedContext(campaign_id=i.campaign_id, role=Role.QA_SUPERVISOR, task_id="qa",
+                                                deliverable_id=i.deliverable.id, video_id=i.deliverable.video_id))
+    report.checks = checks + [c for c in report.checks if c.name not in {x.name for x in checks}]  # type: ignore[union-attr]
+    report.passed = report.passed and all(c.passed for c in checks)  # type: ignore[union-attr]
+    return report  # type: ignore[return-value]
+
+
+ALL_ACTIVITIES = [resolve_review_targets, route_capability, prepare_campaign_branch, enrich_to_silver, promote_to_gold,
+                  plan_creative, plan_production, run_task, qa_deliverable, publish_gate_to_kitsu]

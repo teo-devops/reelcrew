@@ -1,0 +1,15 @@
+# Kubernetes gestionado (EKS / GKE / AKS). Generación: GPU del cluster (si la hay), GPU en la nube bajo
+# demanda (RunPod) y/o Higgsfield. Elige UN componente de identidad y, si quieres, Bedrock/Vertex.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: studio
+resources: [../../base, ingress.yaml]
+components:
+  # - ../../components/comfyui-gpu         # si el cluster tiene nodos GPU (ver docs/DEPLOYMENT.md)
+  # - ../../components/comfy-remote        # ComfyUI en RunPod Pod / Modal / VM con GPU
+  # - ../../components/llm-bedrock         # Claude vía Bedrock (AWS)   | llm-vertex (GCP)
+  - ../../components/identity-aws          # o identity-gcp / identity-azure. SIEMPRE el último: su patch
+                                           # tiene que ver los Deployments que añaden los demás
+images:
+  - {name: studio-agents, newName: ghcr.io/your-org/studio-agents, newTag: v0.2.0}
+  - {name: studio-web, newName: ghcr.io/your-org/studio-web, newTag: v0.2.0}

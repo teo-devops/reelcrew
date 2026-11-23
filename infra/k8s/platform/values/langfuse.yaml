@@ -1,0 +1,22 @@
+# Langfuse (trazas de agentes). Revisa el values.yaml del chart en la versión que fijes.
+# Postgres: el de CNPG (BD `langfuse`). ClickHouse y Redis: los que trae el chart (o gestionados).
+langfuse:
+  salt: {secretKeyRef: {name: langfuse-secrets, key: salt}}
+  encryptionKey: {secretKeyRef: {name: langfuse-secrets, key: encryption-key}}
+  nextauth:
+    url: https://langfuse.studio.example.com
+    secret: {secretKeyRef: {name: langfuse-secrets, key: nextauth-secret}}
+  features: {telemetryEnabled: false}
+postgresql:
+  deploy: false
+  host: studio-pg-rw.data.svc
+  auth: {username: studio, database: langfuse, existingSecret: langfuse-db, secretKeys: {userPasswordKey: password}}
+clickhouse: {deploy: true, auth: {existingSecret: langfuse-secrets, existingSecretKey: clickhouse-password}}
+redis: {deploy: true, auth: {existingSecret: langfuse-secrets, existingSecretPasswordKey: redis-password}}
+s3:
+  deploy: false
+  bucket: langfuse
+  endpoint: https://s3.example.com
+  forcePathStyle: true
+  accessKeyId: {secretKeyRef: {name: langfuse-secrets, key: s3-access-key}}
+  secretAccessKey: {secretKeyRef: {name: langfuse-secrets, key: s3-secret-key}}
