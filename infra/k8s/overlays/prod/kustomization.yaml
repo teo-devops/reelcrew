@@ -7,3 +7,5 @@ resources: [../../base, ingress.yaml]
 # components: [../../components/comfyui-gpu]
 images:
   - {name: studio-agents, newName: ghcr.io/your-org/studio-agents, newTag: v0.1.0}
+  - {name: studio-agents-gfx-html, newName: ghcr.io/your-org/studio-agents-gfx-html, newTag: v0.1.0}
+  - {name: studio-web, newName: ghcr.io/your-org/studio-web, newTag: v0.1.0}

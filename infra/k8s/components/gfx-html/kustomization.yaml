@@ -1,0 +1,13 @@
+# Componente opcional: worker gfx-html (HyperFrames) para la capacidad gfx.overlay.
+#   components: [../../components/gfx-html]
+# Imagen: misma Dockerfile, --target gfx-html. El overlay mapea `studio-agents-gfx-html` en su `images:`.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - worker.yaml
+patches:
+  - target: {kind: ConfigMap, name: studio-config}
+    patch: |-
+      - op: add
+        path: /data/STUDIO_GFX_HTML_ENABLED
+        value: "true"

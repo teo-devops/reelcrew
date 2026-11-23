@@ -10,3 +10,4 @@ roles:
   story-editor: kitsu        # picture lock (edit-otio)
   colorist: kitsu            # look de color
   finishing-editor: kitsu    # versión final (render-master)
+  motion-designer: kitsu     # storyboard de grafismo (hoja de contacto) y overlay

@@ -32,6 +32,7 @@ flowchart TB
     C1["gen.image / gen.video<br/>GPU propia · RunPod · Higgsfield"]
     C2["timeline.preview"]
     C3["timeline.conform / render.master"]
+    C4["gfx.overlay<br/>reelkit · hyperframes"]
   end
 
   subgraph EDGE["Adaptadores junto a cada herramienta (workers edge, pull)"]
@@ -42,6 +43,7 @@ flowchart TB
   C1 --> GPU
   C2 --> FFM
   C3 --> RES
+  C4 --> FFM
 
   subgraph DATA["5 · Datos (medallón)"]
     B[(BRONZE<br/>raw inmutable)] --> S[(SILVER<br/>proxies · transcripts · escenas · genAI · cortes)] --> G[(GOLD<br/>entregables aprobados)]

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
@@ -118,6 +119,10 @@ class DeliverableSpec(BaseModel):
     needs_genai: bool = False
     needs_voiceover: bool = False                   # lleva voz en off generada (rol voice-artist)
     needs_motion: bool = False
+    # full_edit: montaje desde material (OTIO -> conform -> master). overlay_on_base: la base ya llega
+    # montada (p.ej. con subtítulos quemados): grafismo como capa + master sin NLE, la base no se toca.
+    edit_mode: Literal["full_edit", "overlay_on_base"] = "full_edit"
+    base_asset: str = ""                            # ruta lakeFS de la base montada (overlay_on_base)
     notes: str = ""
 
 

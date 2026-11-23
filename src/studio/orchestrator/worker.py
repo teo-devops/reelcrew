@@ -5,6 +5,7 @@ solo las activities (adaptadores) que puede ejecutar:
   studio-media   (cluster)       activities de agentes + ffmpeg (timeline.preview)
   resolve-edge   (workstation)   agentes de acabado + conform/render en la NLE   -> studio-resolve-edge
   comfy-image/-video/-voice (GPU) generación                                     -> studio-comfy-edge
+  gfx-html       (cluster)       overlays HTML con HyperFrames (gfx.overlay)     -> studio-gfx-html
 """
 
 from __future__ import annotations
@@ -108,13 +109,14 @@ async def run_worker(queue: str, activities: Sequence[Callable], with_workflows:
 
 
 def main() -> None:
+    from studio.edge.gfx_worker import MEDIA_ACTIVITIES
     from studio.orchestrator.activities import ALL_ACTIVITIES
     from studio.timeline.ffmpeg_conform import conform_otio_ffmpeg
 
     logging.basicConfig(level=logging.INFO)
     s = get_settings()
     queue = os.environ.get("STUDIO_WORKER_QUEUE", s.queue_agents)
-    acts = list(ALL_ACTIVITIES) + ([conform_otio_ffmpeg] if queue == s.queue_media else [])
+    acts = list(ALL_ACTIVITIES) + ([conform_otio_ffmpeg, *MEDIA_ACTIVITIES] if queue == s.queue_media else [])
     asyncio.run(run_worker(queue, acts, with_workflows=(queue == s.queue_agents),
                            max_concurrent_activities=int(os.environ.get("STUDIO_WORKER_CONCURRENCY", "8"))))
 

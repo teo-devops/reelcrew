@@ -1,0 +1,10 @@
+{
+  "upstream": "https://github.com/kajisho5/ffmpeg-skill",
+  "commit": "c559cb5",
+  "license": "MIT",
+  "license_file": "vendor/ffmpeg-skill/LICENSE.txt",
+  "skills": [
+    "ffmpeg-skill"
+  ],
+  "notes": "SKILL.md generado upstream para plugin; ruta de scripts ajustada a la copia plana (scripts/ junto a SKILL.md)."
+}

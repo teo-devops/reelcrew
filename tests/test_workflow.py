@@ -130,6 +130,24 @@ async def test_capability_job_routes_to_gpu_queue():
 
 
 @pytest.mark.asyncio
+async def test_get_job_returns_finished_result():
+    """get_job es lo que consulta el MCP capabilities: debe devolver el resultado tipado ya serializado."""
+    from studio.orchestrator.client import Studio
+
+    async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
+        workers = [Worker(env.client, task_queue=q, activities=FAKES,
+                          workflows=[CampaignWorkflow, DeliverableWorkflow, CapabilityJobWorkflow])
+                   for q in QUEUES]
+        async with workers[0], workers[1], workers[2], workers[3]:
+            studio = Studio(env.client)
+            wid = await studio.submit_job(CapabilityJob(capability="gen.video",
+                                                        params={"template": "txt2img_basic"}))
+            st = await studio.get_job(wid, wait_s=30)
+    assert st["status"] == "COMPLETED", st
+    assert st["result"]["ok"] is True and st["result"]["provider"] == "comfy-local"
+
+
+@pytest.mark.asyncio
 async def test_campaign_end_to_end():
     calls.clear()
     async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
@@ -142,7 +160,7 @@ async def test_campaign_end_to_end():
                 CampaignWorkflow.run, Brief(title="t", objective="o"), id=wid, task_queue="studio-agents")
 
             async def approve_all_pending() -> None:
-                for _ in range(200):
+                while True:  # hasta que se cancele al terminar la campaña
                     st = await h.query(CampaignWorkflow.status)
                     for g in st.pending_gates:
                         await h.signal(CampaignWorkflow.approve, Approval(gate_id=g, approved=True))
@@ -161,7 +179,7 @@ async def test_campaign_end_to_end():
             approver = asyncio.create_task(approve_all_pending())
             # Sin saltar el reloj mientras hay gates esperando: si no, caducarían antes de aprobarlos.
             with env.auto_time_skipping_disabled():
-                result = await h.result()
+                result = await asyncio.wait_for(h.result(), 120)  # falla en vez de colgar la suite
             approver.cancel()
 
     assert result["promoted"] is True
@@ -192,7 +210,7 @@ async def test_campaign_with_videos_gates_and_kitsu():
 
             async def decide_all() -> None:
                 nonlocal rejected_once
-                for _ in range(400):
+                while True:  # hasta que se cancele al terminar la campaña
                     st = await h.query(CampaignWorkflow.status)
                     handles = [(h, CampaignWorkflow)] + [
                         (env.client.get_workflow_handle(c), DeliverableWorkflow) for c in st.children]
@@ -216,7 +234,7 @@ async def test_campaign_with_videos_gates_and_kitsu():
 
             decider = asyncio.create_task(decide_all())
             with env.auto_time_skipping_disabled():
-                result = await h.result()
+                result = await asyncio.wait_for(h.result(), 120)  # falla en vez de colgar la suite
             decider.cancel()
             st = await h.query(CampaignWorkflow.status)
 
@@ -253,7 +271,7 @@ async def test_kitsu_down_falls_back_to_web_and_unapproved_plan_stops():
                                                 id=f"cmp-{uuid.uuid4().hex[:6]}", task_queue="studio-agents")
 
             async def reject_plans() -> None:
-                for _ in range(400):
+                while True:  # hasta que se cancele al terminar la campaña
                     for g in await h.query(CampaignWorkflow.gates):
                         if g.status == "pending":
                             await h.signal(CampaignWorkflow.approve,
@@ -262,7 +280,7 @@ async def test_kitsu_down_falls_back_to_web_and_unapproved_plan_stops():
 
             rejecter = asyncio.create_task(reject_plans())
             with env.auto_time_skipping_disabled():
-                result = await h.result()
+                result = await asyncio.wait_for(h.result(), 120)  # falla en vez de colgar la suite
             rejecter.cancel()
             gates = await h.query(CampaignWorkflow.gates)
     assert result["promoted"] is False and result["notes"] == "Plan creativo no aprobado"
@@ -283,7 +301,7 @@ async def test_kitsu_down_gate_is_reviewed_on_web():
             edit_gates: list[GateInfo] = []
 
             async def approve_all() -> None:
-                for _ in range(400):
+                while True:  # hasta que se cancele al terminar la campaña
                     st = await h.query(CampaignWorkflow.status)
                     for hd, wf in [(h, CampaignWorkflow)] + [
                             (env.client.get_workflow_handle(c), DeliverableWorkflow) for c in st.children]:
@@ -300,7 +318,7 @@ async def test_kitsu_down_gate_is_reviewed_on_web():
 
             approver = asyncio.create_task(approve_all())
             with env.auto_time_skipping_disabled():
-                result = await h.result()
+                result = await asyncio.wait_for(h.result(), 120)  # falla en vez de colgar la suite
             approver.cancel()
     assert result["promoted"] is True
     assert edit_gates and all(g.review_in == "web" and "Kitsu no disponible" in g.notes for g in edit_gates)

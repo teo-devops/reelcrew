@@ -176,7 +176,8 @@ class Studio:
 
     async def get_job(self, job_wid: str, wait_s: float = 0) -> dict:
         """Espera hasta wait_s; si no ha terminado devuelve el estado (el job sigue vivo en Temporal)."""
-        h = self.c.get_workflow_handle(job_wid)
+        # Sin result_type, result() devuelve un dict y no un CapabilityResult
+        h = self.c.get_workflow_handle(job_wid, result_type=CapabilityResult)
         try:
             res: CapabilityResult = await asyncio.wait_for(h.result(), timeout=max(wait_s, 0.1))
             return {"job": job_wid, "status": "COMPLETED", "result": res.model_dump(mode="json")}

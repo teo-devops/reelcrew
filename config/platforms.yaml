@@ -1,6 +1,7 @@
 # Especificaciones técnicas por plataforma. Las usa el QA supervisor (skill platform-specs-qa)
 # y los presets de render. Revisa periódicamente: las plataformas cambian límites a menudo.
 tiktok:
+  min_bitrate_mbps: 10
   aspect: "9:16"
   resolution: [1080, 1920]
   fps: [24, 25, 30, 60]
@@ -13,6 +14,7 @@ tiktok:
   safe_zone: {top_px: 150, bottom_px: 420, right_px: 140}
   captions: burned_in_recommended
 instagram_reels:
+  min_bitrate_mbps: 10
   aspect: "9:16"
   resolution: [1080, 1920]
   fps: [24, 25, 30]
@@ -25,6 +27,7 @@ instagram_reels:
   safe_zone: {top_px: 220, bottom_px: 450, right_px: 120}
   cover: {resolution: [1080, 1920], grid_crop: "4:5"}
 youtube_shorts:
+  min_bitrate_mbps: 10
   aspect: "9:16"
   resolution: [1080, 1920]
   fps: [24, 25, 30, 50, 60]
@@ -36,6 +39,7 @@ youtube_shorts:
   true_peak_dbtp: -1
   safe_zone: {top_px: 120, bottom_px: 380, right_px: 150}
 youtube:
+  min_bitrate_mbps: 24
   aspect: "16:9"
   resolution: [3840, 2160]
   fps: [24, 25, 30, 50, 60]
@@ -45,6 +49,7 @@ youtube:
   true_peak_dbtp: -1
   thumbnail: {resolution: [1280, 720], max_mb: 2}
 linkedin:
+  min_bitrate_mbps: 8
   aspect: "1:1"
   resolution: [1080, 1080]
   fps: [24, 25, 30]

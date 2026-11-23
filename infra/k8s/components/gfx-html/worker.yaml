@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-gfx-html
+  labels: {app: worker-gfx-html}
+spec:
+  replicas: 0
+  selector: {matchLabels: {app: worker-gfx-html}}
+  template:
+    metadata: {labels: {app: worker-gfx-html}}
+    spec:
+      serviceAccountName: studio
+      terminationGracePeriodSeconds: 600
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: worker
+          image: studio-agents-gfx-html
+          command: ["studio-gfx-html"]
+          env:
+            - {name: STUDIO_WORKER_QUEUE, value: gfx-html}
+            - {name: STUDIO_WORKER_CONCURRENCY, value: "1"}     # Chromium + encode: un render por pod
+            - {name: HYPERFRAMES_NO_TELEMETRY, value: "1"}
+          envFrom: [{configMapRef: {name: studio-config}}, {secretRef: {name: studio-secrets}}]
+          resources:
+            requests: {cpu: "4", memory: 8Gi}
+            limits: {memory: 12Gi}
+          volumeMounts: [{name: scratch, mountPath: /tmp}, {name: shm, mountPath: /dev/shm}]
+      volumes:
+        - {name: scratch, emptyDir: {sizeLimit: 50Gi}}
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 2Gi}}   # Chromium necesita /dev/shm amplio
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: {name: worker-gfx-html}
+spec:
+  scaleTargetRef: {name: worker-gfx-html}
+  minReplicaCount: 0
+  maxReplicaCount: 4
+  cooldownPeriod: 600
+  triggers:
+    - type: temporal
+      metadata:
+        endpoint: temporal-frontend.temporal.svc:7233
+        namespace: studio
+        taskQueue: gfx-html
+        targetQueueSize: "1"
+        queueTypes: activity

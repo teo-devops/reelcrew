@@ -1,0 +1,10 @@
+{
+  "upstream": "https://github.com/bradautomates/claude-video",
+  "commit": "03ceb42",
+  "license": "MIT",
+  "license_file": "vendor/watch/LICENSE.txt",
+  "skills": [
+    "watch"
+  ],
+  "notes": "Opcional: requiere yt-dlp; transcripción en la nube sólo si se configura."
+}

@@ -1,0 +1,15 @@
+{
+  "upstream": "https://github.com/heygen-com/hyperframes",
+  "commit": "0d62410",
+  "license": "Apache-2.0",
+  "license_file": "vendor/LICENSE",
+  "skills": [
+    "hyperframes",
+    "hyperframes-cli",
+    "hyperframes-registry",
+    "media-use",
+    "captions-overlay",
+    "motion-doctrine"
+  ],
+  "notes": "captions-overlay y motion-doctrine vienen de .claude/skills del repo upstream. Telemetría: HYPERFRAMES_NO_TELEMETRY=1."
+}

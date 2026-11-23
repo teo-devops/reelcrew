@@ -9,4 +9,5 @@ components:
   - ../../components/comfyui-gpu
 images:
   - {name: studio-agents, newName: registry.studio.internal/studio-agents, newTag: v0.2.0}
+  - {name: studio-agents-gfx-html, newName: registry.studio.internal/studio-agents-gfx-html, newTag: v0.2.0}
   - {name: studio-web, newName: registry.studio.internal/studio-web, newTag: v0.2.0}

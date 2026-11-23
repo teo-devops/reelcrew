@@ -12,6 +12,8 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
 - `config/platforms.yaml` → specs técnicas por red social (fuente única para QA y render).
 - `config/routing.yaml` → qué cola (dónde corre) y qué MCP (qué puede tocar) tiene cada rol.
 - `config/review.yaml` → dónde se revisa cada gate humano (web o Kitsu).
+- `workflows/reelkit/` · `workflows/hyperframes/` → plantillas de grafismo (capacidad `gfx.overlay`); `config/brand/`
+  → brand kits (colores, fuentes, movimiento). Ver ADR-0006.
 - `workflows/comfyui/` · `workflows/higgsfield/` → plantillas de generación aprobadas: un nombre lógico,
   una implementación por familia de proveedor (GPU propia/RunPod usan las de ComfyUI).
 - `src/studio/orchestrator/` → workflows durables de Temporal (coordinación).
@@ -38,3 +40,5 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
 9. Por defecto se genera en la GPU propia. Higgsfield solo se usa si la campaña, el rol o la persona lo
    eligen. RunPod se usa si se elige o, si está configurado, como desborde cuando la GPU propia no
    arranca el job a tiempo.
+10. El grafismo es una capa (overlay con alfa); si la base llega montada (`edit_mode: overlay_on_base`) no se
+   toca: ni recortes ni borrar sus subtítulos. Las skills de terceros viven fijadas en `tool-*/vendor/`.

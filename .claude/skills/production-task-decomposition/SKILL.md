@@ -12,11 +12,28 @@ edit-otio (story-editor)            [gate: picture lock]   → timeline.otio + p
  ├─ conform (finishing-editor)      → timeline en la NLE de acabado (capacidad timeline.conform)
  │   ├─ color-look (colorist)       [gate: look]   ┐
  │   ├─ audio-mix (sound-designer)                 ├─ paralelas sobre la timeline conformada
- │   └─ gfx-captions (motion-designer)             ┘
+ │   └─ gfx-captions (motion-designer)             ┘  ← capa con alfa (gfx.overlay) que el conform integra
  └─ copy-meta (social-strategist)   ← puede ir en paralelo desde el inicio (solo depende del plan)
 render-master (finishing-editor)    ← depende de color, audio, gfx      [gate: versión final]
 thumbnail (genai-artist | motion-designer) ← depende de color-look
 ```
+
+## Plantilla «overlay sobre corte editado» (`edit_mode: overlay_on_base`)
+Cuando el material ya llega montado (`DeliverableSpec.base_asset`), no hay montaje ni conform:
+```
+copy-meta (social-strategist)       ← en paralelo desde el inicio
+gfx-plan (motion-designer)          [gate: storyboard gfx]  → plan_v1.json + hoja de contacto
+gfx-overlay (motion-designer)       ← depende de gfx-plan   → overlay_v1.mov (alfa) vía gfx.overlay
+render-master (finishing-editor)    ← depende de gfx-overlay [gate: versión final] → render.master (sin NLE)
+thumbnail (motion-designer)         ← depende de gfx-plan (opcional)
+```
+Criterios típicos:
+- gfx-plan: "cada cue existe en transcript.json; 3 bloques con palabra de inicio; nada dentro de
+  face_zone ni de la safe zone de la plataforma en la hoja de contacto"
+- gfx-overlay: "overlay 1080x1920 con alfa; duración = base ± 0.1 s"
+- render-master: "base intacta (duración ± 0.1 s, sin recorte); bitrate ≥ min_bitrate_mbps; loudness
+  de la plataforma ± 1 LU; true peak ≤ -1 dBTP"
+Varias plataformas con la misma base: un overlay, un `render-master` por plataforma.
 
 ## Reglas
 - Una tarea = un rol + un objetivo verificable. Ids en kebab-case y únicos por grafo.

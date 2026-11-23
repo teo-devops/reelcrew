@@ -15,7 +15,7 @@ Brief ─▶ Dirección ─▶ Producción (N grafos) ─▶ ⇉ equipos en para
 |---|---|
 | Agentes | **Claude Agent SDK** · roles en `.claude/agents` · **Skills** en `.claude/skills` |
 | Orquestación durable | **Temporal** (workflows, child workflows, signals para aprobaciones, colas por máquina) |
-| Capacidades | `gen.image` · `gen.video` · `timeline.preview` · `timeline.conform` · `render.master` como **jobs durables** |
+| Capacidades | `gen.image` · `gen.video` · `gen.voice` · `gfx.overlay` · `timeline.preview` · `timeline.conform` · `render.master` como **jobs durables** |
 | Herramientas | Workers **edge** junto a cada herramienta: ComfyUI (GPU dedicada) · DaVinci Resolve (workstation) · ffmpeg |
 | Generación en la nube | **Higgsfield** (a elección) · **RunPod** (ComfyUI serverless, desborde automático) · ComfyUI remoto (RunPod Pod, Modal) |
 | Despliegue | Cloud (EKS/GKE/AKS) · servidores propios con GPU (k3s) · híbrido — ver [DEPLOYMENT](docs/DEPLOYMENT.md) |
@@ -32,12 +32,15 @@ Brief ─▶ Dirección ─▶ Producción (N grafos) ─▶ ⇉ equipos en para
 .claude/skills/        skills de oficio (neutrales) + tool-* (Resolve, ComfyUI)
 config/                platforms.yaml · routing.yaml (rol → cola + MCP) · capabilities.yaml (capacidad → proveedor)
 workflows/comfyui/     plantillas ComfyUI aprobadas (workflow.json + manifest.yaml)
+workflows/reelkit/     plantillas de grafismo (manifest.yaml + panels.py) · workflows/hyperframes/ (HTML/GSAP)
+config/brand/          brand kits: colores, fuentes, movimiento, zonas del overlay
 src/studio/
   models.py            contratos: Brief, CreativePlan, TaskGraph, TaskResult, QAReport
   agents/              registro de roles + runtime del Agent SDK
   orchestrator/        Temporal: CampaignWorkflow, DeliverableWorkflow, activities, DAG
   medallion/           capas, lakeFS store, ffmpeg determinista, ingesta bronze
   timeline/            OTIO: contrato de montaje + adaptador ffmpeg (preview)
+  gfx/                 grafismo como capa: plan de cues, overlay con alfa (reelkit), master sobre la base
   mcp/                 servidores MCP: studio, capabilities, medallion
   edge/                workers junto a herramientas: Resolve (conform/render/acabado), ComfyUI (GPU)
   api/                 FastAPI (campañas, gates, actividad AG-UI por SSE)

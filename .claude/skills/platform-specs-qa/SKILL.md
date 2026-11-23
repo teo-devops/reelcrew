@@ -7,8 +7,11 @@ description: QA técnico, creativo y de marca de un master contra la spec de pla
 ## 1. Técnico (automático, ver `scripts/check_master.py`)
 ```bash
 python .claude/skills/platform-specs-qa/scripts/check_master.py master.mp4 tiktok
+# entregable overlay_on_base: pasa también la base para comprobar que quedó intacta
+python .claude/skills/platform-specs-qa/scripts/check_master.py master.mp4 instagram_reels base.mp4
 ```
-Resolución · fps · duración · codec · loudness integrado · true peak · frames negros.
+Resolución · fps · duración · codec · loudness integrado · true peak · frames negros · bitrate mínimo
+(`min_bitrate_mbps`) · base intacta (si se pasa la base; los negros heredados de la base no cuentan).
 
 ## 2. Creativo
 - Hook en 0-3 s presente y coherente con el plan.
@@ -21,6 +24,9 @@ Resolución · fps · duración · codec · loudness integrado · true peak · f
 
 ## 4. Subtítulos y gráficos
 - Dentro de safe zone; ortografía revisada; sincronía.
+- Overlays: criterios de `motion-graphics-overlay` (nada sobre la cara ni los subtítulos de la base,
+  cada estado en su palabra). Si el grafismo invade la franja superior de UI de la plataforma, es un
+  aviso (no bloqueante) salvo que tape texto de la UI.
 
 ## Formato del informe
 `passed` = true solo sin issues bloqueantes. Cada `blocking_issue`:
