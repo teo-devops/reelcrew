@@ -11,10 +11,6 @@ resources:
   - workers.yaml
   - keda.yaml
   - review.yaml
-images:
-  - name: studio-agents
-    newName: ghcr.io/your-org/studio-agents
-    newTag: latest
-  - name: studio-web
-    newName: ghcr.io/your-org/studio-web
-    newTag: latest
+# Sin `images:` aquí a propósito: los manifiestos usan nombres cortos (studio-agents, studio-web,
+# studio-agents-gfx-html) y CADA overlay decide registro y etiqueta. Si la base renombrase, el `images:` del
+# overlay ya no encontraría `studio-agents` y todos los entornos acabarían en la etiqueta de la base.

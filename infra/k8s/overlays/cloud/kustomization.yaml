@@ -12,4 +12,5 @@ components:
                                            # tiene que ver los Deployments que añaden los demás
 images:
   - {name: studio-agents, newName: ghcr.io/your-org/studio-agents, newTag: v0.2.0}
+  - {name: studio-agents-gfx-html, newName: ghcr.io/your-org/studio-agents-gfx-html, newTag: v0.2.0}
   - {name: studio-web, newName: ghcr.io/your-org/studio-web, newTag: v0.2.0}

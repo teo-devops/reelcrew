@@ -7,3 +7,5 @@ patches:
       - {op: replace, path: /spec/replicas, value: 1}
 images:
   - {name: studio-agents, newName: ghcr.io/your-org/studio-agents, newTag: dev}
+  - {name: studio-agents-gfx-html, newName: ghcr.io/your-org/studio-agents-gfx-html, newTag: dev}
+  - {name: studio-web, newName: ghcr.io/your-org/studio-web, newTag: dev}

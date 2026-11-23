@@ -1,6 +1,6 @@
 # Componente opcional: worker gfx-html (HyperFrames) para la capacidad gfx.overlay.
 #   components: [../../components/gfx-html]
-# Imagen: misma Dockerfile, --target gfx-html (ghcr.io/<org>/studio-agents-gfx-html).
+# Imagen: misma Dockerfile, --target gfx-html. El overlay mapea `studio-agents-gfx-html` en su `images:`.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 resources:
@@ -11,7 +11,3 @@ patches:
       - op: add
         path: /data/STUDIO_GFX_HTML_ENABLED
         value: "true"
-images:
-  - name: studio-agents-gfx-html
-    newName: ghcr.io/your-org/studio-agents-gfx-html
-    newTag: latest
