@@ -6,7 +6,9 @@ patches:
   - target: {kind: Deployment, name: studio-api}
     patch: |-
       - {op: replace, path: /spec/replicas, value: 1}
+# Imágenes que publica el CI (.github/workflows/ci.yml): <sha>, latest (main) y vX.Y.Z (etiqueta git).
+# latest sin imagePullPolicy => Always: cada despliegue baja lo último de main
 images:
-  - {name: studio-agents, newName: ghcr.io/your-org/studio-agents, newTag: dev}
-  - {name: studio-agents-gfx-html, newName: ghcr.io/your-org/studio-agents-gfx-html, newTag: dev}
-  - {name: studio-web, newName: ghcr.io/your-org/studio-web, newTag: dev}
+  - {name: studio-agents, newName: ghcr.io/teo-devops/studio-agents, newTag: latest}
+  - {name: studio-agents-gfx-html, newName: ghcr.io/teo-devops/studio-agents-gfx-html, newTag: latest}
+  - {name: studio-web, newName: ghcr.io/teo-devops/studio-web, newTag: latest}
