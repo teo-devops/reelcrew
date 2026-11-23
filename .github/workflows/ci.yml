@@ -1,6 +1,6 @@
 name: ci
 on:
-  push: {branches: [main]}
+  push: {branches: [main], tags: ['v*']}   # vX.Y.Z publica las imágenes con esa etiqueta
   pull_request:
 
 jobs:
@@ -16,23 +16,32 @@ jobs:
 
   image:
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push'          # main (sha + latest) o etiqueta vX.Y.Z
     runs-on: ubuntu-latest
     permissions: {contents: read, packages: write}
+    strategy:
+      matrix:
+        include:
+          - {image: studio-agents, context: ., file: infra/docker/Dockerfile, target: ""}
+          - {image: studio-agents-gfx-html, context: ., file: infra/docker/Dockerfile, target: gfx-html}
+          - {image: studio-web, context: web, file: web/Dockerfile, target: ""}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/login-action@v3
         with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}"}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          tags: |
+            type=raw,value=${{ github.sha }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=ref,event=tag
       - uses: docker/build-push-action@v6
         with:
-          context: .
-          file: infra/docker/Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
           push: true
-          tags: ghcr.io/${{ github.repository }}:${{ github.sha }},ghcr.io/${{ github.repository }}:latest
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: infra/docker/Dockerfile
-          target: gfx-html
-          push: true
-          tags: ghcr.io/${{ github.repository }}-gfx-html:${{ github.sha }},ghcr.io/${{ github.repository }}-gfx-html:latest
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

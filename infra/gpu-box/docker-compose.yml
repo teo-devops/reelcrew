@@ -7,7 +7,7 @@
 name: studio-gpu-box
 
 x-worker: &worker
-  image: ghcr.io/your-org/studio-agents:latest
+  image: ghcr.io/teo-devops/studio-agents:latest
   command: ["studio-comfy-edge"]
   env_file: .env
   network_mode: host            # habla con ComfyUI por localhost y sale a Temporal/lakeFS

@@ -7,7 +7,9 @@ namespace: studio
 resources: [../../base, ingress.yaml]
 components:
   - ../../components/comfyui-gpu
+# Imágenes que publica el CI (.github/workflows/ci.yml): <sha>, latest (main) y vX.Y.Z (etiqueta git).
+# Réplica en el registry interno de las imágenes de ghcr.io/teo-devops
 images:
-  - {name: studio-agents, newName: registry.studio.internal/studio-agents, newTag: v0.2.0}
-  - {name: studio-agents-gfx-html, newName: registry.studio.internal/studio-agents-gfx-html, newTag: v0.2.0}
-  - {name: studio-web, newName: registry.studio.internal/studio-web, newTag: v0.2.0}
+  - {name: studio-agents, newName: registry.studio.internal/studio-agents, newTag: v0.1.0}
+  - {name: studio-agents-gfx-html, newName: registry.studio.internal/studio-agents-gfx-html, newTag: v0.1.0}
+  - {name: studio-web, newName: registry.studio.internal/studio-web, newTag: v0.1.0}
