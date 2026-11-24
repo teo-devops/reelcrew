@@ -30,6 +30,14 @@ Notas:
   reiniciar los workers (ver ADR-0003, despliegue).
 - Web en desarrollo fuera de Docker: `cd web && npm install && STUDIO_API_URL=http://localhost:8080 npm run dev`.
 
+## 1b. Kubernetes local (kind)
+```bash
+make kind-up      # clúster kind `studio`: construye imágenes, aplica infra/k8s/overlays/kind y verifica
+make kind-down    # lo borra
+```
+Mismas URLs que compose (web :3001, API :8080, Temporal UI :8233, lakeFS :8000). No pueden estar los dos
+a la vez: comparten puertos. Sin GPU dentro: las colas `comfy-*` necesitan `infra/gpu-box`.
+
 ## 2. Workstation de edición (DaVinci Resolve Studio)
 1. Instala Resolve Studio y abre un proyecto. `Preferences > General > External scripting using: Local`.
 2. Instala el MCP de Resolve (recomendado: `samuelgursky/davinci-resolve-mcp`, modo compound por
@@ -49,6 +57,14 @@ Abre el repo en Claude Code o añade los MCP de `.mcp.json` a Claude Desktop. Ej
 - "¿Qué aprobaciones tengo pendientes en cmp-xxxx?"
 - "Rechaza el picture lock del TikTok: el hook tarda demasiado, empieza en el plano del salto"
 - "Usa el rol colorist para proponerme 3 looks sobre el plano héroe" (subagente local)
+
+## 3b. Operar con IA
+`studio-ops` (en `.mcp.json`) da a Claude el diagnóstico de la instalación, de solo lectura: salud de
+dependencias, colas sin worker, workflows atascados y por qué falló uno, overlays, pods, eventos y logs
+de Kubernetes. Las skills `ops-desplegar` y `ops-operar` le dicen cómo desplegar y cómo diagnosticar.
+- "¿Está todo bien?" · "¿Por qué no avanza cmp-xxxx?" · "Despliégalo en mi kind con el overlay dev"
+- Sin IA: `uv run studio-doctor` (sale con 1 si algo falla), `studio-doctor stuck`,
+  `studio-doctor explain <workflow_id>`, la API `GET /ops/health` y la web en Sistema → Salud.
 
 ## 4. Kubernetes (producción)
 **Guía completa por modo (cloud, servidores propios, híbrido), proveedores de generación y Claude vía

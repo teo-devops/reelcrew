@@ -6,6 +6,7 @@ import type {
   CampaignStatus,
   Capability,
   Gate,
+  HealthReport,
   InboxGate,
   JobDetail,
   JobRow,
@@ -90,6 +91,7 @@ export const api = {
   voices: () => call<Voice[]>("/voices"),
   jobs: (campaignId = "") =>
     call<JobRow[]>(`/jobs${campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : ""}`),
+  health: () => call<HealthReport>("/ops/health"),
   job: (id: string) => call<JobDetail>(`/jobs/${encodeURIComponent(id)}`),
   links: () => call<Links>("/links"),
   activityUrl: (id: string) => `/api/campaigns/${encodeURIComponent(id)}/activity`,

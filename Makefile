@@ -1,4 +1,4 @@
-.PHONY: help install up up-gpu down init test lint worker resolve-edge comfy-edge demo k8s-dev
+.PHONY: help install up up-gpu down init test lint worker resolve-edge comfy-edge demo k8s-dev kind-up kind-down
 
 help:            ## Lista de comandos
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-14s %s\n",$$1,$$2}'
@@ -38,3 +38,9 @@ demo:            ## Lanza una campaña de ejemplo
 
 k8s-dev:         ## Render de manifiestos del overlay dev
 	kubectl kustomize infra/k8s/overlays/dev
+
+kind-up:         ## Plataforma entera en un clúster kind propio (construye, carga, aplica y verifica)
+	scripts/kind-up.sh
+
+kind-down:       ## Borra el clúster kind de studio
+	scripts/kind-down.sh

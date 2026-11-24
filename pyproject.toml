@@ -42,6 +42,8 @@ studio-cloud-gen = "studio.edge.cloud_gen_worker:main"
 studio-gfx-html = "studio.edge.gfx_worker:main"
 medallion-mcp = "studio.mcp.medallion_server:main"
 studio-voice = "studio.voice.cli:main"
+studio-doctor = "studio.ops.cli:main"
+studio-ops-mcp = "studio.mcp.ops_server:main"
 
 [build-system]
 requires = ["hatchling"]

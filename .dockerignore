@@ -1,0 +1,16 @@
+# Contexto de la imagen studio-agents (infra/docker/Dockerfile): solo pyproject, src, .claude, config,
+# workflows y CLAUDE.md. La web tiene su propia imagen (web/Dockerfile, contexto web/).
+.git
+.venv
+web
+tests
+docs
+examples
+infra
+Claude outputs
+**/__pycache__
+**/*.pyc
+.env
+.env.*
+# Ajustes locales de cada persona en Claude Code: nunca dentro de la imagen
+.claude/settings.local.json

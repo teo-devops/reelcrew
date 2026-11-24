@@ -1,0 +1,160 @@
+# Servicios base mínimos para kind, dentro del namespace studio (en producción van aparte con Argo CD:
+# infra/k8s/platform). Datos en emptyDir: si un pod se reinicia, pierde su estado. Solo para desarrollo.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: deps-init
+data:
+  init-db.sql: |
+    CREATE DATABASE lakefs;
+    \c studio
+    CREATE EXTENSION IF NOT EXISTS vector;
+  s3.json: |
+    {"identities": [{"name": "studio", "credentials": [{"accessKey": "studio", "secretKey": "studio-secret"}],
+                     "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]}
+---
+# ---------------------------------------------------------------- Postgres (catálogo, actividad, lakeFS)
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgres, labels: {app: postgres}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg17
+          env:
+            - {name: POSTGRES_USER, value: studio}
+            - {name: POSTGRES_PASSWORD, value: studio}
+            - {name: POSTGRES_DB, value: studio}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports: [{containerPort: 5432, name: pg}]
+          readinessProbe: {exec: {command: ["pg_isready", "-U", "studio"]}, periodSeconds: 5}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d}
+      volumes:
+        - {name: data, emptyDir: {}}
+        - {name: init, configMap: {name: deps-init, items: [{key: init-db.sql, path: init.sql}]}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres}
+spec:
+  type: NodePort
+  selector: {app: postgres}
+  ports: [{port: 5432, targetPort: pg, nodePort: 30432, name: pg}]
+---
+# ---------------------------------------------------------------- Temporal (servidor de desarrollo)
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: temporal, labels: {app: temporal}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: temporal}}
+  template:
+    metadata: {labels: {app: temporal}}
+    spec:
+      securityContext: {fsGroup: 1000}
+      containers:
+        - name: temporal
+          image: temporalio/temporal:latest
+          args: ["server", "start-dev", "--ip", "0.0.0.0", "--namespace", "studio",
+                 "--db-filename", "/home/temporal/data/temporal.db",
+                 "--search-attribute", "CampaignId=Keyword", "--search-attribute", "VideoId=Keyword",
+                 "--search-attribute", "Platform=Keyword", "--search-attribute", "Stage=Keyword"]
+          ports: [{containerPort: 7233, name: grpc}, {containerPort: 8233, name: ui}]
+          readinessProbe: {tcpSocket: {port: grpc}, periodSeconds: 5}
+          volumeMounts: [{name: data, mountPath: /home/temporal/data}]
+      volumes: [{name: data, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: temporal}
+spec:
+  type: NodePort
+  selector: {app: temporal}
+  ports:
+    - {port: 7233, targetPort: grpc, nodePort: 30733, name: grpc}
+    - {port: 8233, targetPort: ui, nodePort: 30233, name: ui}
+---
+# ---------------------------------------------------------------- S3 (SeaweedFS)
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: s3, labels: {app: s3}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: s3}}
+  template:
+    metadata: {labels: {app: s3}}
+    spec:
+      containers:
+        - name: seaweedfs
+          image: chrislusf/seaweedfs:latest
+          args: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json"]
+          ports: [{containerPort: 8333, name: s3}]
+          readinessProbe: {tcpSocket: {port: s3}, periodSeconds: 5}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: cfg, mountPath: /etc/seaweedfs}
+      volumes:
+        - {name: data, emptyDir: {}}
+        - {name: cfg, configMap: {name: deps-init, items: [{key: s3.json, path: s3.json}]}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: s3}
+spec:
+  type: NodePort
+  selector: {app: s3}
+  ports: [{port: 8333, targetPort: s3, nodePort: 30333, name: s3}]
+---
+# ---------------------------------------------------------------- lakeFS (versionado del lago)
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lakefs, labels: {app: lakefs}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: lakefs}}
+  template:
+    metadata: {labels: {app: lakefs}}
+    spec:
+      # lakeFS se cae si arranca antes que Postgres (y suma reinicios que parecen un problema): espera
+      initContainers:
+        - name: wait-postgres
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z postgres 5432; do echo esperando postgres; sleep 2; done"]
+      containers:
+        - name: lakefs
+          image: treeverse/lakefs:latest
+          env:
+            - {name: LAKEFS_DATABASE_TYPE, value: postgres}
+            - {name: LAKEFS_DATABASE_POSTGRES_CONNECTION_STRING,
+               value: "postgres://studio:studio@postgres:5432/lakefs?sslmode=disable"}
+            - {name: LAKEFS_AUTH_ENCRYPT_SECRET_KEY, value: kind-dev-only}
+            - {name: LAKEFS_BLOCKSTORE_TYPE, value: s3}
+            - {name: LAKEFS_BLOCKSTORE_S3_ENDPOINT, value: "http://s3:8333"}
+            - {name: LAKEFS_BLOCKSTORE_S3_FORCE_PATH_STYLE, value: "true"}
+            - {name: LAKEFS_BLOCKSTORE_S3_CREDENTIALS_ACCESS_KEY_ID, value: studio}
+            - {name: LAKEFS_BLOCKSTORE_S3_CREDENTIALS_SECRET_ACCESS_KEY, value: studio-secret}
+            - {name: LAKEFS_INSTALLATION_USER_NAME, value: admin}
+            - name: LAKEFS_INSTALLATION_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: studio-secrets, key: STUDIO_LAKEFS_ACCESS_KEY}}
+            - name: LAKEFS_INSTALLATION_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: studio-secrets, key: STUDIO_LAKEFS_SECRET_KEY}}
+          ports: [{containerPort: 8000, name: http}]
+          readinessProbe: {httpGet: {path: /_health, port: http}, periodSeconds: 5}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: lakefs}
+spec:
+  type: NodePort
+  selector: {app: lakefs}
+  ports: [{port: 8000, targetPort: http, nodePort: 30800, name: http}]

@@ -23,7 +23,7 @@ def _body(md: Path) -> str:
 
 def test_craft_skills_do_not_name_tools():
     for skill in (ROOT / ".claude" / "skills").iterdir():
-        if skill.name.startswith("tool-"):
+        if skill.name.startswith(("tool-", "ops-")):   # tool-*: cómo se hace en cada app; ops-*: operar la plataforma
             continue
         text = (skill / "SKILL.md").read_text(encoding="utf-8")
         assert not TOOL_NAMES.search(text), f"skill de oficio '{skill.name}' nombra una herramienta"
