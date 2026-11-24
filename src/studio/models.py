@@ -72,7 +72,8 @@ class Brief(BaseModel):
     audience: str = ""
     platforms: list[str] = Field(default_factory=lambda: ["tiktok", "instagram_reels", "youtube_shorts"])
     source_assets: list[AssetRef] = Field(default_factory=list)
-    brand: str = "default"
+    brand: str = "default"                         # id del brand kit (web → Marca); "default" = sin kit propio
+    brand_version: int = Field(default=0, ge=0)     # versión fijada del kit; 0 = la última al lanzar la campaña
     tone: str = ""
     deadline: datetime | None = None
     constraints: list[str] = Field(default_factory=list)

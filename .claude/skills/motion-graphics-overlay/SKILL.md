@@ -38,7 +38,9 @@ El entregable es un overlay con canal alfa en silver + su `cues_v{n}.json`; el m
 - La tarjeta de gráficos vive en la pared, sobre la cabeza (por defecto y 182-530, escala 0,62).
 
 ## 4. Marca
-Solo colores, tipografías e iconos del brand kit (`config/brand/<marca>.yaml`). Dos acentos con
+Solo colores, tipografías e iconos del brand kit **fijado en el brief** (`brand` + `brand_version`; léelo con
+`capabilities.brand_kits` y pásalo como `params.brand = "<id>@<versión>"` al plan). Skill `brand-identity`
+para roles, contraste y logos. Dos acentos con
 significado fijo (técnico / expresión local); verde y rojo solo para estados. Sin logos de terceros:
 las marcas mencionadas aparecen como texto en chips.
 

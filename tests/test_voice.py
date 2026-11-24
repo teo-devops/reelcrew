@@ -276,18 +276,13 @@ async def test_runpod_worker_sends_audio_inputs(monkeypatch, tmp_path):
     assert res.outputs[0].kind == "audio"
 
 
-def test_qa_script_word_error_rate():
-    import importlib.util
-    import sys
-    import types
+def test_qa_word_error_rate():
+    from studio.voice.qa import wer, words
 
-    sys.modules.setdefault("faster_whisper", types.SimpleNamespace(WhisperModel=None))
-    path = get_settings().repo_root / ".claude/skills/voiceover-direction/scripts/check_voiceover.py"
-    spec = importlib.util.spec_from_file_location("check_voiceover", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    ref = mod.words("Hola, ¿qué tal estás?")
+    ref = words("Hola, ¿qué tal estás?")
     assert ref == ["hola", "que", "tal", "estas"]
-    assert mod.wer(ref, ref) == 0
-    assert mod.wer(ref, ["hola", "tal", "estas"]) == pytest.approx(0.25)
+    assert wer(ref, ref) == 0
+    assert wer(ref, ["hola", "tal", "estas"]) == pytest.approx(0.25)
+    path = get_settings().repo_root / ".claude/skills/voiceover-direction/scripts/check_voiceover.py"
+    assert "from studio.voice.qa import measure_take" in path.read_text()   # el script envuelve la medida
     json.dumps({"ok": True})

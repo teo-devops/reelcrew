@@ -20,7 +20,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from studio.integrations.templates import list_templates, template_family
-from studio.models import CapabilityJob
+from studio.jobs import run_capability
 from studio.orchestrator.client import Studio
 from studio.platforms import capabilities, provider_available
 from studio.voice import jobs as voice_jobs
@@ -36,17 +36,8 @@ server = MCPServer("capabilities", instructions=(
 
 async def _run(capability: str, params: dict[str, Any], branch: str, project: str = "",
                campaign_id: str = "", provider: str | None = None, wait_s: float = 120) -> dict:
-    studio = await Studio.create()
-    prefs: dict[str, str] = {}
-    if campaign_id:   # preferencias de proveedor de la campaña (Brief.generation_providers)
-        try:
-            prefs = (await studio.status(campaign_id)).get("generation_providers") or {}
-        except Exception:  # noqa: BLE001 - sin campaña consultable, se usan rol/plantilla/defecto
-            prefs = {}
-    job = CapabilityJob(capability=capability, provider=provider, params=params, branch=branch,
-                        project=project, campaign_id=campaign_id, requested_by=ROLE, campaign_providers=prefs)
-    wid = await studio.submit_job(job)
-    return await studio.get_job(wid, wait_s)
+    return await run_capability(await Studio.create(), capability, params, branch=branch, project=project,
+                                campaign_id=campaign_id, provider=provider, requested_by=ROLE, wait_s=wait_s)
 
 
 @server.tool()
@@ -129,6 +120,40 @@ async def voiceover(text: str, voice_id: str, video_id: str, index: int, functio
     return res
 
 
+@server.tool()
+async def qa_voice(audio_path: str, text: str, branch: str, voice_id: str = "", wait_s: float = 300) -> dict:
+    """Mide un bloque de voz contra su texto (capacidad qa.voice): WER, silencios largos, duración y loudness.
+    Pasa con WER <= 5 % y sin silencios de más de 1.2 s. Usa el léxico de la voz si das voice_id."""
+    lexicon, language = {}, "es"
+    if voice_id:
+        profile = load_voice(voice_id, _store())
+        lexicon, language = profile.lexicon, profile.language
+    return await _run("qa.voice", {"audio_path": audio_path, "text": text, "lexicon": lexicon, "language": language},
+                      branch, wait_s=wait_s)
+
+
+@server.tool()
+async def voice_batch(voice_id: str, text: str, function: str = "desarrollo", seeds: list[int] | None = None,
+                      grid: dict[str, list[float]] | None = None) -> dict:
+    """Lote A/B en el laboratorio de voz (tu rama playground): el texto con cada combinación de la rejilla
+    (exaggeration, cfg_weight, temperature) y cada semilla, máx. 12 takes; cada take se genera y se MIDE.
+    Úsalo con el bloque más difícil del guion antes de locutar el vídeo entero. Consulta con `voice_take`."""
+    from studio.voice.lab import build_batch
+    from studio.voice.takes import BatchRequest
+
+    inp = build_batch(_store(), BatchRequest(voice_id=voice_id, version=0, text=text, function=function,
+                                             seeds=seeds or [4242], grid=grid or {}), ROLE)
+    wid = await (await Studio.create()).start_voice_batch(inp)
+    return {"batch_id": inp.batch_id, "workflow_id": wid, "takes": len(inp.takes), "branch": inp.branch}
+
+
+@server.tool()
+async def voice_take(voice_id: str, batch_id: str) -> dict:
+    """Estado y medidas de los takes de un lote A/B (audio_path, WER, silencios, LUFS). Elige el take que pase
+    el QA con mejor duración y propón su combinación como preset a la persona; no publiques versiones tú."""
+    return await (await Studio.create()).voice_batch(voice_id, batch_id)
+
+
 def _store():  # noqa: ANN202 - import diferido: el servidor arranca sin lakeFS para listar herramientas
     from studio.medallion.store import MediaStore
     return MediaStore()
@@ -208,13 +233,39 @@ async def overlay_stills(plan_path: str, base_path: str, times: list[float], bra
 
 
 @server.tool()
+def brand_kits(kit_id: str = "", version: int = 0) -> dict[str, Any]:
+    """Brand kits. Sin kit_id: lista (id, nombre, última versión). Con kit_id: el kit (colores por rol,
+    tipografías, movimiento, overlay, audio, generación, anclas de consistencia) y su contraste medido.
+    Usa SIEMPRE el kit y la versión fijados en el brief (brand + brand_version)."""
+    from studio.brand.library import list_kits, load_kit, versions
+    from studio.brand.validate import check
+
+    store = _store()
+    if not kit_id:
+        return {k: {"name": load_kit(k, None, store).name, "versions": versions(store, k)} for k in list_kits(store)}
+    kit = load_kit(kit_id, version or None, store)
+    return {**kit.model_dump(mode="json"), "checks": check(kit)}
+
+
+@server.tool()
+def brand_css(kit_id: str, version: int = 0) -> str:
+    """Variables CSS del kit (--brand-color-*, --brand-font-*, --brand-motion-*) para plantillas HTML.
+    El worker de grafismo HTML lo inyecta solo si pasas brand a render_overlay."""
+    from studio.brand.css import brand_css as css
+    from studio.brand.library import load_kit
+    return css(load_kit(kit_id, version or None, _store()))
+
+
+@server.tool()
 async def render_overlay(plan_path: str, branch: str, out_path: str, format: str = "mov",
-                         provider: str | None = None, project: str = "", wait_s: float = 600) -> dict:
+                         provider: str | None = None, project: str = "", wait_s: float = 600,
+                         brand: str = "") -> dict:
     """Renderiza el overlay con alfa (gfx.overlay): mov = QuickTime Animation (lo lee la NLE), webm = VP9.
-    provider: vacío = reelkit (plan_path); "hyperframes" = proyecto HyperFrames en `project`."""
+    provider: vacío = reelkit (plan_path, el kit va en params.brand del plan); "hyperframes" = proyecto
+    HyperFrames en `project`. brand: "id@versión" del brief para inyectar brand.css en HyperFrames."""
     params: dict[str, Any] = {"plan_path": plan_path, "out_path": out_path, "format": format}
     if provider == "hyperframes":
-        params = {"project": project, "out_path": out_path, "format": format}
+        params = {"project": project, "out_path": out_path, "format": format, **({"brand": brand} if brand else {})}
     return await _run("gfx.overlay", params, branch, provider=provider, wait_s=wait_s)
 
 

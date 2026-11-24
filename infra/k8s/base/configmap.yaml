@@ -6,6 +6,7 @@ data:
   STUDIO_TEMPORAL_ADDRESS: temporal-frontend.temporal.svc:7233
   STUDIO_TEMPORAL_NAMESPACE: studio
   STUDIO_LAKEFS_ENDPOINT: http://lakefs.lakefs.svc:80
+  STUDIO_LAKEFS_PUBLIC_ENDPOINT: https://lakefs.studio.example.com   # el navegador abre aquí las URLs firmadas
   STUDIO_LAKEFS_REPO: media
   STUDIO_DEFAULT_MODEL: claude-sonnet-5-5
   STUDIO_PLANNING_MODEL: claude-opus-5-5

@@ -27,6 +27,16 @@ Turbo es solo inglés: no se usa para español. Los finetunes de un idioma neces
   guía grabada (`source_audio_path`).
 - Referencia en otro idioma que el texto: baja `cfg_weight` hacia 0 para no arrastrar el acento.
 
+## Estudio de voz (web → Voces) y laboratorio
+- **Alta**: referencia + consentimiento firmado → v1 en `bronze/_voices/<id>/v1/`. Sin consentimiento no se
+  registra; una voz revocada (`revoked.yaml`) deja de generar en todas sus versiones.
+- **Optimizar referencia** (`voice.prepare`, ffmpeg en `studio-media`): mono 44.1 kHz, 10-30 s, silencios
+  recortados, loudnorm −23 LUFS y `afftdn` opcional. Sale en silver del playground; publicarla = versión nueva.
+- **Lote A/B** (`VoiceBatchWorkflow`): por take, `gen.voice` en la GPU y `qa.voice` medido. Rejilla de
+  `exaggeration` 0-2, `cfg_weight` 0-1, `temperature` 0.05-2 × semillas, máx. 12 takes. Salidas en la rama
+  `playground-<persona>`, en `silver/_voicelab/<voz>/<lote>/`.
+- **Presets y léxico**: se editan como borrador y se publican como versión nueva (bronze inmutable).
+
 ## Salida
 FLAC 24 kHz mono en `silver/{project}/{asset_id}/genai/{job_id}/<video_id>_clip_<NN>_<función>_*.flac`,
 con plantilla, parámetros, semilla y voz (id + versión) en metadatos. Lleva marca de agua PerTh inaudible.

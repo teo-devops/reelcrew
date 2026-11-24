@@ -1,0 +1,149 @@
+"""Subidas desde la web: tamaño acotado, tipo por contenido (magic bytes, no extensión) y nombre saneado.
+
+Todo lo subido acaba en el lago por las librerías (voz, marca, playground); aquí solo se recibe a un
+fichero temporal que el llamador borra (`with received(...)`).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import tempfile
+import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+from fastapi import HTTPException, UploadFile
+
+MB = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Rule:
+    max_bytes: int
+    types: tuple[str, ...]
+
+
+RULES: dict[str, Rule] = {
+    "audio":   Rule(50 * MB, ("wav", "flac", "mp3", "m4a", "ogg")),
+    "consent": Rule(10 * MB, ("pdf", "png", "jpg")),
+    "image":   Rule(15 * MB, ("png", "jpg", "webp", "svg")),
+    "font":    Rule(5 * MB, ("ttf", "otf", "woff2", "woff")),
+    "json":    Rule(2 * MB, ("json",)),
+    "zip":     Rule(50 * MB, ("zip",)),
+    "video":   Rule(500 * MB, ("mp4", "mov", "webm")),
+}
+ZIP_MAX_ENTRIES = 200
+_SVG_FORBIDDEN = re.compile(rb"<script|<foreignObject|\son[a-z]+\s*=|javascript:"
+                            rb"|(?:href|src)\s*=\s*[\"']\s*(?:https?:|//|data:text)",
+                            re.IGNORECASE)
+
+
+def sniff(head: bytes) -> str:
+    """Tipo real del fichero por sus primeros bytes ('' si no se reconoce)."""
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return "wav"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp"
+    if head[:4] == b"fLaC":
+        return "flac"
+    if head[:4] == b"OggS":
+        return "ogg"
+    if head[:3] == b"ID3" or (len(head) > 1 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0):
+        return "mp3"
+    if head[4:8] == b"ftyp":
+        brand = head[8:12]
+        if brand in (b"M4A ", b"M4B "):
+            return "m4a"
+        return "mov" if brand == b"qt  " else "mp4"
+    if head[:4] == b"\x1aE\xdf\xa3":
+        return "webm"
+    if head[:4] == b"%PDF":
+        return "pdf"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if head[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if head[:4] in (b"\x00\x01\x00\x00", b"true"):
+        return "ttf"
+    if head[:4] == b"OTTO":
+        return "otf"
+    if head[:4] == b"wOF2":
+        return "woff2"
+    if head[:4] == b"wOFF":
+        return "woff"
+    if head[:4] == b"PK\x03\x04":
+        return "zip"
+    text = head.lstrip(b"\xef\xbb\xbf \t\r\n")
+    if text[:1] in (b"{", b"["):
+        return "json"
+    if text[:5] == b"<?xml" or text[:4].lower() == b"<svg":
+        return "svg"
+    return ""
+
+
+def safe_name(name: str, fallback: str = "fichero") -> str:
+    stem = Path(name or "").name
+    clean = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip(".-")[:80]
+    return clean or fallback
+
+
+def _check_content(path: Path, typ: str) -> None:
+    if typ == "svg":
+        data = path.read_bytes()
+        if b"<svg" not in data.lower() or _SVG_FORBIDDEN.search(data):
+            raise HTTPException(422, "SVG no admitido: lleva scripts, eventos o referencias externas")
+    elif typ == "json":
+        try:
+            json.loads(path.read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise HTTPException(422, f"JSON inválido: {e}") from e
+    elif typ == "zip":
+        try:
+            with zipfile.ZipFile(path) as z:
+                names = z.namelist()
+        except zipfile.BadZipFile as e:
+            raise HTTPException(422, "ZIP dañado") from e
+        if len(names) > ZIP_MAX_ENTRIES:
+            raise HTTPException(422, f"El ZIP tiene {len(names)} ficheros (máximo {ZIP_MAX_ENTRIES})")
+        if any(n.startswith(("/", "\\")) or ".." in Path(n).parts for n in names):
+            raise HTTPException(422, "El ZIP tiene rutas fuera de su carpeta")
+
+
+@dataclass(frozen=True)
+class Received:
+    path: Path        # fichero temporal, con la extensión de su tipo real
+    name: str         # nombre original saneado
+    type: str         # wav, png, ttf...
+    size: int
+
+
+@contextmanager
+def received(file: UploadFile, kind: str) -> Iterator[Received]:
+    """Guarda la subida en un temporal validado; lo borra al salir del bloque."""
+    rule = RULES[kind]
+    tmp = Path(tempfile.mkdtemp(prefix="studio-up-"))
+    try:
+        raw = tmp / "upload"
+        size = 0
+        with raw.open("wb") as out:
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > rule.max_bytes:
+                    raise HTTPException(413, f"'{safe_name(file.filename or '')}' supera {rule.max_bytes // MB} MB")
+                out.write(chunk)
+        if size == 0:
+            raise HTTPException(422, f"'{safe_name(file.filename or '')}' está vacío")
+        with raw.open("rb") as f:
+            typ = sniff(f.read(64))
+        if typ not in rule.types:
+            raise HTTPException(415, f"'{safe_name(file.filename or '')}' no es {kind} admitido "
+                                     f"({', '.join(rule.types)}); su contenido parece '{typ or 'desconocido'}'")
+        final = raw.rename(tmp / f"upload.{typ}")
+        _check_content(final, typ)
+        yield Received(path=final, name=safe_name(file.filename or "", f"fichero.{typ}"), type=typ, size=size)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

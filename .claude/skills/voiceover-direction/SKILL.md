@@ -24,6 +24,15 @@ real, la tarea queda bloqueada: no se busca otra vía.
 5. Revisa los bloques: si un término extranjero suena mal en la prueba, propón su escritura fonética para el
    léxico de la voz (lo añade una persona registrando una versión nueva); no reescribas todo el guion.
 
+## 2b. Muestra antes que serie (sample gate)
+Antes de locutar el vídeo entero, prueba el bloque más difícil (cifras, nombres, el hook):
+1. Lanza un lote A/B con `capabilities.voice_batch(voice_id, texto, función, seeds, grid)`: el mismo texto
+   con varias combinaciones de expresividad, ritmo y variación, y varias semillas (máx. 12 takes).
+2. Lee las medidas con `capabilities.voice_take(voice_id, batch_id)` y elige el take que pase el QA con la
+   duración más cercana a la estimada.
+3. Usa esa combinación y semilla en todos los bloques del vídeo. Si mejora el preset de la voz, propónlo a
+   una persona: los presets y el léxico se publican como versión nueva en el estudio de voz (web → Voces).
+
 ## 3. Bloques
 - ≤ 30 s cada uno (~75 palabras), cortados en final de frase. Más largo degrada ritmo y timbre.
 - Un fichero por bloque: `<video_id>_clip_<NN>_<función>`. Se regenera solo el que falla.
@@ -32,12 +41,13 @@ real, la tarea queda bloqueada: no se busca otra vía.
   cambia la semilla solo en ese bloque y anótala en el resultado.
 
 ## 4. QA (antes de entregar al montaje)
-Medido, nunca a oído del modelo:
+Medido, nunca a oído del modelo: `capabilities.qa_voice(audio_path, texto, branch, voice_id)` (capacidad
+`qa.voice`; queda registrado como job). Sin MCP, el mismo cálculo en local:
 ```bash
 python .claude/skills/voiceover-direction/scripts/check_voiceover.py bloque.flac "texto del bloque"
 ```
 - Palabras omitidas o inventadas: tasa de error ≤ 5 % frente al texto preparado.
-- Duración real vs. estimada (±25 %); sin silencios de más de 1,2 s.
+- Duración real vs. estimada (±25 %, campo `duration_ratio`); sin silencios de más de 1,2 s.
 - Reporta en `summary` la tabla: bloque, ruta lakeFS, duración medida, semilla, error de palabras.
 El loudness final no se toca aquí: es de la mezcla.
 

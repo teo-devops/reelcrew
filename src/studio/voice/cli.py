@@ -12,30 +12,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import wave
 from pathlib import Path
 
 import yaml
 
 from studio.voice.library import VoiceProfile, list_voices, load_voice, register_voice
+from studio.voice.qa import check_reference
 from studio.voice.script import prepare
-
-
-def check_reference(path: Path) -> list[str]:
-    """Avisos sobre la grabación de referencia (no bloquean: la calidad final se juzga escuchando)."""
-    issues: list[str] = []
-    try:
-        with wave.open(str(path)) as w:
-            secs = w.getnframes() / float(w.getframerate())
-            if not 10 <= secs <= 30:
-                issues.append(f"dura {secs:.1f} s: lo ideal son 10-30 s de voz continua")
-            if w.getframerate() < 44100:
-                issues.append(f"{w.getframerate()} Hz: usa 44.1 o 48 kHz")
-            if w.getnchannels() != 1:
-                issues.append(f"{w.getnchannels()} canales: mejor mono")
-    except wave.Error as e:
-        issues.append(f"no se puede leer como WAV PCM ({e}); exporta a WAV 16/24-bit")
-    return issues
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -155,3 +155,18 @@ def test_catalog_endpoints(client):
 def test_jobs(client):
     assert client.get("/jobs").json()[0]["capability"] == "gen.video"
     assert client.get("/jobs/job-1").json()["status"] == "COMPLETED"
+
+
+def test_presigned_url_uses_public_endpoint():
+    """El navegador no resuelve el host interno del clúster: la URL firmada va contra el endpoint público."""
+    from studio.config import Settings
+    from studio.medallion.store import MediaStore
+    from studio.models import AssetRef, Layer
+
+    ref = AssetRef(layer=Layer.SILVER, path="silver/x/a.wav", branch="main", kind="audio")
+    internal = MediaStore(Settings(lakefs_endpoint="http://lakefs:8000"))
+    assert internal.presigned_url(ref).startswith("http://lakefs:8000/media/main/silver/x/a.wav")
+    public = MediaStore(Settings(lakefs_endpoint="http://lakefs:8000", lakefs_public_endpoint="http://localhost:8000/"))
+    url = public.presigned_url(ref)
+    assert url.startswith("http://localhost:8000/media/main/silver/x/a.wav")
+    assert "X-Amz-Signature=" in url and "AWSAccessKeyId=" not in url   # SigV4: lakeFS rechaza SigV2

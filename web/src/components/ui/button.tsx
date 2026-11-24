@@ -24,6 +24,8 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
+  /** React 19: ref como prop (lo usan los disparadores de Popover/Dialog). */
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
 export function Button({ className, variant, size, asChild, type, ...props }: ButtonProps) {

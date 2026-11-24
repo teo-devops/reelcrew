@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox, Switch } from "@/components/ui/checkbox";
 import { Field, Input, Label, Textarea } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { platformLabel } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
@@ -28,6 +29,7 @@ const schema = z.object({
   objective: z.string().trim().min(1, "Describe el objetivo"),
   audience: z.string(),
   brand: z.string(),
+  voice_id: z.string(),
   tone: z.string(),
   deadline: z.string(),
   constraints: z.string(),
@@ -45,6 +47,7 @@ function toBrief(v: FormValues, kinds: Record<string, string>) {
     objective: v.objective.trim(),
     audience: v.audience.trim(),
     brand: v.brand.trim() || "default",
+    voice_id: v.voice_id,
     tone: v.tone.trim(),
     deadline: v.deadline ? new Date(v.deadline).toISOString() : null,
     constraints: v.constraints.split("\n").map((s) => s.trim()).filter(Boolean),
@@ -64,6 +67,12 @@ export default function NewCampaignPage() {
   const router = useRouter();
   const platforms = useApi(api.platforms);
   const assets = useApi(() => api.assets());
+  const voices = useApi(api.voices, [], { key: "voices", refetchOnFocus: false });
+  const kits = useApi(api.brandKits, [], { key: "brand-kits", refetchOnFocus: false });
+  const voiceOptions = [
+    { value: "none", label: "Sin locución generada" },
+    ...(voices.data ?? []).filter((x) => !x.error).map((x) => ({ value: x.id, label: `${x.display_name} (${x.accent})` })),
+  ];
   const [failure, setFailure] = useState<string>();
 
   const form = useForm<FormValues>({
@@ -74,6 +83,7 @@ export default function NewCampaignPage() {
       objective: "",
       audience: "",
       brand: "",
+      voice_id: "",
       tone: "",
       deadline: "",
       constraints: "",
@@ -111,9 +121,56 @@ export default function NewCampaignPage() {
           </Field>
           <div className="grid gap-6 md:grid-cols-2">
             <Field label="Audiencia">{(a) => <Input {...a} {...register("audience")} />}</Field>
-            <Field label="Marca" hint="Clave del brand kit; vacío = default.">
-              {(a) => <Input {...a} {...register("brand")} />}
-            </Field>
+            <Controller
+              control={control}
+              name="brand"
+              render={({ field }) => (
+                <Field
+                  label="Marca"
+                  hint={
+                    kits.error
+                      ? "No se pudieron leer los brand kits."
+                      : "Brand kit de la campaña: se fija su última versión al lanzar."
+                  }
+                >
+                  {(a) => (
+                    <Select
+                      {...a}
+                      value={field.value || "default"}
+                      onValueChange={(v) => field.onChange(v === "default" ? "" : v)}
+                      options={[
+                        { value: "default", label: "Sin kit propio" },
+                        ...(kits.data ?? []).map((k) => ({
+                          value: k.id,
+                          label: `${k.name} (${k.version ? `v${k.version}` : "sin publicar"})`,
+                        })),
+                      ]}
+                      disabled={kits.loading && !kits.data}
+                    />
+                  )}
+                </Field>
+              )}
+            />
+            <Controller
+              control={control}
+              name="voice_id"
+              render={({ field }) => (
+                <Field
+                  label="Voz de la locución"
+                  hint={voices.error ? "No se pudo leer la biblioteca de voces." : "Voz de la biblioteca (con consentimiento) para la voz en off generada."}
+                >
+                  {(a) => (
+                    <Select
+                      {...a}
+                      value={field.value || "none"}
+                      onValueChange={(v) => field.onChange(v === "none" ? "" : v)}
+                      options={voiceOptions}
+                      disabled={voices.loading && !voices.data}
+                    />
+                  )}
+                </Field>
+              )}
+            />
             <Field label="Tono">{(a) => <Input {...a} {...register("tone")} />}</Field>
             <Field label="Fecha límite">{(a) => <Input {...a} type="datetime-local" {...register("deadline")} />}</Field>
           </div>

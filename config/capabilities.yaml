@@ -64,6 +64,20 @@ capabilities:
       runpod-serverless:  {activity: runpod_comfy_generate, queue: gen-cloud, templates: comfyui, paid: true,
                            requires: [runpod_enabled, runpod_endpoint_voice]}
 
+  qa.voice:
+    description: "Medir un take de voz contra su texto: transcripción, error de palabras (WER), silencios
+      largos y loudness. Es el QA objetivo de cada locución y de los lotes A/B del estudio de voz"
+    default_provider: whisper
+    providers:
+      whisper: {activity: qa_voice_whisper, queue: studio-media}
+
+  voice.prepare:
+    description: "Optimizar una grabación como referencia de clonado: mono 44.1 kHz, 10-30 s, sin silencios
+      en los extremos, loudness normalizada y ruido atenuado. El resultado queda en silver para revisarlo"
+    default_provider: ffmpeg
+    providers:
+      ffmpeg: {activity: prepare_reference_ffmpeg, queue: studio-media}
+
   timeline.preview:
     description: "Materializar un timeline OTIO en un borrador mp4 (sin NLE, desde proxies)"
     default_provider: ffmpeg

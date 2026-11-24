@@ -12,10 +12,15 @@ from typing import Any
 
 import boto3
 import httpx
+from botocore.config import Config
 
 from studio.config import Settings, get_settings
 from studio.medallion.layers import layer_of
 from studio.models import AssetRef, Layer
+
+# La pasarela S3 de lakeFS exige SigV4: con la firma por defecto de boto3 (SigV2 en URLs firmadas) responde
+# 400 MissingFields y la web no puede reproducir nada.
+_SIGV4 = Config(signature_version="s3v4")
 
 
 class MediaStore:
@@ -31,6 +36,8 @@ class MediaStore:
             endpoint_url=self.s.lakefs_endpoint,
             aws_access_key_id=self.s.lakefs_access_key,
             aws_secret_access_key=self.s.lakefs_secret_key,
+            region_name="us-east-1",
+            config=_SIGV4,
         )
 
     # ------------------------------------------------------------ ramas / commits
@@ -96,7 +103,22 @@ class MediaStore:
         return [o["Key"].split("/", 1)[1] for o in resp.get("Contents", [])]
 
     def presigned_url(self, ref: AssetRef, expires_s: int = 3600) -> str:
-        return self._s3.generate_presigned_url(
+        """URL firmada para el navegador: se firma contra el endpoint público (la firma incluye el host)."""
+        public = self.s.lakefs_public_endpoint.rstrip("/")
+        if public and public != self.s.lakefs_endpoint.rstrip("/"):
+            if getattr(self, "_s3_public", None) is None:
+                self._s3_public = boto3.client(
+                    "s3",
+                    endpoint_url=public,
+                    aws_access_key_id=self.s.lakefs_access_key,
+                    aws_secret_access_key=self.s.lakefs_secret_key,
+                    region_name="us-east-1",
+                    config=_SIGV4,
+                )
+            client = self._s3_public
+        else:
+            client = self._s3
+        return client.generate_presigned_url(
             "get_object", Params={"Bucket": self.s.lakefs_repo, "Key": f"{ref.branch}/{ref.path}"},
             ExpiresIn=expires_s,
         )

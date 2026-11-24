@@ -67,3 +67,17 @@ WRITE_POLICY: dict[Layer, set[str]] = {
 
 def can_write(role: str, path: str) -> bool:
     return role in WRITE_POLICY[layer_of(path)]
+
+
+# Tipo de fichero por extensión (lo que la web sabe previsualizar: vídeo, audio, imagen...).
+KIND_BY_EXT = {
+    "mov": "video", "mp4": "video", "mxf": "video", "webm": "video",
+    "wav": "audio", "mp3": "audio", "flac": "audio", "m4a": "audio", "ogg": "audio",
+    "jpg": "image", "jpeg": "image", "png": "image", "webp": "image", "svg": "image", "exr": "image",
+    "json": "json", "yaml": "other", "pdf": "document",
+    "ttf": "font", "otf": "font", "woff2": "font", "woff": "font",
+}
+
+
+def kind_of(path: str) -> str:
+    return KIND_BY_EXT.get(path.rsplit(".", 1)[-1].lower(), "other")

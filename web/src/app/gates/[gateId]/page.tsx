@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { use } from "react";
 import { AppShell } from "@/components/studio/app-shell";
 import { GateDecision } from "@/components/studio/gate-decision";
+import { MediaPreview } from "@/components/studio/media-preview";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -28,18 +29,8 @@ function Outputs({ outputs }: { outputs: AssetRef[] }) {
   return (
     <ul className="flex flex-col gap-4">
       {outputs.map((o) => (
-        <li key={o.path} className="flex flex-col gap-2">
-          <span className="font-mono text-caption text-text-muted">
-            {o.branch ? `${o.branch}/` : ""}
-            {o.path}
-          </span>
-          {o.url && o.kind === "video" && (
-            <video controls preload="metadata" src={o.url} className="max-h-96 w-auto rounded-md border border-border" />
-          )}
-          {o.url && o.kind === "image" && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={o.url} alt={`Vista previa de ${o.path}`} className="max-h-96 w-auto rounded-md border border-border" />
-          )}
+        <li key={o.path}>
+          <MediaPreview asset={o} />
         </li>
       ))}
     </ul>

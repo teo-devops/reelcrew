@@ -31,14 +31,33 @@ def output_name(video_id: str, index: int, function: str) -> str:
     return f"{video_id}_clip_{index:02d}_{function}"
 
 
+TUNABLE = ("exaggeration", "cfg_weight", "temperature")
+RANGES = {"exaggeration": (0.0, 2.0), "cfg_weight": (0.0, 1.0), "temperature": (0.05, 2.0)}
+
+
+def check_overrides(overrides: dict[str, float]) -> dict[str, float]:
+    """Solo los parámetros expresivos de la plantilla y dentro de su rango (el resto lo fija la voz)."""
+    out: dict[str, float] = {}
+    for k, v in overrides.items():
+        if k not in RANGES:
+            raise ValueError(f"Parámetro '{k}' no ajustable. Usa {list(TUNABLE)}")
+        lo, hi = RANGES[k]
+        if not lo <= float(v) <= hi:
+            raise ValueError(f"{k}={v} fuera de rango [{lo}, {hi}]")
+        out[k] = round(float(v), 3)
+    return out
+
+
 def tts_job(profile: VoiceProfile, text: str, *, video_id: str, index: int, function: str,
-            seed: int | None = None) -> dict[str, Any]:
+            seed: int | None = None, overrides: dict[str, float] | None = None,
+            filename_prefix: str | None = None) -> dict[str, Any]:
     if estimate_seconds(text) > MAX_BLOCK_SECONDS * 1.2:
         raise ValueError(f"Bloque de ~{estimate_seconds(text)} s: divide el guion (máx. {MAX_BLOCK_SECONDS:.0f} s)")
     params = {"text": text, "language": profile.language,
               "model": MODEL_BY_ACCENT.get(profile.accent, GENERAL_MODEL),
               "seed": seed if seed is not None else seed_for(video_id),
-              "filename_prefix": output_name(video_id, index, function), **profile.preset(function)}
+              "filename_prefix": filename_prefix or output_name(video_id, index, function),
+              **profile.preset(function), **check_overrides(overrides or {})}
     return {"template": "voice_tts", "params": params,
             "input_assets": {"reference_audio": profile.reference_path()}}
 
