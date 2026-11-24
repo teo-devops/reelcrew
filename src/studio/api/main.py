@@ -28,6 +28,7 @@ from studio.platforms import capabilities, platforms, provider_available, routin
 
 log = logging.getLogger("studio.api")
 SNAPSHOT_EVERY_S = 10
+FULL_SNAPSHOT_EVERY_S = 60
 SHUTDOWN_GRACE_S = 5   # segundos para cerrar conexiones abiertas (SSE) al parar
 
 
@@ -49,6 +50,11 @@ class Decision(BaseModel):
     approved: bool
     notes: str = ""
     by: str = ""
+    action: str = ""        # gates de fallo: retry | skip | abort
+
+
+class ControlRequest(BaseModel):
+    reason: str = ""
 
 
 # ------------------------------------------------------------------ básicos
@@ -312,7 +318,7 @@ async def gate_detail(gate_id: str) -> dict:
 async def decide(gate_id: str, d: Decision, x_studio_user: str | None = Header(default=None)) -> dict:
     from studio.orchestrator.client import GateError
     try:
-        await studio().decide(gate_id, d.approved, d.notes, d.by or x_studio_user or "human")
+        await studio().decide(gate_id, d.approved, d.notes, d.by or x_studio_user or "human", d.action)
     except GateError as e:
         raise HTTPException(e.status, str(e)) from e
     except Exception as e:  # noqa: BLE001
@@ -322,35 +328,116 @@ async def decide(gate_id: str, d: Decision, x_studio_user: str | None = Header(d
     return {"ok": True}
 
 
-# ------------------------------------------------------------------ actividad en vivo (AG-UI / SSE)
-async def _notifications(campaign_id: str) -> AsyncIterator[dict | None]:
-    """Eventos del feed de esta campaña; None cada SNAPSHOT_EVERY_S sin eventos (para refrescar estado)."""
+@app.post("/campaigns/{campaign_id}/{action}")
+async def control_campaign(campaign_id: str, action: str, body: ControlRequest,
+                           x_studio_user: str | None = Header(default=None)) -> dict:
+    """Pausar, reanudar o cancelar una campaña en marcha (se propaga a sus entregables)."""
+    from studio.orchestrator.client import GateError
+
+    if action not in ("pause", "resume", "cancel"):
+        raise HTTPException(404, f"Acción desconocida: {action}")
+    who = (x_studio_user or "").strip()
+    if not who:
+        raise HTTPException(401, "Falta tu nombre (cabecera x-studio-user): ponlo en la web antes de cambiar nada")
+    try:
+        return await studio().control(campaign_id, action, who, body.reason)
+    except GateError as e:
+        raise HTTPException(e.status, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        if _not_found(e):
+            raise HTTPException(404, f"Campaña no encontrada: {campaign_id}") from e
+        raise HTTPException(503, f"No se pudo enviar la orden: {e}") from e
+
+
+@app.get("/agents/state")
+async def agents_state(campaign_id: str = "") -> dict:
+    """Qué hace ahora cada rol (su último evento en 24 h): punto de partida de la oficina de Agentes."""
     import psycopg
 
-    async with await psycopg.AsyncConnection.connect(get_settings().database_url, autocommit=True) as conn:
-        await conn.execute(f"LISTEN {CHANNEL}")
+    from studio.activity_feed import ensure_schema, latest_by_role
+
+    try:
+        async with await psycopg.AsyncConnection.connect(get_settings().database_url, autocommit=True) as conn:
+            await ensure_schema(conn)
+            return {"roles": await latest_by_role(conn, campaign_id)}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"No se pudo leer la actividad: {e}") from e
+
+
+# ------------------------------------------------------------------ actividad en vivo (AG-UI / SSE)
+async def _feed(campaign_id: str, after_id: int | None) -> AsyncIterator[dict | None]:
+    """Eventos guardados del feed (de una campaña o de todas): primero lo que el cliente no vio
+    (`after_id`, o los últimos si es la primera vez) y después en vivo. None cada SNAPSHOT_EVERY_S sin
+    eventos (para refrescar estado). LISTEN antes de leer el histórico: no se pierde nada entre medias."""
+    import psycopg
+
+    from studio.activity_feed import ensure_schema, events_after, recent
+
+    url = get_settings().database_url
+    async with await psycopg.AsyncConnection.connect(url, autocommit=True) as listen, \
+            await psycopg.AsyncConnection.connect(url, autocommit=True) as read:
+        await ensure_schema(read)
+        await listen.execute(f"LISTEN {CHANNEL}")
+        backlog = await (events_after(read, after_id, campaign_id) if after_id is not None
+                         else recent(read, campaign_id))
+        last = after_id or 0
+        for ev in backlog:
+            last = ev["id"]
+            yield ev
         while True:
             got = False
-            async for n in conn.notifies(timeout=SNAPSHOT_EVERY_S):
-                ev = json.loads(n.payload)
-                if ev.get("campaign_id") == campaign_id:
+            async for n in listen.notifies(timeout=SNAPSHOT_EVERY_S):
+                note = json.loads(n.payload)
+                if campaign_id and note.get("campaign_id") != campaign_id:
+                    continue
+                if note.get("id", 0) <= last:
+                    continue
+                for ev in await events_after(read, last, campaign_id):
+                    last = ev["id"]
                     got = True
                     yield ev
             if not got:
                 yield None
 
 
-@app.get("/campaigns/{campaign_id}/activity")
-async def activity(campaign_id: str, request: Request) -> StreamingResponse:
-    """Stream SSE con eventos AG-UI: lo que hace cada agente + snapshots de estado de la campaña."""
+def _resume_from(request: Request, since: int | None) -> int | None:
+    """Desde dónde seguir: cabecera Last-Event-ID (reconexión del EventSource) o ?since=."""
+    raw = request.headers.get("last-event-id")
+    if raw and raw.isdigit():
+        return int(raw)
+    return since
+
+
+def _sse(campaign_id: str, request: Request, since: int | None) -> StreamingResponse:
     from ag_ui.encoder import EventEncoder
 
+    from studio.agui import state_delta, step_events, with_interrupts
+
     encoder = EventEncoder(accept=request.headers.get("accept"))
+    base: dict = {}             # último estado enviado: los siguientes van como delta
+    sent_gates: list[str] | None = None
+    full_at = 0.0
 
     async def snapshot() -> AsyncIterator[str]:
+        """Estado completo al conectar y cada FULL_SNAPSHOT_EVERY_S; entre medias, JSON Patch + pasos."""
+        nonlocal base, full_at, sent_gates
+        if not campaign_id:
+            return
         st = await studio().status(campaign_id)
-        yield encoder.encode(state_snapshot(st))
-        yield encoder.encode(gates_event(await studio().pending_gates(campaign_id, status=st)))
+        pending = await studio().pending_gates(campaign_id, status=st)
+        st = with_interrupts(st, pending)
+        now = asyncio.get_running_loop().time()
+        for e in step_events(base.get("stage"), st.get("stage", "")):
+            yield encoder.encode(e)
+        if not base or now - full_at >= FULL_SNAPSHOT_EVERY_S:
+            yield encoder.encode(state_snapshot(st))
+            full_at = now
+        elif (delta := state_delta(base, st)) is not None:
+            yield encoder.encode(delta)
+        if pending != sent_gates:
+            yield encoder.encode(gates_event(pending))
+            sent_gates = pending
+        base = st
 
     async def stream() -> AsyncIterator[str]:
         loop = asyncio.get_running_loop()
@@ -358,21 +445,35 @@ async def activity(campaign_id: str, request: Request) -> StreamingResponse:
             async for chunk in snapshot():
                 yield chunk
             last = loop.time()
-            async for ev in _notifications(campaign_id):
+            async for ev in _feed(campaign_id, _resume_from(request, since)):
                 if await request.is_disconnected():
                     break
-                for e in to_agui(ev) if ev else []:
-                    yield encoder.encode(e)
-                # Estado como mucho cada SNAPSHOT_EVERY_S, haya o no actividad de agentes
+                events = to_agui(ev) if ev else []
+                for i, e in enumerate(events):
+                    # El id va en el último trozo: Last-Event-ID solo avanza con el evento completo
+                    prefix = f"id: {ev['id']}\n" if ev and i == len(events) - 1 else ""
+                    yield prefix + encoder.encode(e)
                 if loop.time() - last >= SNAPSHOT_EVERY_S:
                     async for chunk in snapshot():
                         yield chunk
                     last = loop.time()
         except Exception as e:  # noqa: BLE001
-            log.warning("stream de actividad %s cortado: %s", campaign_id, e)
+            log.warning("stream de actividad %s cortado: %s", campaign_id or "global", e)
 
     return StreamingResponse(stream(), media_type=encoder.get_content_type(),
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/campaigns/{campaign_id}/activity")
+async def activity(campaign_id: str, request: Request, since: int | None = None) -> StreamingResponse:
+    """Stream SSE con eventos AG-UI: lo que hace cada agente + snapshots de estado de la campaña."""
+    return _sse(campaign_id, request, since)
+
+
+@app.get("/activity")
+async def activity_all(request: Request, campaign_id: str = "", since: int | None = None) -> StreamingResponse:
+    """Actividad de todos los agentes (o de una campaña), con replay: la usa la oficina de Agentes."""
+    return _sse(campaign_id, request, since)
 
 
 # ------------------------------------------------------------------ estudio de voz, marcas y playground

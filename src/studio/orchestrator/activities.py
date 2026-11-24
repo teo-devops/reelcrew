@@ -6,10 +6,12 @@ de un render o de una sesión de agente, el workflow continúa desde la última 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel
 from temporalio import activity
@@ -50,6 +52,7 @@ class TaskInput(BaseModel):
     video: VideoTopic | None = None   # vídeo (temática) al que pertenece el entregable
     silver_assets: list[AssetRef] = []
     feedback: str = ""             # notas de rechazo humano o de QA para revisiones
+    resume_session: str = ""       # sesión del intento anterior: la revisión continúa esa conversación
 
 
 class QAInput(BaseModel):
@@ -214,23 +217,72 @@ class _AgentTaskOut(BaseModel):
     outputs: list[AssetRef] = []
 
 
-@activity.defn
-async def run_task(i: TaskInput) -> TaskResult:
-    """Activity genérica: ejecuta cualquier rol. Se registra en todas las colas;
-    el workflow decide la cola según el rol (cluster vs workstation con Resolve)."""
-    prompt = (
-        f"# Tarea {i.task.id} ({i.task.role})\n{i.task.objective}\n\n"
-        "## Criterios de aceptación\n" + "\n".join(f"- {c}" for c in i.task.acceptance_criteria)
+def _criteria(i: TaskInput) -> str:
+    return "## Criterios de aceptación\n" + "\n".join(f"- {c}" for c in i.task.acceptance_criteria)
+
+
+def _task_prompt(i: TaskInput, resumed: bool) -> str:
+    if resumed:   # la conversación ya tiene el contexto: solo lo nuevo
+        return (f"# Revisión de la tarea {i.task.id}\n{i.feedback}\n\n{_criteria(i)}\n\n"
+                "Devuelve status=done solo si cumples TODOS los criterios; outputs = assets escritos.")
+    return (
+        f"# Tarea {i.task.id} ({i.task.role})\n{i.task.objective}\n\n" + _criteria(i)
         + (f"\n\n## Feedback a resolver (revisión)\n{i.feedback}" if i.feedback else "")
         + f"\n\n## Contexto\n```json\n{_ctx(i)}\n```\n"
         "Devuelve status=done solo si cumples TODOS los criterios; outputs = assets escritos."
     )
-    out, res = await run_role(i.task.role, prompt, _AgentTaskOut,
-                              feed=FeedContext(campaign_id=i.campaign_id, role=i.task.role, task_id=i.task.id,
-                                               deliverable_id=i.deliverable.id, video_id=i.deliverable.video_id))
-    return TaskResult(task_id=i.task.id, role=i.task.role, status=out.status, summary=out.summary,  # type: ignore[union-attr]
-                      outputs=out.outputs, cost_usd=res.total_cost_usd or 0.0,  # type: ignore[union-attr]
-                      session_id=res.session_id)
+
+
+@activity.defn
+async def run_task(i: TaskInput) -> TaskResult:
+    """Activity genérica: ejecuta cualquier rol. Se registra en todas las colas;
+    el workflow decide la cola según el rol (cluster vs workstation con Resolve).
+
+    Después pasan los guardrails deterministas: si fallan, el mismo agente recibe UN reintento con el
+    problema exacto (reanudando su sesión) antes de que la tarea llegue a una persona."""
+    from studio.agents import sessions
+    from studio.config import get_settings
+    from studio.orchestrator import guardrails
+
+    store = MediaStore()
+    cwd = get_settings().repo_root
+
+    def feed() -> FeedContext:
+        return FeedContext(campaign_id=i.campaign_id, role=i.task.role, task_id=i.task.id,
+                           deliverable_id=i.deliverable.id, video_id=i.deliverable.video_id)
+
+    async def attempt(prompt: str, resume: str | None) -> tuple[_AgentTaskOut, Any]:
+        out, res = await run_role(i.task.role, prompt, _AgentTaskOut, feed=feed(), resume=resume)
+        sessions.save(store, i.branch, i.campaign_id, res.session_id)
+        return out, res  # type: ignore[return-value]
+
+    resume = i.resume_session if i.resume_session and await asyncio.to_thread(
+        sessions.restore, store, i.branch, i.campaign_id, i.resume_session, cwd) else None
+    try:
+        out, res = await attempt(_task_prompt(i, resumed=bool(resume)), resume)
+    except RuntimeError:
+        if not resume:
+            raise
+        resume = None   # la sesión no se pudo retomar: de cero, con el contexto completo
+        out, res = await attempt(_task_prompt(i, resumed=False), None)
+    cost = res.total_cost_usd or 0.0
+    result = TaskResult(task_id=i.task.id, role=i.task.role, status=out.status, summary=out.summary,
+                        outputs=out.outputs, cost_usd=cost, session_id=res.session_id)
+
+    problems = await asyncio.to_thread(guardrails.check, i.task, result, branch=i.branch,
+                                       video_id=i.deliverable.video_id, store=store)
+    if problems:
+        out, res = await attempt(guardrails.feedback(problems) + "\n\n" + _criteria(i), res.session_id or None)
+        cost += res.total_cost_usd or 0.0
+        result = TaskResult(task_id=i.task.id, role=i.task.role, status=out.status, summary=out.summary,
+                            outputs=out.outputs, cost_usd=cost, session_id=res.session_id)
+        problems = await asyncio.to_thread(guardrails.check, i.task, result, branch=i.branch,
+                                           video_id=i.deliverable.video_id, store=store)
+        if problems:
+            result.status = TaskStatus.FAILED
+            result.summary = (f"{result.summary}\n\nNo pasa las comprobaciones automáticas:\n"
+                              + "\n".join(f"- {p}" for p in problems))
+    return result
 
 
 @activity.defn
@@ -261,6 +313,8 @@ async def qa_deliverable(i: QAInput) -> QAReport:
     prompt = (
         "Revisa el entregable contra plataforma, brief y marca. Usa la skill `platform-specs-qa`.\n"
         f"Checks automáticos:\n{json.dumps([c.model_dump() for c in checks], ensure_ascii=False)}\n"
+        "Si hay bloqueos, pon en `retry_tasks` SOLO los ids de las tareas que hay que rehacer para resolverlos "
+        f"(ids posibles: {sorted({r.task_id for r in i.results})}); el resto no se vuelve a ejecutar.\n"
         f"Entregable: {i.deliverable.model_dump_json()}\nResultados: "
         f"{json.dumps([r.model_dump(mode='json') for r in i.results], ensure_ascii=False)}"
     )

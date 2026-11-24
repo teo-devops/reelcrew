@@ -9,6 +9,7 @@ export const STATUS_TONE: Record<TaskStatus, string> = {
   done: "bg-status-done-bg text-status-done-fg",
   failed: "bg-status-failed-bg text-status-failed-fg",
   rejected: "bg-status-rejected-bg text-status-rejected-fg",
+  skipped: "bg-status-pending-bg text-status-pending-fg",
 };
 
 /**

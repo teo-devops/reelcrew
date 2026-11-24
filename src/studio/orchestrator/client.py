@@ -11,7 +11,7 @@ from temporalio.common import SearchAttributePair, TypedSearchAttributes
 
 from studio import telemetry
 from studio.config import get_settings
-from studio.models import Approval, Brief, CapabilityJob, CapabilityResult, GateInfo
+from studio.models import Approval, Brief, CapabilityJob, CapabilityResult, Control, GateInfo
 from studio.orchestrator.worker import connect
 from studio.orchestrator.workflows import (
     SA_CAMPAIGN,
@@ -47,6 +47,8 @@ class Studio:
 
         wid = f"cmp-{brief.id.removeprefix('brf_')}"
         s = get_settings()
+        if not brief.max_budget_usd:     # el tope queda en el brief (historial): el workflow no lee config
+            brief = brief.model_copy(update={"max_budget_usd": s.max_budget_usd_per_campaign})
         # Span raíz de la campaña: todo lo que pase (workflows, activities, agentes) cuelga de esta traza.
         with trace.get_tracer("studio.api").start_as_current_span(
                 f"campaign {wid}", attributes={"studio.campaign_id": wid, "studio.title": brief.title}):
@@ -148,9 +150,14 @@ class Studio:
                    for x in gates if x.series == g.series and x.id != g.id and x.status != "pending"]
         return {**g.model_dump(mode="json"), "history": history}
 
-    async def decide(self, gate_id: str, approved: bool, notes: str = "", by: str = "human") -> None:
-        """Decisión de una persona desde la web o el MCP, con las mismas comprobaciones en las dos puertas."""
-        if not approved and not notes.strip():
+    async def decide(self, gate_id: str, approved: bool, notes: str = "", by: str = "human",
+                     action: str = "") -> None:
+        """Decisión de una persona desde la web o el MCP, con las mismas comprobaciones en las dos puertas.
+
+        `action` solo vale en gates de fallo: retry | skip | abort (vacío = approved decide)."""
+        if action and action not in ("retry", "skip", "abort"):
+            raise GateError(422, f"Acción desconocida '{action}': retry, skip o abort")
+        if not approved and not action and not notes.strip():
             raise GateError(422, "Para rechazar hacen falta notas: son el feedback que recibe el agente")
         g = await self.gate(gate_id)
         if g is None:
@@ -159,13 +166,31 @@ class Studio:
             raise GateError(409, f"Este gate ya está resuelto ({g['status']} por {g['decided_by']})")
         if g["review_in"] == "kitsu":
             raise GateError(409, "Este gate se revisa en Kitsu")
-        await self.approve(gate_id, approved, notes, by)
+        if action and g["kind"] != "task-failed":
+            raise GateError(422, "Las acciones retry/skip/abort solo valen en gates de fallo")
+        if action == "skip" and not g.get("payload", {}).get("can_skip"):
+            raise GateError(409, "No se puede saltar: otras tareas dependen de esta")
+        await self.approve(gate_id, approved, notes, by, action)
 
-    async def approve(self, gate_id: str, approved: bool, notes: str = "", by: str = "human") -> None:
+    async def approve(self, gate_id: str, approved: bool, notes: str = "", by: str = "human",
+                      action: str = "") -> None:
         workflow_id = _owner(gate_id)
         signal = CampaignWorkflow.approve if "--" not in workflow_id else DeliverableWorkflow.approve
         await self.c.get_workflow_handle(workflow_id).signal(
-            signal, Approval(gate_id=gate_id, approved=approved, notes=notes, by=by))
+            signal, Approval(gate_id=gate_id, approved=approved, notes=notes, by=by, action=action))
+
+    async def control(self, campaign_id: str, action: str, by: str, reason: str = "") -> dict:
+        """Pausar, reanudar o cancelar una campaña en marcha (se propaga a sus entregables)."""
+        if action == "cancel" and not reason.strip():
+            raise GateError(422, "Para cancelar hace falta un motivo: queda en el historial")
+        st = await self.status(campaign_id)
+        if st.get("temporal_status") not in (None, "", "RUNNING"):
+            raise GateError(409, f"La campaña no está en marcha ({st.get('temporal_status')})")
+        if st.get("cancelled"):
+            raise GateError(409, "La campaña ya está cancelada")
+        await self.c.get_workflow_handle(campaign_id).signal(
+            CampaignWorkflow.control, Control(action=action, by=by, reason=reason))  # type: ignore[arg-type]
+        return {"campaign_id": campaign_id, "action": action}
 
     # ------------------------------------------------------------ jobs de capacidades
     async def submit_job(self, job: CapabilityJob) -> str:

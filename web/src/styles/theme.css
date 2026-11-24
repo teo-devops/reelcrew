@@ -4,8 +4,14 @@
  * expuesto a Tailwind en globals.css (@theme inline).
  *
  * Espaciado: base 4 px (--spacing). Los saltos usados: 1, 2, 3, 4, 6, 8, 12 unidades.
+ *
+ * Temas: claro (:root) y oscuro ([data-theme="dark"], abajo). Solo cambian los colores; cada pareja de
+ * texto y fondo cumple WCAG AA (≥ 4,5:1) en los dos. El atributo lo pone app/layout.tsx antes de pintar,
+ * según la elección guardada (Sistema / Claro / Oscuro) o el sistema operativo.
  */
 :root {
+  color-scheme: light;
+
   /* Superficies y texto */
   --color-surface: #ffffff;
   --color-surface-muted: #f5f6f8;
@@ -76,4 +82,49 @@
   --text-title: 1.5rem;      /* 24 px — título de página (h1) */
   --leading-tight: 1.25;
   --leading-normal: 1.5;
+}
+
+/* Tema oscuro: mismos roles, colores propios (contraste comprobado por pareja, mínimo 5,3:1). */
+/* No se redefinen los de media (lienzos, velo, forma de onda): ya son oscuros o neutros en los dos temas. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-surface: #15181d;
+  --color-surface-muted: #1c2027;
+  --color-text: #e7eaef;
+  --color-text-muted: #9aa3b2;
+  --color-border: #2c323c;
+  --color-focus: #7aa2ff;
+
+  /* En oscuro la acción principal es clara con texto oscuro (sirve igual como botón y como enlace) */
+  --color-primary: #7aa2ff;
+  --color-primary-hover: #9bb9ff;
+  --color-on-primary: #0b1020;
+  --color-danger: #f26d61;
+  --color-danger-surface: #3a1a18;
+  --color-on-danger: #1a0b0a;
+
+  --color-status-pending-bg: #262b33;
+  --color-status-pending-fg: #c3cad5;
+  --color-status-running-bg: #16264a;
+  --color-status-running-fg: #9dbcff;
+  --color-status-awaiting-bg: #3a2c0d;
+  --color-status-awaiting-fg: #f2c66d;
+  --color-status-done-bg: #12301e;
+  --color-status-done-fg: #7fd6a0;
+  --color-status-failed-bg: #3a1a18;
+  --color-status-failed-fg: #ff9b91;
+  --color-status-rejected-bg: #33172f;
+  --color-status-rejected-fg: #e7a3e1;
+
+  --color-layer-bronze-bg: #3a2516;
+  --color-layer-bronze-fg: #e6b48a;
+  --color-layer-silver-bg: #262b33;
+  --color-layer-silver-fg: #c3cad5;
+  --color-layer-gold-bg: #3a300f;
+  --color-layer-gold-fg: #f0cf6a;
+
+  --color-waveform-played: #7aa2ff;
+  --color-safe-zone: rgb(242 109 97 / 0.3);
+  --color-safe-zone-line: #f26d61;
 }

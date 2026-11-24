@@ -1,6 +1,7 @@
 /** Cliente de la API (vía el proxy /api de este mismo servidor). */
 import type {
   Agent,
+  AgentsState,
   BrandChecks,
   BrandImport,
   BrandKit,
@@ -126,11 +127,17 @@ export const api = {
     call<{ campaign_id: string }>("/campaigns", { method: "POST", body: JSON.stringify(brief) }),
   gate: (id: string) => call<Gate>(`/gates/${encodeURIComponent(id)}`),
   campaignGates: (id: string) => call<{ gates: Gate[] }>(`/campaigns/${encodeURIComponent(id)}/gates?all=true`),
-  decide: (id: string, approved: boolean, notes: string) =>
+  decide: (id: string, approved: boolean, notes: string, action = "") =>
     call<{ ok: boolean }>(`/gates/${encodeURIComponent(id)}`, {
       method: "POST",
-      body: JSON.stringify({ approved, notes }),
+      body: JSON.stringify({ approved, notes, action }),
     }),
+  controlCampaign: (id: string, action: "pause" | "resume" | "cancel", reason = "") =>
+    call<{ campaign_id: string; action: string }>(`/campaigns/${encodeURIComponent(id)}/${action}`, json("POST", { reason })),
+  agentsState: (campaignId = "") =>
+    call<AgentsState>(`/agents/state${campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : ""}`),
+  activityAllUrl: (campaignId = "") =>
+    `/api/activity${campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : ""}`,
   platforms: () => call<Platform[]>("/platforms"),
   assets: (prefix = "bronze/", branch = "") =>
     call<LakeAsset[]>(`/assets?${new URLSearchParams({ prefix, ...(branch ? { branch } : {}) })}`),

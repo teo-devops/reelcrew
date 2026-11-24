@@ -180,12 +180,15 @@ def test_feed_clips_long_text():
 def test_agui_events_carry_role_and_task():
     base = {"campaign_id": "cmp-1", "role": "colorist", "task_id": "color", "deliverable_id": "d1",
             "video_id": "v1", "run_id": "r1"}
-    started = to_agui({**base, "type": "run_started"})[0]
-    assert started.type == "RUN_STARTED" and started.thread_id == "cmp-1" and started.run_id == "r1"
+    started, office = to_agui({**base, "type": "run_started"})
+    # Cada ejecución de un rol es un subagente del hilo de la campaña (ADR-0007)
+    assert started.type == "SUBAGENT_STARTED" and started.subagent_run_id == "r1" and started.name == "colorist"
+    assert office.type == "ACTIVITY_SNAPSHOT" and office.content["state"] == "working"
     call = to_agui({**base, "type": "tool_call", "tool_call_id": "t1", "name": "x", "args": "{}"})
-    assert [e.type for e in call] == ["TOOL_CALL_START", "TOOL_CALL_ARGS", "TOOL_CALL_END"]
+    assert [e.type for e in call] == ["TOOL_CALL_START", "TOOL_CALL_ARGS", "TOOL_CALL_END", "ACTIVITY_SNAPSHOT"]
     assert call[0].metadata["role"] == "colorist" and call[0].metadata["video_id"] == "v1"
-    assert to_agui({**base, "type": "run_error", "message": "x"})[0].type == "RUN_ERROR"
+    assert call[0].subagent_run_id == "r1"
+    assert to_agui({**base, "type": "run_error", "message": "x"})[0].type == "SUBAGENT_ERROR"
     assert to_agui({**base, "type": "desconocido"}) == []
 
 

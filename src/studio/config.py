@@ -111,6 +111,7 @@ class Settings(BaseSettings):
     default_model: str = "claude-sonnet-5-5"
     planning_model: str = "claude-opus-5-5"
     max_budget_usd_per_task: float = 3.0
+    max_budget_usd_per_campaign: float = 60.0    # tope de la campaña si el brief no fija otro
     max_turns_per_task: int = 40
 
     repo_root: Path = REPO_ROOT

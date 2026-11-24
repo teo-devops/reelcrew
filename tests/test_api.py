@@ -49,7 +49,7 @@ class FakeStudio:
         return {"job": job_wid, "status": "COMPLETED", "result": {"outputs": [
             {"layer": "silver", "path": "silver/p/a/x.json", "kind": "json"}]}}
 
-    async def approve(self, gate_id, approved, notes, by):
+    async def approve(self, gate_id, approved, notes, by, action=""):
         self.decisions.append((gate_id, approved, notes, by))
 
     decide = Studio.decide   # las comprobaciones reales, sobre este gate()/approve() falsos
@@ -170,3 +170,18 @@ def test_presigned_url_uses_public_endpoint():
     url = public.presigned_url(ref)
     assert url.startswith("http://localhost:8000/media/main/silver/x/a.wav")
     assert "X-Amz-Signature=" in url and "AWSAccessKeyId=" not in url   # SigV4: lakeFS rechaza SigV2
+
+
+def test_gate_actions_only_on_failure_gates(client):
+    # retry/skip/abort solo valen en gates de fallo; una acción desconocida se rechaza antes de tocar Temporal
+    r = client.post("/gates/cmp-1:creative-plan:r1", json={"approved": True, "action": "skip"},
+                    headers={"X-Studio-User": "ana"})
+    assert r.status_code == 422 and "gates de fallo" in r.json()["detail"]
+    r = client.post("/gates/cmp-1:creative-plan:r1", json={"approved": True, "action": "bailar"},
+                    headers={"X-Studio-User": "ana"})
+    assert r.status_code == 422 and not client.fake.decisions
+
+
+def test_campaign_control_needs_a_user_and_a_known_action(client):
+    assert client.post("/campaigns/cmp-1/pause", json={}).status_code == 401
+    assert client.post("/campaigns/cmp-1/bailar", json={}, headers={"X-Studio-User": "ana"}).status_code == 404

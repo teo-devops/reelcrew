@@ -80,11 +80,30 @@ async def pending_approvals(campaign_id: str) -> list[str]:
 
 
 @server.tool()
-async def decide(gate_id: str, approved: bool, notes: str = "") -> str:
-    """Aprueba o rechaza un gate. Si rechazas, 'notes' es el feedback que recibirá el agente."""
+async def decide(gate_id: str, approved: bool, notes: str = "", action: str = "") -> str:
+    """Aprueba o rechaza un gate. Si rechazas, 'notes' es el feedback que recibirá el agente.
+
+    En un gate de fallo (kind task-failed) usa `action`: retry (reintentar), skip (seguir sin la tarea; solo
+    si nada depende de ella) o abort (abandonar el entregable)."""
     from studio.orchestrator.client import GateError
     try:
-        await (await _studio()).decide(gate_id, approved, notes, by=os.environ.get("USER", "human"))
+        await (await _studio()).decide(gate_id, approved, notes, by=os.environ.get("USER", "human"), action=action)
+    except GateError as e:
+        return f"No se aplicó: {e}"
+    return "ok"
+
+
+@server.tool()
+async def control_campaign(campaign_id: str, action: str, reason: str = "") -> str:
+    """Pausa (pause), reanuda (resume) o cancela (cancel) una campaña en marcha y todos sus entregables.
+
+    En pausa no se lanza trabajo nuevo (lo que corre termina). Cancelar es definitivo, exige motivo y no
+    promueve nada a gold. Muestra a la persona qué vas a hacer antes de cancelar."""
+    from studio.orchestrator.client import GateError
+    if action not in ("pause", "resume", "cancel"):
+        return "Acción desconocida: pause, resume o cancel"
+    try:
+        await (await _studio()).control(campaign_id, action, os.environ.get("USER", "human"), reason)
     except GateError as e:
         return f"No se aplicó: {e}"
     return "ok"

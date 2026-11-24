@@ -9,7 +9,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
-import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, revisionLabel } from "@/lib/format";
+import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, revisionLabel, usd } from "@/lib/format";
 import type { AssetRef, CampaignStatus, CreativePlan, DeliverableSpec, Gate, QAReport, VideoTopic } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
@@ -247,8 +247,31 @@ export default function GatePage({ params }: { params: Promise<{ gateId: string 
             specs={specs}
             kitsu={kitsuProjectUrl((campaignGates.data?.gates ?? []).map((x) => x.kitsu_url).filter(Boolean))}
           />
+        ) : g.kind === "budget" ? (
+          <div className="flex flex-col gap-3">
+            <p>
+              Este entregable ha gastado {usd(Number(g.payload.spent_usd ?? 0))} de su parte del presupuesto (
+              {usd(Number(g.payload.budget_usd ?? 0))}). Ampliar le da otros {usd(Number(g.payload.extend_by_usd ?? 0))};
+              parar lo deja sin terminar.
+            </p>
+            {Array.isArray(g.payload.pending_tasks) && g.payload.pending_tasks.length > 0 && (
+              <p className="text-text-muted">
+                Tareas pendientes: <span className="font-mono">{(g.payload.pending_tasks as string[]).join(", ")}</span>
+              </p>
+            )}
+          </div>
         ) : (
           <div className="flex flex-col gap-4">
+            {g.kind === "task-failed" && (
+              <p className="text-text-muted">
+                La tarea falló tras sus reintentos automáticos.{" "}
+                {g.payload.can_skip === true
+                  ? "Nada depende de ella: puedes saltarla."
+                  : ((g.payload.dependents as string[]) ?? []).length
+                    ? `No se puede saltar: dependen de ella ${((g.payload.dependents as string[]) ?? []).join(", ")}.`
+                    : "No se puede saltar."}
+              </p>
+            )}
             {typeof g.payload.summary === "string" && <p>{g.payload.summary}</p>}
             <Outputs outputs={(g.payload.outputs as AssetRef[]) ?? []} />
           </div>
@@ -313,7 +336,9 @@ export default function GatePage({ params }: { params: Promise<{ gateId: string 
           <Card>
             <GateDecision
               gateId={g.id}
-              onDecided={(approved) => router.push(`${campaignHref}?decision=${approved ? "aprobado" : "rechazado"}`)}
+              kind={g.kind}
+              canSkip={g.payload.can_skip === true}
+              onDecided={(_, decision) => router.push(`${campaignHref}?decision=${encodeURIComponent(decision)}`)}
               onStale={gate.retry}
             />
           </Card>

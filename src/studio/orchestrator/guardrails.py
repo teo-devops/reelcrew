@@ -1,0 +1,84 @@
+"""Guardrails deterministas sobre lo que entrega un agente (ADR-0007, regla 3 de CLAUDE.md).
+
+Se ejecutan en `run_task` en cuanto el agente dice "done" y ANTES de cualquier gate humano. Si algo no
+cuadra, el mismo agente recibe un reintento con el problema exacto como feedback; si vuelve a fallar, la
+tarea queda FAILED (gate de fallo). Una persona nunca revisa un entregable que declara ficheros que no
+existen, que escribe en bronze o que no dice de qué vídeo es.
+
+Puro salvo por el almacén, que se inyecta (tests con un almacén falso).
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Protocol
+
+from studio.models import AssetRef, Layer, TaskResult, TaskSpec
+
+
+class Store(Protocol):
+    def exists(self, path: str, branch: str) -> bool: ...
+    def get_file(self, ref: AssetRef, dest: Path) -> Path: ...
+
+
+def _common(outputs: list[AssetRef], branch: str, video_id: str, store: Store) -> list[str]:
+    problems: list[str] = []
+    for o in outputs:
+        if o.layer == Layer.BRONZE or o.path.startswith("bronze/"):
+            problems.append(f"{o.path}: está en bronze, que es inmutable. Escribe en silver.")
+            continue
+        if not store.exists(o.path, branch):
+            problems.append(f"{o.path}: no existe en la rama {branch}. Escríbelo (medallion) o no lo declares.")
+        if video_id and video_id not in o.path.split("/"):
+            problems.append(f"{o.path}: la ruta no lleva el video_id '{video_id}' (silver/<proyecto>/{video_id}/...).")
+    return problems
+
+
+def _otio(outputs: list[AssetRef], branch: str, store: Store) -> list[str]:
+    from studio.timeline.otio_tools import loads, summarize
+
+    problems: list[str] = []
+    for o in outputs:
+        if not o.path.endswith(".otio"):
+            continue
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                f = store.get_file(AssetRef(layer=Layer.SILVER, path=o.path, branch=branch, kind="json"),
+                                   Path(tmp) / "t.otio")
+                summarize(loads(f.read_text(encoding="utf-8")))
+        except (ValueError, KeyError, json.JSONDecodeError, OSError) as e:
+            problems.append(f"{o.path}: el timeline OTIO no es válido ({e}).")
+        except Exception as e:  # noqa: BLE001 - el parser de OTIO lanza sus propios tipos
+            problems.append(f"{o.path}: el timeline OTIO no es válido ({type(e).__name__}: {e}).")
+    return problems
+
+
+# Guardrails propios de cada rol, además de los comunes
+BY_ROLE: dict[str, Callable[[list[AssetRef], str, Store], list[str]]] = {
+    "story-editor": _otio,
+}
+
+
+def check(task: TaskSpec, result: TaskResult, *, branch: str, video_id: str, store: Store) -> list[str]:
+    """Problemas de la salida (vacío = pasa). Solo se mira lo que el agente da por terminado."""
+    if result.status != "done":
+        return []
+    outs = list(result.outputs)
+    problems = _common(outs, branch, video_id, store)
+    extra = BY_ROLE.get(str(task.role))
+    if extra and not problems:
+        problems += extra(outs, branch, store)
+    return problems
+
+
+def feedback(problems: list[str]) -> str:
+    return ("Comprobación automática de la plataforma (no la ha hecho una persona): tu entrega no cumple:\n"
+            + "\n".join(f"- {p}" for p in problems)
+            + "\nCorrígelo y vuelve a entregar. Si no puedes, devuelve status=failed y explica por qué.")
+
+
+def summary(problems: list[str]) -> dict[str, Any]:
+    return {"guardrails": problems}

@@ -2,8 +2,8 @@
  * Tipos de la API de studio (espejo de studio/models.py y de las respuestas de studio/api/main.py).
  * Con la API levantada, `npm run gen:api` genera src/lib/openapi.d.ts para contrastarlos.
  */
-export type TaskStatus = "pending" | "running" | "awaiting_approval" | "done" | "failed" | "rejected";
-export const TASK_STATUSES: TaskStatus[] = ["pending", "running", "awaiting_approval", "done", "failed", "rejected"];
+export type TaskStatus = "pending" | "running" | "awaiting_approval" | "done" | "failed" | "rejected" | "skipped";
+export const TASK_STATUSES: TaskStatus[] = ["pending", "running", "awaiting_approval", "done", "failed", "rejected", "skipped"];
 
 export interface AssetRef {
   layer: "bronze" | "silver" | "gold";
@@ -61,6 +61,9 @@ export interface QAReport {
 
 export interface StatusView {
   stage: string;
+  paused?: boolean;
+  cancelled?: boolean;
+  budget_usd?: number;
   pending_gates: string[];
   tasks: Record<string, TaskStatus>;
   children: string[];
@@ -93,7 +96,7 @@ export interface CampaignRow {
   cost_usd: number | null;
 }
 
-export type GateKind = "creative-plan" | "task" | "final-review";
+export type GateKind = "creative-plan" | "task" | "final-review" | "task-failed" | "budget";
 
 export interface Gate {
   id: string;
@@ -108,7 +111,7 @@ export interface Gate {
   kitsu_url: string;
   payload: Record<string, unknown>;
   acceptance_criteria: string[];
-  status: "pending" | "approved" | "rejected" | "timeout";
+  status: "pending" | "approved" | "rejected" | "timeout" | "cancelled";
   decided_by: string;
   notes: string;
   history: { id: string; status: string; decided_by: string; notes: string }[];
@@ -472,4 +475,26 @@ export interface PlaygroundRunRequest {
   voice_id?: string;
   function?: string;
   note?: string;
+}
+
+/** Qué hace ahora un rol (ACTIVITY_SNAPSHOT `studio.agent` y GET /agents/state). */
+export type AgentState = "idle" | "working" | "typing" | "reading" | "waiting_gpu" | "error";
+
+export interface AgentNow {
+  role: string;
+  state: AgentState;
+  tool?: string;
+  task_id?: string;
+  campaign_id?: string;
+  deliverable_id?: string;
+  video_id?: string;
+  run_id?: string;
+  /** Gate pendiente de este rol (bocadillo «!» en la oficina). */
+  gate_id?: string;
+}
+
+/** Último evento de cada rol (GET /agents/state). */
+export interface AgentsState {
+  roles: Record<string, { type: string; role: string; name?: string; task_id?: string; campaign_id?: string;
+    deliverable_id?: string; video_id?: string; run_id?: string; at: string }>;
 }

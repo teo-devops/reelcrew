@@ -71,6 +71,11 @@ web (Next.js) ──► API (FastAPI) ──► Temporal ◄── workers por c
 | Pod `CrashLoopBackOff` | `k8s_logs previous=true` | Config o secreto ausente (ExternalSecret no sincronizado), migración, imagen |
 | Pod `ImagePullBackOff` | `k8s_events` | Imagen/etiqueta inexistente o registro privado sin credenciales (ghcr.io/teo-devops) |
 | Campaña "parada" sin fallos | `pending_gates` | Espera a una persona: dilo y enlaza /approvals. No es un incidente |
+| Campaña "parada" con `paused: true` | `campaign_status` | Alguien la pausó: no se lanza trabajo nuevo hasta reanudarla (`control_campaign … resume`, botón en la web). No es un incidente |
+| Gate `task-failed` pendiente | `gate_detail`, `payload.summary` | Una tarea agotó sus reintentos (o no pasó los guardrails dos veces): la persona elige reintentar, seguir sin ella (si nada depende) o abortar. Antes, mira el motivo en el resumen |
+| Gate `budget` pendiente | `payload.spent_usd`, `budget_usd` | El entregable gastó su parte del presupuesto de la campaña: ampliar o parar lo decide la persona |
+| La web no recupera la actividad al recargar | `database.postgres`, tabla `agent_events` | Sin Postgres no hay historia (la tabla se crea sola; retención 30 días) |
+| Un agente "se reintenta solo" a los pocos minutos | `stuck`, `last_failure` | Timeout de latido (2 min): el worker murió o quedó sin CPU. El intento viejo se cancela; mira los logs del worker de esa cola |
 
 ## Worker de cada cola
 | Cola | Compose (`infra/compose`) | Local sin Docker | Kubernetes (Deployment) |
@@ -87,7 +92,8 @@ Confirma los nombres reales con `k8s_render <overlay>` antes de citarlos.
 
 ## Límites
 - `studio-ops` no aplica, reinicia ni borra. Reiniciar un worker, reintentar/terminar un workflow o
-  aplicar un overlay es de la persona: dale el comando y espera su sí.
+  aplicar un overlay es de la persona: dale el comando y espera su sí. Para frenar una campaña propón
+  pausarla o cancelarla (MCP `studio` · `control_campaign`, ADR-0007) en vez de terminar su workflow.
 - No reproduzcas secretos: `settings_summary` ya los quita; no los pidas ni los pegues.
 - No "arregles" una campaña tocando su rama de lakeFS o `main` a mano (reglas 1 y 2 de CLAUDE.md).
 - Un desborde a un proveedor de pago no se fuerza para desatascar: lo decide la persona (regla 9).
