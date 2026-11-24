@@ -11,13 +11,12 @@ from pathlib import Path
 from typing import Any
 
 import boto3
-from botocore.config import Config
 import httpx
+from botocore.config import Config
 
 from studio.config import Settings, get_settings
 from studio.medallion.layers import layer_of
 from studio.models import AssetRef, Layer
-
 
 # La pasarela S3 de lakeFS exige SigV4: con la firma por defecto de boto3 (SigV2 en URLs firmadas) responde
 # 400 MissingFields y la web no puede reproducir nada.

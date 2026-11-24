@@ -6,10 +6,10 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from test_voice import _MemStore
 
 from studio.api import deps, main
 from studio.platforms import platforms
-from test_voice import _MemStore
 
 
 class _Studio:
@@ -93,9 +93,11 @@ def test_paid_provider_needs_confirmation(api, monkeypatch):
 
 
 def test_brand_style_is_prefixed_to_the_prompt(api):
-    from studio.brand.library import register_kit
     from test_brand import _kit
-    register_kit(_kit(generation={"prompt_prefix": "neón cian, noche", "negative_prompt": "texto"}), api.store, by="Ana")
+
+    from studio.brand.library import register_kit
+    register_kit(_kit(generation={"prompt_prefix": "neón cian, noche", "negative_prompt": "texto"}),
+                 api.store, by="Ana")
     sid = _session(api)
     r = api.post(f"/playground/sessions/{sid}/runs", json={"template": "txt2img_basic", "brand": "acme",
                                                             "params": {"prompt": "una montaña"}})
