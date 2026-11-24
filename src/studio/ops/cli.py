@@ -17,7 +17,7 @@ import asyncio
 import json
 import sys
 
-from studio.ops.checks import Report, run_checks
+from studio.ops.checks import Report, diagnose
 
 MARK = {"ok": "✔", "warn": "!", "fail": "✘", "skip": "·"}
 
@@ -59,12 +59,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--area", action="append", help="limita a un área (repetible)")
     ap.add_argument("--json", action="store_true", help="informe en JSON")
     ap.add_argument("-v", "--verbose", action="store_true", help="incluye el detalle medido")
+    ap.add_argument(
+        "--source",
+        choices=["auto", "api", "local"],
+        default="auto",
+        help="auto: la API del despliegue (STUDIO_OPS_API_URL) si responde; local: este proceso",
+    )
     a = ap.parse_args(argv)
     if a.cmd != "check":
         if a.cmd == "explain" and not a.workflow_id:
             ap.error("explain necesita el id del workflow")
         return asyncio.run(_workflows(a.cmd, a.workflow_id))
-    report = asyncio.run(run_checks(set(a.area) if a.area else None))
+    try:
+        report, origin = asyncio.run(diagnose(a.source, set(a.area) if a.area else None))
+    except RuntimeError as e:
+        print(f"{e}. Usa --source local para diagnosticar desde esta máquina.", file=sys.stderr)
+        return 2
+    if not a.json:
+        print(f"Origen del diagnóstico: {origin}")
     if a.json:
         print(report.model_dump_json(indent=2))
     else:

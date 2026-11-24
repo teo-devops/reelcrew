@@ -25,6 +25,7 @@ from studio.platforms import capabilities, platforms, provider_available, routin
 log = logging.getLogger("studio.api")
 state: dict[str, Any] = {}
 SNAPSHOT_EVERY_S = 10
+SHUTDOWN_GRACE_S = 5   # segundos para cerrar conexiones abiertas (SSE) al parar
 
 
 @asynccontextmanager
@@ -394,4 +395,6 @@ async def activity(campaign_id: str, request: Request) -> StreamingResponse:
 
 
 def run() -> None:
-    uvicorn.run("studio.api.main:app", host="0.0.0.0", port=8080)
+    # Sin límite, uvicorn espera a que se cierren los streams SSE de actividad abiertos por la web y
+    # Kubernetes acaba matando el pod a los 30 s en cada despliegue. Con 5 s los cierra él; la web reconecta.
+    uvicorn.run("studio.api.main:app", host="0.0.0.0", port=8080, timeout_graceful_shutdown=SHUTDOWN_GRACE_S)

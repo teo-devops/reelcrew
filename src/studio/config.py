@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     activity_feed: bool = True                   # publica la actividad de los agentes (NOTIFY) para la web
 
     # --- Interfaces ---
+    # API cuya salud diagnostican studio-doctor y el MCP studio-ops (la del despliegue, no este proceso).
+    # Vacío = comprobar solo desde este proceso.
+    ops_api_url: str = "http://localhost:8080"
     temporal_ui_url: str = "http://localhost:8233"
     lakefs_ui_url: str = "http://localhost:8000"
     web_origins: str = "http://localhost:3001"   # CORS de la API, separadas por coma

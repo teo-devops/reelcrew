@@ -30,6 +30,14 @@ Notas:
   reiniciar los workers (ver ADR-0003, despliegue).
 - Web en desarrollo fuera de Docker: `cd web && npm install && STUDIO_API_URL=http://localhost:8080 npm run dev`.
 
+## 1b. Kubernetes local (kind)
+```bash
+make kind-up      # clúster kind `studio`: construye imágenes, aplica infra/k8s/overlays/kind y verifica
+make kind-down    # lo borra
+```
+Mismas URLs que compose (web :3001, API :8080, Temporal UI :8233, lakeFS :8000). No pueden estar los dos
+a la vez: comparten puertos. Sin GPU dentro: las colas `comfy-*` necesitan `infra/gpu-box`.
+
 ## 2. Workstation de edición (DaVinci Resolve Studio)
 1. Instala Resolve Studio y abre un proyecto. `Preferences > General > External scripting using: Local`.
 2. Instala el MCP de Resolve (recomendado: `samuelgursky/davinci-resolve-mcp`, modo compound por

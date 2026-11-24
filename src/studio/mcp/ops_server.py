@@ -14,7 +14,6 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from studio.ops import k8s
-from studio.ops.checks import run_checks
 
 server = MCPServer(
     "studio-ops",
@@ -28,13 +27,23 @@ server = MCPServer(
 
 
 @server.tool()
-async def doctor(areas: list[str] | None = None, include_ok: bool = False) -> dict[str, Any]:
+async def doctor(areas: list[str] | None = None, include_ok: bool = False, source: str = "auto") -> dict[str, Any]:
     """Salud de la instalación: config, LLM, Temporal, colas con worker, almacenamiento, base de datos,
     trazas y proveedores. areas: limita a [config, llm, temporal, storage, database, observability,
-    workers, providers]. Por defecto solo devuelve avisos y fallos (include_ok=True para todo)."""
-    r = await run_checks(set(areas) if areas else None)
+    workers, providers]. Por defecto solo devuelve avisos y fallos (include_ok=True para todo).
+    source: auto (la API del despliegue si responde; si no, este proceso) | api | local.
+    Mira `source` en la respuesta: un informe «local» describe el portátil, no los pods."""
+    from studio.ops.checks import diagnose
+
+    r, origin = await diagnose(source, set(areas) if areas else None)  # type: ignore[arg-type]
     checks = r.checks if include_ok else r.failing()
-    return {"status": r.status, "counts": r.counts, "at": r.at, "checks": [c.model_dump() for c in checks]}
+    return {
+        "source": origin,
+        "status": r.status,
+        "counts": r.counts,
+        "at": r.at,
+        "checks": [c.model_dump() for c in checks],
+    }
 
 
 @server.tool()

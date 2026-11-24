@@ -32,6 +32,18 @@ web (Next.js) ──► API (FastAPI) ──► Temporal ◄── workers por c
 - **Gates**: una campaña "parada" esperando a una persona NO es un fallo. Mira `pending_gates` antes de
   diagnosticar nada (MCP `studio`: `pending_approvals`; web: /approvals).
 
+## Cómo leer el informe
+- **`source`**: `api <url>` es lo que ven los pods (lo que cuenta); `local` describe la máquina desde la
+  que preguntas (sin las claves ni las direcciones internas del despliegue). Si sale `local` y existe un
+  despliegue, apunta `STUDIO_OPS_API_URL` a su API antes de sacar conclusiones.
+- **`fail` = bloquea producción ahora**: núcleo sin worker (`studio-agents`, `studio-media`), trabajo
+  esperando en una cola sin worker, un servicio base caído o el LLM rechazando la clave.
+- **`warn` = funciona con limitaciones**: una capacidad sin máquina y sin trabajo pendiente (sin GPU,
+  sin workstation de acabado), trazas apagadas, un worker que no da abasto. Dilo como limitación, no
+  como avería, y di qué parte del flujo afecta (`needed_by`).
+- **Pods**: `problem` es el estado actual; `last_restart_reason` es el motivo del último reinicio y
+  puede ser antiguo (un reinicio de la máquina). Solo es incidente si `restarts` sigue creciendo.
+
 ## Bucle de diagnóstico
 1. **`doctor`** (sin argumentos): avisos y fallos. Empieza siempre aquí; no supongas.
 2. Clasifica por el **área** del primer `fail`, en este orden (cada una tapa a las siguientes):
@@ -46,7 +58,8 @@ web (Next.js) ──► API (FastAPI) ──► Temporal ◄── workers por c
 | Síntoma | Mira | Causa habitual → arreglo que propones |
 |---|---|---|
 | `temporal.connect` fail | detalle `error` | Temporal caído o dirección/TLS mal → `make up` (compose), pod `temporal-frontend` (k8s), `STUDIO_TEMPORAL_ADDRESS`, certificados mTLS |
-| `workers.<cola>` fail | `needed_by` | Nadie escucha esa cola → arranca su worker (tabla abajo). Jobs y campañas quedan en cola, no se pierden |
+| `workers.<cola>` fail | `needed_by`, `backlog` | Núcleo sin worker o trabajo esperando sin nadie → arranca su worker (tabla abajo). Jobs y campañas quedan en cola, no se pierden |
+| `workers.<cola>` warn "no disponible" | `needed_by` | No hay máquina para esa capacidad (GPU, workstation). No es avería: conéctala cuando el flujo llegue ahí |
 | `workers.<cola>` warn con backlog | `backlog`, `backlog_age_s` | Hay worker pero no da abasto → escalar (KEDA en k8s), revisar GPU; si existe, el desborde a RunPod salta solo |
 | `stuck`: "nadie ha tomado esta activity" | cola del workflow/proveedor | Igual que la fila anterior: falta worker |
 | `stuck`: "falla de forma repetida" | `last_failure` | Error del adaptador → `explain_workflow`, luego logs del worker de esa cola |

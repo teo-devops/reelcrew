@@ -17,6 +17,7 @@ const POLL_MS = 30_000;
 
 const TONE: Record<HealthStatus, TaskStatus> = { ok: "done", warn: "awaiting_approval", fail: "failed", skip: "pending" };
 const LABEL: Record<HealthStatus, string> = { ok: "Bien", warn: "Aviso", fail: "Fallo", skip: "Sin comprobar" };
+const SEVERITY: Record<HealthStatus, number> = { fail: 2, warn: 1, ok: 0, skip: 0 };
 
 const AREA_LABEL: Record<string, string> = {
   config: "Configuración",
@@ -71,7 +72,13 @@ export default function HealthPage() {
     const shown = (data?.checks ?? []).filter((c) => filter === "all" || c.status === "warn" || c.status === "fail");
     const by = new Map<string, HealthCheck[]>();
     for (const c of shown) by.set(c.area, [...(by.get(c.area) ?? []), c]);
-    return [...by.entries()].sort(([a], [b]) => AREA_ORDER.indexOf(a) - AREA_ORDER.indexOf(b));
+    // Lo que bloquea primero: áreas con fallos, luego con avisos; dentro, el orden de diagnóstico.
+    // Y dentro de cada área, los fallos antes que los avisos.
+    const worst = (cs: HealthCheck[]) => Math.max(...cs.map((c) => SEVERITY[c.status]));
+    for (const cs of by.values()) cs.sort((a, b) => SEVERITY[b.status] - SEVERITY[a.status]);
+    return [...by.entries()].sort(
+      ([a, ca], [b, cb]) => worst(cb) - worst(ca) || AREA_ORDER.indexOf(a) - AREA_ORDER.indexOf(b),
+    );
   }, [data, filter]);
 
   return (

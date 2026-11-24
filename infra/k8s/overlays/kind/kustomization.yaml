@@ -1,0 +1,80 @@
+# Overlay kind: la plataforma entera en un portátil, con imágenes construidas en local.
+#   scripts/kind-up.sh   crea el clúster, construye y carga imágenes, crea el secreto, aplica y verifica
+#   scripts/kind-down.sh lo borra
+# Diferencias con base: sin External Secrets ni KEDA (CRDs que kind no trae; el secreto lo crea
+# kind-up.sh desde .env), sin puente de Kitsu (los gates se revisan en la web), servicios base dentro
+# (deps.yaml) y web/API expuestas por NodePort. Sin GPU: las colas comfy-* quedan sin worker y
+# `studio-doctor` lo marca; conecta una GPU con infra/gpu-box apuntando a localhost:7233.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: studio
+resources: [../../base, deps.yaml]
+patches:
+  # CRDs que kind no trae
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      metadata: {name: studio-secrets}
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      metadata: {name: studio-higgsfield}
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      metadata: {name: studio-runpod}
+  - patch: |-
+      $patch: delete
+      apiVersion: keda.sh/v1alpha1
+      kind: ScaledObject
+      metadata: {name: worker-agents}
+  - patch: |-
+      $patch: delete
+      apiVersion: keda.sh/v1alpha1
+      kind: ScaledObject
+      metadata: {name: worker-media}
+  - patch: |-
+      $patch: delete
+      apiVersion: keda.sh/v1alpha1
+      kind: ScaledObject
+      metadata: {name: worker-gen-cloud}
+  # Sin Kitsu en kind
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: kitsu-bridge}
+  # Una réplica de cada cosa y sin pedir CPU/memoria de producción
+  - target: {kind: Deployment, name: "studio-api|studio-web|worker-.*"}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 1}
+  - target: {kind: Deployment, name: "worker-.*"}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/containers/0/resources/requests, value: {cpu: 100m, memory: 256Mi}}
+  # Web y API accesibles desde el portátil (cluster.yaml las publica en 127.0.0.1:3001 y :8080)
+  - target: {kind: Service, name: studio-web}
+    patch: |-
+      - {op: add, path: /spec/type, value: NodePort}
+      - {op: add, path: /spec/ports/0/nodePort, value: 30001}
+  - target: {kind: Service, name: studio-api}
+    patch: |-
+      - {op: add, path: /spec/type, value: NodePort}
+      - {op: add, path: /spec/ports/0/nodePort, value: 30080}
+  # Direcciones de los servicios de deps.yaml y URLs locales
+  - target: {kind: ConfigMap, name: studio-config}
+    patch: |-
+      - {op: replace, path: /data/STUDIO_TEMPORAL_ADDRESS, value: "temporal:7233"}
+      - {op: replace, path: /data/STUDIO_LAKEFS_ENDPOINT, value: "http://lakefs:8000"}
+      - {op: add, path: /data/STUDIO_S3_ENDPOINT, value: "http://s3:8333"}
+      - {op: replace, path: /data/STUDIO_OTEL_ENDPOINT, value: ""}
+      - {op: replace, path: /data/STUDIO_LANGFUSE_URL, value: ""}
+      - {op: replace, path: /data/STUDIO_TEMPORAL_UI_URL, value: "http://localhost:8233"}
+      - {op: replace, path: /data/STUDIO_LAKEFS_UI_URL, value: "http://localhost:8000"}
+      - {op: replace, path: /data/STUDIO_WEB_ORIGINS, value: "http://localhost:3001"}
+      - {op: replace, path: /data/STUDIO_KITSU_URL, value: ""}
+images:
+  - {name: studio-agents, newName: studio-agents, newTag: kind}
+  - {name: studio-web, newName: studio-web, newTag: kind}

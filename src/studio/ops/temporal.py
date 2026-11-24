@@ -87,6 +87,54 @@ async def describe_queue(client: Client, name: str) -> dict[str, Any]:
     return out
 
 
+def queue_status(
+    name: str, meta: dict[str, Any], pollers: int, backlog: int, backlog_age_s: int
+) -> tuple[Status, str, str]:
+    """Gravedad de una cola: `fail` solo cuando bloquea producción AHORA.
+
+    - fail: cola del núcleo (workflows y agentes en el clúster) sin worker, o trabajo esperando sin nadie.
+    - warn: capacidad no disponible sin trabajo pendiente (p.ej. sin GPU o sin workstation conectada:
+      la producción avanza hasta que un job la necesite), o worker que no da abasto.
+    """
+    s = get_settings()
+    who = ", ".join(meta["needed_by"])
+    if pollers:
+        if backlog and backlog_age_s > STUCK_SCHEDULED_S:
+            return (
+                "warn",
+                f"{name}: {backlog} tareas esperando a un worker ocupado",
+                "Hay worker pero no da abasto: escala la cola (KEDA) o revisa la máquina",
+            )
+        return "ok", f"{name}: {pollers} worker(s) escuchando", ""
+    start = f"Arranca un worker de la cola {name} (skill ops-operar · tabla de workers)"
+    if name in (s.queue_agents, s.queue_media):
+        return "fail", f"{name}: ningún worker escuchando (núcleo: nada avanza)", start
+    if backlog:
+        return "fail", f"{name}: {backlog} tareas esperando y ningún worker", f"{start}. Bloqueado: {who}"
+    if meta["required"]:
+        return (
+            "warn",
+            f"{name}: sin worker · no disponible: {who}",
+            f"Nada espera ahora; cuando un job lo necesite se quedará en cola. {start}",
+        )
+    return "warn", f"{name}: sin worker (opcional)", f"Solo hace falta si se elige {who}"
+
+
+POLLER_LIVE_S = 90  # Temporal recuerda unos minutos a workers ya muertos; uno vivo vuelve a sondear en <= 60 s
+
+
+def live_workers(d: dict[str, Any], now: datetime | None = None) -> int:
+    """Workers distintos vistos hace poco (un mismo proceso sondea workflows y activities)."""
+    now = now or datetime.now(UTC)
+    seen: set[str] = set()
+    for k in ("workflow", "activity"):
+        for p in (d.get(k) or {}).get("pollers", []):
+            last = p.get("last_access")
+            if last is None or (now - datetime.fromisoformat(last)).total_seconds() <= POLLER_LIVE_S:
+                seen.add(p["identity"])
+    return len(seen)
+
+
 async def queue_checks(client: Client) -> list[Check]:
     expected = expected_queues()
     described = await asyncio.gather(*(describe_queue(client, q) for q in expected))
@@ -94,20 +142,11 @@ async def queue_checks(client: Client) -> list[Check]:
     for d in described:
         name = d["queue"]
         meta = expected[name]
-        pollers = sum(len((d.get(k) or {}).get("pollers", [])) for k in ("workflow", "activity"))
+        # Un worker escucha workflows y activities a la vez: se cuentan procesos distintos, no sondeos
+        pollers = live_workers(d)
         backlog = sum((d.get(k) or {}).get("backlog", 0) for k in ("workflow", "activity"))
-        status: Status
-        if pollers:
-            status, summary, hint = "ok", f"{name}: {pollers} worker(s) escuchando", ""
-        elif meta["required"]:
-            status, summary = "fail", f"{name}: ningún worker escuchando"
-            hint = f"Arranca un worker de la cola {name} (ver docs/SETUP.md · tabla de workers)"
-        else:
-            status, summary = "warn", f"{name}: sin worker (opcional)"
-            hint = f"Solo hace falta si se elige {', '.join(meta['needed_by'])}"
-        if backlog and status == "ok" and d.get("activity", {}).get("backlog_age_s", 0) > STUCK_SCHEDULED_S:
-            status, summary = "warn", f"{name}: {backlog} tareas esperando a un worker ocupado"
-            hint = "Hay worker pero no da abasto: escala la cola (KEDA) o revisa la GPU"
+        age = max((d.get(k) or {}).get("backlog_age_s", 0) for k in ("workflow", "activity"))
+        status, summary, hint = queue_status(name, meta, pollers, backlog, age)
         out.append(
             Check(
                 id=f"workers.{name}",
@@ -191,17 +230,24 @@ async def explain(client: Client, workflow_id: str) -> dict[str, Any]:
         EventType.EVENT_TYPE_WORKFLOW_TASK_FAILED: "workflow_task_failed_event_attributes",
         EventType.EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_FAILED: "child_workflow_execution_failed_event_attributes",
     }
+    scheduled: dict[int, dict[str, str]] = {}  # event_id de ActivityTaskScheduled -> qué activity y en qué cola
     async for ev in h.fetch_history_events():
+        if ev.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED:
+            sa = ev.activity_task_scheduled_event_attributes
+            scheduled[ev.event_id] = {"activity": sa.activity_type.name, "task_queue": sa.task_queue.name}
         attr = fail_types.get(ev.event_type)
         if attr:
             a = getattr(ev, attr)
             msg = a.failure.message if a.HasField("failure") else ""
+            cause = a.failure.cause.message if a.HasField("failure") and a.failure.HasField("cause") else ""
             failures.append(
                 {
                     "event_id": ev.event_id,
                     "type": EventType.Name(ev.event_type).removeprefix("EVENT_TYPE_"),
                     "at": _ts(ev.event_time),
+                    **scheduled.get(getattr(a, "scheduled_event_id", 0), {}),
                     "message": msg[:1000],
+                    **({"cause": cause[:1000]} if cause else {}),
                 }
             )
     pend = _pending(desc.raw_description)

@@ -108,7 +108,9 @@ def pods(namespace: str = NAMESPACE) -> dict[str, Any]:
                 "ready": f"{sum(c.get('ready', False) for c in cs)}/{len(cs)}",
                 "restarts": sum(c.get("restartCount", 0) for c in cs),
                 "app": p["metadata"].get("labels", {}).get("app", ""),
-                "problem": ", ".join(r for r in waiting + terminated if r),
+                # problema = lo que pasa AHORA; el motivo del último reinicio va aparte (puede ser antiguo)
+                "problem": ", ".join(r for r in waiting if r),
+                "last_restart_reason": ", ".join(r for r in terminated if r),
             }
         )
     return {"ok": True, "namespace": namespace, "pods": rows}

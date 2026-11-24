@@ -1,0 +1,16 @@
+# Clúster kind de desarrollo para studio-agents: `scripts/kind-up.sh` (o `make kind-up`).
+# Expone en 127.0.0.1 los mismos puertos que compose, así `studio-doctor`, la web y las UIs funcionan
+# desde el portátil con los valores por defecto de .env.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: studio
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - {containerPort: 30001, hostPort: 3001, listenAddress: 127.0.0.1}   # web
+      - {containerPort: 30080, hostPort: 8080, listenAddress: 127.0.0.1}   # API
+      - {containerPort: 30733, hostPort: 7233, listenAddress: 127.0.0.1}   # Temporal (gRPC)
+      - {containerPort: 30233, hostPort: 8233, listenAddress: 127.0.0.1}   # Temporal UI
+      - {containerPort: 30800, hostPort: 8000, listenAddress: 127.0.0.1}   # lakeFS (API y UI)
+      - {containerPort: 30333, hostPort: 8333, listenAddress: 127.0.0.1}   # S3 (SeaweedFS)
+      - {containerPort: 30432, hostPort: 5432, listenAddress: 127.0.0.1}   # Postgres

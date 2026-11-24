@@ -107,3 +107,115 @@ def test_api_ops_health(monkeypatch):
         assert body["status"] == "fail" and any(x["id"] == "temporal.connect" for x in body["checks"])
         assert all(x["area"] == "config" for x in c.get("/ops/health", params={"area": "config"}).json()["checks"])
     main.state.clear()
+
+
+class _Resp:
+    def __init__(self, code):
+        self.status_code = code
+
+
+@pytest.mark.parametrize(("code", "status"), [(200, "ok"), (401, "fail")])
+def test_llm_auth_checks_key_without_leaking_it(monkeypatch, code, status):
+    async def fake_http(url, **kw):
+        assert kw["headers"]["x-api-key"] == "sk-ant-secreta-123"
+        return _Resp(code)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secreta-123")
+    monkeypatch.setattr(checks, "_http", fake_http)
+    [c] = asyncio.run(checks.check_llm_auth(get_settings()))
+    assert c.status == status and "secreta" not in c.model_dump_json()
+
+
+def test_llm_auth_skipped_without_key(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    [c] = asyncio.run(checks.check_llm_auth(get_settings()))
+    assert c.status == "skip"
+
+
+META_GPU = {"needed_by": ["gen.video · comfy-local"], "required": True}
+
+
+def test_queue_severity_only_fails_when_production_is_blocked():
+    from studio.ops.temporal import queue_status
+
+    assert queue_status("comfy-video", META_GPU, pollers=1, backlog=0, backlog_age_s=0)[0] == "ok"
+    # sin GPU y sin trabajo esperando: capacidad no disponible, no un fallo
+    st, summary, _ = queue_status("comfy-video", META_GPU, pollers=0, backlog=0, backlog_age_s=0)
+    assert st == "warn" and "gen.video" in summary
+    # trabajo esperando sin worker: bloquea
+    assert queue_status("comfy-video", META_GPU, pollers=0, backlog=3, backlog_age_s=900)[0] == "fail"
+    # núcleo sin worker: nada avanza
+    assert queue_status("studio-agents", {"needed_by": [], "required": True}, 0, 0, 0)[0] == "fail"
+    # worker que no da abasto
+    assert queue_status("comfy-video", META_GPU, pollers=1, backlog=5, backlog_age_s=900)[0] == "warn"
+    assert queue_status("gen-cloud", {"needed_by": ["x"], "required": False}, 0, 0, 0)[0] == "warn"
+
+
+def test_diagnose_prefers_deployment_api(monkeypatch):
+    remote = checks.Report(
+        status="warn",
+        at="t",
+        duration_ms=1,
+        counts={"ok": 0, "warn": 1, "fail": 0, "skip": 0},
+        checks=[Check(id="x", area="llm", status="warn", summary="")],
+    )
+
+    async def from_api(url):
+        return remote
+
+    monkeypatch.setattr(checks, "report_from_api", from_api)
+    rep, origin = asyncio.run(checks.diagnose())
+    assert origin.startswith("api") and rep.status == "warn"
+
+
+def test_diagnose_falls_back_to_local(monkeypatch):
+    async def none(url):
+        return None
+
+    monkeypatch.setattr(checks, "report_from_api", none)
+    monkeypatch.setattr(checks, "ASYNC", [_offline])
+    rep, origin = asyncio.run(checks.diagnose())
+    assert origin == "local" and rep.status == "fail"
+    with pytest.raises(RuntimeError):
+        asyncio.run(checks.diagnose("api"))
+
+
+def test_pod_problem_ignores_old_restarts(monkeypatch):
+    import json as _json
+
+    pod = {
+        "metadata": {"name": "lakefs-1", "labels": {"app": "lakefs"}},
+        "status": {
+            "phase": "Running",
+            "containerStatuses": [
+                {
+                    "ready": True,
+                    "restartCount": 3,
+                    "state": {"running": {}},
+                    "lastState": {"terminated": {"reason": "Error"}},
+                }
+            ],
+        },
+    }
+    monkeypatch.setattr(k8s, "_kubectl", lambda *a, **kw: (True, _json.dumps({"items": [pod]})))
+    [row] = k8s.pods()["pods"]
+    assert row["problem"] == "" and row["last_restart_reason"] == "Error" and row["restarts"] == 3
+
+
+def test_live_workers_ignores_dead_pods():
+    from datetime import UTC, datetime, timedelta
+
+    from studio.ops.temporal import live_workers
+
+    now = datetime(2026, 11, 24, 8, 3, tzinfo=UTC)
+    iso = lambda s: (now - timedelta(seconds=s)).isoformat()  # noqa: E731
+    d = {
+        "workflow": {
+            "pollers": [
+                {"identity": "1@nuevo", "last_access": iso(5)},
+                {"identity": "1@viejo", "last_access": iso(200)},
+            ]
+        },
+        "activity": {"pollers": [{"identity": "1@nuevo", "last_access": iso(2)}]},
+    }
+    assert live_workers(d, now) == 1

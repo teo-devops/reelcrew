@@ -17,7 +17,7 @@ registros) se le **propone con el comando exacto y se ejecuta solo con su sí**.
 | Situación | Modo | Base |
 |---|---|---|
 | Probar en un portátil o servidor de desarrollo | **compose** | `make up` + `make init` |
-| Probar los manifiestos de Kubernetes en local | **kind** | overlay `dev` + servicios base mínimos |
+| Probar los manifiestos de Kubernetes en local | **kind** | `make kind-up` (overlay `kind`: servicios base dentro, imágenes locales) |
 | Clúster gestionado (EKS, GKE, AKS) | **cloud** | overlay `cloud` + componente `identity-*` |
 | Servidores propios con GPU | **onprem** | overlay `onprem` (+ `comfyui-gpu`) |
 | Clúster en la nube y GPUs/NLE en el estudio | **hybrid** | overlay `hybrid` (+ `temporal-cloud`) |
@@ -31,11 +31,11 @@ de imágenes. Con eso eliges overlay y componentes (`k8s_overlays` los lista con
    `k8s_overlays` → `kubectl.context` y `cluster_reachable`. Confirma con la persona el contexto antes
    de tocar nada: un contexto equivocado despliega en el clúster de otro.
 2. **Servicios base** (k8s): Temporal, Postgres, lakeFS, S3, Langfuse, KEDA, External Secrets, en el
-   orden de `infra/k8s/platform/README.md` (sync-waves de Argo CD). En kind basta con Temporal,
-   Postgres, lakeFS y un S3 (MinIO/SeaweedFS) en el namespace `studio`.
+   orden de `infra/k8s/platform/README.md` (sync-waves de Argo CD). En kind ya van dentro del overlay
+   `kind` (`deps.yaml`: Temporal de desarrollo, Postgres, SeaweedFS y lakeFS, datos en emptyDir).
 3. **Secretos**: `studio-secrets` (claves de lakeFS/S3, Postgres, LLM, Langfuse, Kitsu) vía
-   ExternalSecret desde el vault de la persona, nunca en el repo ni en el chat. En kind, un
-   `kubectl create secret generic studio-secrets --from-env-file=.env` que la persona ejecuta.
+   ExternalSecret desde el vault de la persona, nunca en el repo ni en el chat. En kind lo crea
+   `scripts/kind-up.sh` desde `.env` sin imprimirlo.
 4. **Search attributes** de Temporal (una vez por clúster) o `STUDIO_TEMPORAL_SEARCH_ATTRIBUTES=false`.
 5. **Render antes de aplicar**: `k8s_render <overlay>` y repasa con la persona qué se creará.
 6. **Aplicar** (la persona): `kubectl apply -k infra/k8s/overlays/<overlay>`.
@@ -44,6 +44,14 @@ de imágenes. Con eso eliges overlay y componentes (`k8s_overlays` los lista con
    ningún `fail` en `temporal`, `storage`, `database` ni en las colas imprescindibles de `workers`.
 8. **Prueba de humo**: `make demo` (o `POST /campaigns` con `examples/brief.json`) y comprueba que
    llega a `Plan creativo` en la web (/campaigns) y que aparece su gate en /approvals.
+
+## kind en un paso
+`make kind-up` (= `scripts/kind-up.sh`) hace los pasos 1–7 con contexto fijo `kind-studio`: crea el
+clúster `studio` (puertos de compose en 127.0.0.1), construye y carga `studio-agents:kind` y
+`studio-web:kind`, crea el secreto, aplica el overlay, inicializa el lago y ejecuta `studio-doctor`.
+Comprueba antes que los puertos 3001/8080/7233/8233/8000/8333/5432 están libres (compose parado).
+Sin GPU, `workers.comfy-*` sale en `fail`: es lo esperado hasta conectar una con `infra/gpu-box`
+apuntando a `localhost:7233`. `make kind-down` lo borra todo (pide el sí antes).
 
 ## 3. GPU y edge
 - GPU en el clúster: componente `comfyui-gpu` (NVIDIA GPU Operator instalado).

@@ -22,6 +22,7 @@ Status = Literal["ok", "warn", "fail", "skip"]
 Area = Literal["config", "llm", "temporal", "storage", "database", "observability", "workers", "providers"]
 RANK: dict[str, int] = {"ok": 0, "skip": 0, "warn": 1, "fail": 2}
 TIMEOUT_S = 4.0
+REMOTE_TIMEOUT_S = 30.0
 
 
 class Check(BaseModel):
@@ -307,6 +308,49 @@ async def check_database(s: Settings) -> list[Check]:
         ]
 
 
+async def check_llm_auth(s: Settings) -> list[Check]:
+    """¿Acepta Anthropic la clave de este proceso? Una petición barata (listar modelos), sin generar nada.
+    Solo con la API de Anthropic: en Bedrock/Vertex la credencial la da la identidad de la nube."""
+    key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if s.llm_provider != "anthropic" or not key:
+        return [
+            Check(
+                id="llm.auth",
+                area="llm",
+                status="skip",
+                summary="Clave de Anthropic no comprobada (otro proveedor o sin clave en este proceso)",
+            )
+        ]
+    try:
+        r = await _http(
+            "https://api.anthropic.com/v1/models", headers={"x-api-key": key, "anthropic-version": "2023-06-01"}
+        )
+    except Exception as e:  # noqa: BLE001
+        return [
+            Check(
+                id="llm.auth",
+                area="llm",
+                status="warn",
+                summary="No se pudo contactar con la API de Anthropic",
+                detail={"error": str(e) or type(e).__name__},
+                hint="Revisa la salida a internet / DNS de este proceso (en kind: KIND_DNS)",
+            )
+        ]
+    if r.status_code == 200:
+        return [Check(id="llm.auth", area="llm", status="ok", summary="Anthropic acepta la clave")]
+    return [
+        Check(
+            id="llm.auth",
+            area="llm",
+            status="fail",
+            summary=f"Anthropic rechaza la clave (HTTP {r.status_code})",
+            detail={"http": r.status_code, "key_length": len(key)},
+            hint="Pon una ANTHROPIC_API_KEY válida (console.anthropic.com) en el secreto de los workers; "
+            "en kind: en .env y vuelve a ejecutar make kind-up",
+        )
+    ]
+
+
 async def check_observability(s: Settings) -> list[Check]:
     if not s.otel_endpoint:
         return [
@@ -379,6 +423,7 @@ ASYNC: list[Callable[[Settings], Awaitable[list[Check]]]] = [
     check_s3,
     check_database,
     check_observability,
+    check_llm_auth,
 ]
 
 
@@ -427,3 +472,38 @@ async def run_checks(areas: set[str] | None = None, settings: Settings | None = 
         counts=counts,
         checks=checks,
     )
+
+
+async def report_from_api(url: str) -> Report | None:
+    """El diagnóstico tal como lo ve el despliegue (GET <api>/ops/health), o None si no responde."""
+    if not url:
+        return None
+    try:
+        # Más margen que una comprobación suelta: la API ejecuta TODAS (en frío, tras un reinicio, tarda más)
+        async with httpx.AsyncClient(timeout=REMOTE_TIMEOUT_S) as c:
+            r = await c.get(f"{url.rstrip('/')}/ops/health")
+        return Report.model_validate(r.json()) if r.status_code == 200 else None
+    except Exception:  # noqa: BLE001 - sin API se diagnostica desde este proceso
+        return None
+
+
+async def diagnose(
+    prefer: Literal["auto", "api", "local"] = "auto", areas: set[str] | None = None
+) -> tuple[Report, str]:
+    """Informe y su origen: «api <url>» (lo que ven los pods) o «local» (este proceso).
+
+    auto: la API si responde; si no, local. Así la IA y la CLI diagnostican la instalación y no el
+    portátil desde el que se consulta (que no tiene las claves ni las direcciones internas).
+    """
+    s = get_settings()
+    if prefer != "local":
+        rep = await report_from_api(s.ops_api_url)
+        if rep is not None:
+            if areas:
+                rep.checks = [c for c in rep.checks if c.area in areas]
+                rep.counts = {k: sum(c.status == k for c in rep.checks) for k in ("ok", "warn", "fail", "skip")}
+                rep.status = worst(rep.checks)
+            return rep, f"api {s.ops_api_url}"
+        if prefer == "api":
+            raise RuntimeError(f"La API {s.ops_api_url} no responde en /ops/health")
+    return await run_checks(areas, s), "local"
