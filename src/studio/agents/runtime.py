@@ -7,6 +7,8 @@ La durabilidad (reintentos, reanudación, aprobaciones) NO es cosa del agente: l
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import os
 import shlex
@@ -22,6 +24,38 @@ from studio.config import get_settings
 from studio.platforms import routing
 
 T = TypeVar("T", bound=BaseModel)
+
+HEARTBEAT_EVERY_S = 30.0
+
+
+class _Progress:
+    """Lo que el heartbeat cuenta a Temporal mientras el agente trabaja (y lo que se ve en su UI)."""
+
+    def __init__(self, run_id: str) -> None:
+        self.run_id, self.messages, self.last = run_id, 0, ""
+
+    def details(self) -> dict[str, Any]:
+        return {"run_id": self.run_id, "messages": self.messages, "last": self.last}
+
+
+async def _heartbeat(progress: _Progress, every_s: float) -> None:
+    """Latido de la activity mientras corre el agente.
+
+    Sin él, una tarea que dura más que `heartbeat_timeout` se da por perdida y Temporal la reintenta
+    mientras el intento original sigue vivo (dos agentes escribiendo lo mismo). El latido además es el
+    canal por el que llega la cancelación: sin latidos, el agente no se entera de que debe parar.
+    """
+    from temporalio import activity
+
+    while True:
+        activity.heartbeat(progress.details())
+        await asyncio.sleep(every_s)
+
+
+def _in_activity() -> bool:
+    from temporalio import activity
+
+    return activity.in_activity()
 
 HOUSE_RULES = """
 ## Reglas de la casa (aplican a todos los roles)
@@ -87,11 +121,12 @@ def build_options(role: RoleDef, output_schema: dict[str, Any] | None,
 
 
 async def run_role(role_name: str, task_prompt: str, output_model: type[T] | None = None,
-                   feed: FeedContext | None = None) -> tuple[T | str, ResultMessage]:
+                   feed: FeedContext | None = None, resume: str | None = None) -> tuple[T | str, ResultMessage]:
     """Ejecuta un rol y devuelve (salida_tipada_o_texto, ResultMessage con coste/sesión).
 
     `feed` identifica la tarea (campaña, entregable, tarea): con él la ejecución se etiqueta en la traza
-    y su actividad se publica en vivo para la web de revisión.
+    y su actividad se publica en vivo para la web de revisión. `resume` = session_id de un intento anterior:
+    se continúa esa conversación (en una rama nueva, fork) en vez de empezar de cero.
     """
     from opentelemetry import trace
 
@@ -101,6 +136,8 @@ async def run_role(role_name: str, task_prompt: str, output_model: type[T] | Non
              "studio.deliverable_id": feed.deliverable_id, "studio.task_id": feed.task_id} if feed else {}
     attrs = {k: v for k, v in attrs.items() if v}
     live = Feed(feed) if feed else None
+    progress = _Progress(feed.run_id if feed else "")
+    beat = asyncio.create_task(_heartbeat(progress, HEARTBEAT_EVERY_S)) if _in_activity() else None
     result: ResultMessage | None = None
     tracer = trace.get_tracer("studio.agents")
     with tracer.start_as_current_span(f"agent {role_name}", attributes={"studio.role": role_name, **attrs}) as span:
@@ -108,15 +145,31 @@ async def run_role(role_name: str, task_prompt: str, output_model: type[T] | Non
             if live:
                 live.started()
             # El SDK inyecta TRACEPARENT del span activo en el CLI: sus spans cuelgan de este.
-            async for msg in query(prompt=task_prompt, options=build_options(role, schema, attrs)):
-                if live:
-                    live.message(msg)
-                if isinstance(msg, ResultMessage):
-                    result = msg
+            # aclosing: si Temporal cancela (CancelledError), el generador se cierra y el CLI del agente
+            # termina en vez de quedar huérfano.
+            options = build_options(role, schema, attrs)
+            if resume and options is not None:
+                options.resume, options.fork_session = resume, True
+            async with contextlib.aclosing(query(prompt=task_prompt, options=options)) as stream:
+                async for msg in stream:
+                    progress.messages += 1
+                    progress.last = type(msg).__name__
+                    if live:
+                        live.message(msg)
+                    if isinstance(msg, ResultMessage):
+                        result = msg
             if result is not None:
                 span.set_attribute("studio.cost_usd", result.total_cost_usd or 0.0)
                 span.set_attribute("studio.num_turns", result.num_turns)
+        except asyncio.CancelledError:
+            if live:
+                live.cancelled()
+            raise
         finally:
+            if beat:
+                beat.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await beat
             if live:
                 live.close()
     if result is None:

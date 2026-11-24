@@ -31,6 +31,7 @@ with workflow.unsafe.imports_passed_through():
         Brief,
         CapabilityJob,
         CapabilityResult,
+        Control,
         CreativePlan,
         DeliverableSpec,
         GateInfo,
@@ -47,8 +48,14 @@ with workflow.unsafe.imports_passed_through():
     from studio.platforms import queue_for_role, review_target
 
 AGENT_RETRY = RetryPolicy(initial_interval=timedelta(seconds=10), backoff_coefficient=2.0, maximum_attempts=3)
+# run_role late cada 30 s: tres latidos perdidos = el agente (o su worker) ha muerto
+AGENT_HEARTBEAT = timedelta(minutes=2)
 MAX_REVISIONS = 3
 MAX_QA_LOOPS = 2
+# Comportamiento de ADR-0007 (planificador por tareas listas, gates de fallo y presupuesto, pausa y
+# cancelación, QA dirigido). Las campañas que empezaron antes siguen su camino original en el replay.
+V2 = "orchestration-v2"
+CANCELLED_BY = "system:cancel"
 
 # Search attributes (filtros en Temporal UI). Se usan solo si la campaña arrancó con `CampaignId`
 # (lo pone el cliente cuando STUDIO_TEMPORAL_SEARCH_ATTRIBUTES=true): la decisión sale del historial,
@@ -70,6 +77,8 @@ class DeliverableInput(BaseModel):
     silver_assets: list[AssetRef] = []
     review: dict = {}                 # destino de cada gate, fijado al arrancar la campaña
     search_attributes: bool = False   # la campaña usa search attributes (heredado)
+    budget_usd: float = 0.0           # parte del presupuesto de la campaña para este entregable; 0 = sin tope
+    control: Control | None = None    # estado heredado (p. ej. la campaña estaba en pausa al lanzarlo)
 
 
 class DeliverableOutcome(BaseModel):
@@ -97,6 +106,9 @@ class StatusView(BaseModel):
     deliverable: dict | None = None
     graph: dict | None = None
     qa: dict | None = None
+    paused: bool = False
+    cancelled: bool = False
+    budget_usd: float = 0.0
 
 
 class _Gates:
@@ -110,6 +122,25 @@ class _Gates:
         self._gates: dict[str, GateInfo] = {}
         self._sa = False
         self._review: dict = {}
+        self._v2 = False
+        self._paused = False
+        self._cancel: Control | None = None
+
+    def _apply_control(self, c: Control) -> None:
+        if self._cancel is not None:
+            return                              # cancelar es definitivo
+        if c.action == "cancel":
+            self._cancel = c
+        else:
+            self._paused = c.action == "pause"
+        self._status.paused, self._status.cancelled = self._paused, self._cancel is not None
+
+    async def _hold(self) -> bool:
+        """Punto de control antes de lanzar trabajo: espera mientras haya pausa. False = cancelada."""
+        if not self._v2:
+            return True
+        await workflow.wait_condition(lambda: not self._paused or self._cancel is not None)
+        return self._cancel is None
 
     def _receive(self, a: Approval) -> None:
         # Solo cuenta para un gate que está esperando: un signal anticipado (o repetido) no aprueba
@@ -145,13 +176,20 @@ class _Gates:
         self._gates[info.id] = info
         self._pending.add(info.id)
         try:
-            await workflow.wait_condition(lambda: info.id in self._approvals, timeout=timeout)
-            ap = self._approvals.pop(info.id)
+            await workflow.wait_condition(
+                lambda: info.id in self._approvals or (self._v2 and self._cancel is not None), timeout=timeout)
+            if info.id in self._approvals:
+                ap = self._approvals.pop(info.id)
+            else:   # la campaña se canceló mientras esperaba
+                c = self._cancel
+                ap = Approval(gate_id=info.id, approved=False, by=CANCELLED_BY,
+                              notes=f"Campaña cancelada por {c.by}: {c.reason}" if c else "Campaña cancelada")
         except TimeoutError:
             ap = Approval(gate_id=info.id, approved=False, notes="timeout sin respuesta", by="system")
         finally:
             self._pending.discard(info.id)
-        info.status = "approved" if ap.approved else ("timeout" if ap.by == "system" else "rejected")
+        info.status = ("approved" if ap.approved else "timeout" if ap.by == "system"
+                       else "cancelled" if ap.by == CANCELLED_BY else "rejected")
         info.decided_by, info.notes = ap.by, ap.notes or info.notes
         return ap
 
@@ -171,6 +209,10 @@ class DeliverableWorkflow(_Gates):
     def approve(self, a: Approval) -> None:
         self._receive(a)
 
+    @workflow.signal
+    def control(self, c: Control) -> None:
+        self._apply_control(c)
+
     @workflow.query
     def status(self) -> StatusView:
         self._status.pending_gates = sorted(self._pending)
@@ -180,26 +222,134 @@ class DeliverableWorkflow(_Gates):
     def gates(self) -> list[GateInfo]:
         return self._gates_view()
 
+    async def _exec_safe(self, inp: DeliverableInput, task_id: str, results: dict[str, TaskResult],
+                         feedback: str = "") -> TaskResult:
+        """Como _exec, pero un agente que agota sus reintentos no tumba el entregable: es un FAILED
+        que una persona puede reintentar, saltar o abortar."""
+        task = next(t for t in inp.graph.tasks if t.id == task_id)
+        try:
+            return await self._exec(inp, task_id, results, feedback)
+        except ActivityError as e:
+            if isinstance(e.cause, asyncio.CancelledError) or self._cancel is not None:
+                raise
+            self._status.tasks[task_id] = TaskStatus.FAILED
+            return TaskResult(task_id=task_id, role=task.role, status=TaskStatus.FAILED,
+                              summary=f"El agente falló tras sus reintentos: {e.cause or e}")
+
+    async def _failure_gate(self, inp: DeliverableInput, res: TaskResult) -> str:
+        """retry | skip | abort. Sin gates humanos (brief), un fallo aborta como antes."""
+        if not inp.brief.require_human_gates:
+            return "abort"
+        task = next(t for t in inp.graph.tasks if t.id == res.task_id)
+        dependents = [t.id for t in inp.graph.tasks if res.task_id in t.depends_on]
+        n = self._gate_seq.get(f"fail:{task.id}", 0)
+        self._gate_seq[f"fail:{task.id}"] = n + 1
+        ap = await self._wait_gate(GateInfo(
+            id=f"{workflow.info().workflow_id}:{task.id}:fail{n}", kind=GateKind.TASK_FAILED,
+            title=f"Falló {task.role}: {task.objective}"[:160], campaign_id=inp.campaign_id,
+            video_id=inp.deliverable.video_id, deliverable_id=inp.deliverable.id, task_id=task.id,
+            role=str(task.role), review_in="web",
+            payload={**res.model_dump(mode="json"), "can_skip": not dependents, "dependents": dependents},
+            acceptance_criteria=list(task.acceptance_criteria)))
+        action = ap.action or ("retry" if ap.approved else "abort")
+        if action == "skip" and dependents:
+            action = "abort"        # saltarla dejaría sin entrada a las que dependen de ella
+        return action
+
+    async def _run_graph(self, inp: DeliverableInput, results: dict[str, TaskResult]) -> str:
+        """Planificador por tareas listas: cada tarea arranca en cuanto terminan sus dependencias (no por
+        oleadas). Devuelve "done" | "failed" | "rejected" | "cancelled" | "budget"."""
+        done: set[str] = set()
+        running: dict[str, asyncio.Task[TaskResult]] = {}
+        failed: list[TaskResult] = []
+        budget = inp.budget_usd
+        outcome = ""
+        while True:
+            if not await self._hold():
+                outcome = "cancelled"
+            if not outcome and not failed:
+                for spec in dag.ready(inp.graph, done, set(running)):
+                    if budget and self._status.cost_usd >= budget:
+                        if running:
+                            break                      # primero que terminen las que están en marcha
+                        ap = await self._wait_gate(GateInfo(
+                            id=f"{workflow.info().workflow_id}:budget:{self._gate_seq.get('budget', 0)}",
+                            kind=GateKind.BUDGET, title=f"Presupuesto agotado: {inp.deliverable.name}"[:160],
+                            campaign_id=inp.campaign_id, video_id=inp.deliverable.video_id,
+                            deliverable_id=inp.deliverable.id, review_in="web",
+                            payload={"spent_usd": round(self._status.cost_usd, 4), "budget_usd": budget,
+                                     "extend_by_usd": inp.budget_usd,
+                                     "pending_tasks": sorted(set(self._status.tasks) - done)}))
+                        self._gate_seq["budget"] = self._gate_seq.get("budget", 0) + 1
+                        if not ap.approved:
+                            outcome = "cancelled" if ap.by == CANCELLED_BY else "budget"
+                            break
+                        budget += inp.budget_usd
+                        self._status.budget_usd = budget
+                    running[spec.id] = asyncio.create_task(self._exec_safe(inp, spec.id, results))
+            if outcome == "cancelled":
+                for t in running.values():
+                    t.cancel()
+            if not running:
+                if outcome:
+                    return outcome
+                if failed:
+                    res = failed.pop(0)
+                    action = await self._failure_gate(inp, res)
+                    if action == "retry":
+                        running[res.task_id] = asyncio.create_task(self._exec_safe(inp, res.task_id, results))
+                        continue
+                    if action == "skip":
+                        res.status = TaskStatus.SKIPPED
+                        self._status.tasks[res.task_id] = TaskStatus.SKIPPED
+                        results[res.task_id] = res
+                        done.add(res.task_id)
+                        continue
+                    return "cancelled" if self._cancel is not None else "failed"
+                return "done" if len(done) == len(inp.graph.tasks) else "failed"
+            finished, _ = await workflow.wait(list(running.values()), return_when=asyncio.FIRST_COMPLETED)
+            for tid, task in list(running.items()):
+                if task not in finished:
+                    continue
+                del running[tid]
+                try:
+                    res = task.result()
+                except (asyncio.CancelledError, ActivityError):
+                    outcome = "cancelled"
+                    continue
+                if res.status == TaskStatus.DONE:
+                    results[tid] = res
+                    done.add(tid)
+                elif res.status == TaskStatus.FAILED:
+                    failed.append(res)
+                else:                                   # REJECTED: lo decidió una persona (o caducó)
+                    results[tid] = res
+                    outcome = outcome or ("cancelled" if self._cancel is not None else "rejected")
+
     async def _exec(self, inp: DeliverableInput, task_id: str, results: dict[str, TaskResult],
                     feedback: str = "") -> TaskResult:
         task = next(t for t in inp.graph.tasks if t.id == task_id)
         upstream = [results[d] for d in task.depends_on if d in results]
         gated = task.human_gate and inp.brief.require_human_gates
         res: TaskResult | None = None
+        # Revisión (QA o rechazo humano): el agente continúa su conversación anterior (ADR-0007)
+        prior = results.get(task_id)
+        session = (prior.session_id or "") if feedback and prior else ""
         for rev in range(MAX_REVISIONS + 1):
             self._status.tasks[task_id] = TaskStatus.RUNNING
             res = await workflow.execute_activity(
                 acts.run_task,
                 acts.TaskInput(campaign_id=inp.campaign_id, branch=inp.branch, brief=inp.brief, plan=inp.plan,
                                deliverable=inp.deliverable, task=task, upstream=upstream, video=inp.video,
-                               silver_assets=inp.silver_assets, feedback=feedback),
+                               silver_assets=inp.silver_assets, feedback=feedback, resume_session=session),
                 task_queue=queue_for_role(task.role),
                 start_to_close_timeout=timedelta(hours=2),
-                heartbeat_timeout=timedelta(minutes=10),
+                heartbeat_timeout=AGENT_HEARTBEAT,
                 retry_policy=RetryPolicy(maximum_attempts=task.max_retries + 1,
                                          initial_interval=timedelta(seconds=15)),
             )
             self._add_cost(str(task.role), res.cost_usd)
+            session = res.session_id or ""
             if not gated or res.status != TaskStatus.DONE:
                 break
             # Gate humano + bucle de revisión: rechazo con notas => el mismo rol rehace
@@ -214,7 +364,7 @@ class DeliverableWorkflow(_Gates):
                 payload=res.model_dump(mode="json"), acceptance_criteria=list(task.acceptance_criteria)))
             if ap.approved:
                 break
-            if ap.by == "system":            # caducó sin respuesta: no se rehace el trabajo
+            if ap.by in ("system", CANCELLED_BY):   # caducó o se canceló: no se rehace el trabajo
                 res.status = TaskStatus.REJECTED
                 break
             feedback = f"Feedback humano: {ap.notes}"
@@ -232,6 +382,10 @@ class DeliverableWorkflow(_Gates):
         self._status.deliverable = inp.deliverable.model_dump(mode="json")
         self._status.graph = inp.graph.model_dump(mode="json")
         self._status.tasks = {t.id: TaskStatus.PENDING for t in inp.graph.tasks}
+        self._v2 = workflow.patched(V2)
+        if self._v2 and inp.control:
+            self._apply_control(inp.control)
+        self._status.budget_usd = inp.budget_usd
         self._set_stage("producing")
         results: dict[str, TaskResult] = {}
 
@@ -240,14 +394,20 @@ class DeliverableWorkflow(_Gates):
                                       results=list(results.values()), cost_usd=self._status.cost_usd,
                                       cost_by_role=dict(self._status.cost_by_role))
 
-        # Ejecución por oleadas: todo lo que no depende entre sí corre en paralelo
-        for wave in dag.topo_order(inp.graph):
-            outs = await asyncio.gather(*(self._exec(inp, tid, results) for tid in wave))
-            for r in outs:
-                results[r.task_id] = r
-                if r.status in (TaskStatus.FAILED, TaskStatus.REJECTED):
-                    self._set_stage("failed")
-                    return outcome(None)
+        if self._v2:
+            end = await self._run_graph(inp, results)
+            if end != "done":
+                self._set_stage(end)
+                return outcome(None)
+        else:
+            # Camino original (campañas anteriores a ADR-0007): ejecución por oleadas
+            for wave in dag.topo_order(inp.graph):
+                outs = await asyncio.gather(*(self._exec(inp, tid, results) for tid in wave))
+                for r in outs:
+                    results[r.task_id] = r
+                    if r.status in (TaskStatus.FAILED, TaskStatus.REJECTED):
+                        self._set_stage("failed")
+                        return outcome(None)
 
         # QA + bucle de corrección sobre las tareas hoja
         qa: QAReport | None = None
@@ -258,14 +418,23 @@ class DeliverableWorkflow(_Gates):
                 acts.QAInput(campaign_id=inp.campaign_id, branch=inp.branch, deliverable=inp.deliverable,
                              results=list(results.values())),
                 task_queue=queue_for_role("qa-supervisor"),
-                start_to_close_timeout=timedelta(minutes=30), retry_policy=AGENT_RETRY,
+                start_to_close_timeout=timedelta(minutes=30), heartbeat_timeout=AGENT_HEARTBEAT,
+                retry_policy=AGENT_RETRY,
             )
             self._status.qa = qa.model_dump(mode="json")
             if qa.passed or loop == MAX_QA_LOOPS:
                 break
             fb = "QA bloqueante:\n" + "\n".join(qa.blocking_issues)
-            fixes = await asyncio.gather(*(self._exec(inp, t.id, results, feedback=fb)
-                                           for t in dag.leaves(inp.graph)))
+            targets = dag.leaves(inp.graph)
+            if self._v2:
+                if not await self._hold():
+                    self._set_stage("cancelled")
+                    return outcome(None)
+                # QA dirigido: solo las tareas que el QA señala (y existen y no se saltaron)
+                named = [t for t in inp.graph.tasks if t.id in set(qa.retry_tasks)
+                         and self._status.tasks.get(t.id) != TaskStatus.SKIPPED]
+                targets = named or targets
+            fixes = await asyncio.gather(*(self._exec(inp, t.id, results, feedback=fb) for t in targets))
             for r in fixes:
                 results[r.task_id] = r
 
@@ -284,6 +453,18 @@ class CampaignWorkflow(_Gates):
     def approve(self, a: Approval) -> None:
         self._receive(a)
 
+    @workflow.signal
+    async def control(self, c: Control) -> None:
+        """Pausar, reanudar o cancelar la campaña: se aplica aquí y en cada entregable ya lanzado."""
+        self._apply_control(c)
+        if not self._v2:
+            return
+        for child in list(self._status.children):
+            try:
+                await workflow.get_external_workflow_handle(child).signal("control", c)
+            except Exception as e:  # noqa: BLE001 - un hijo ya terminado no impide controlar al resto
+                workflow.logger.info("control %s -> %s: %s", c.action, child, e)
+
     @workflow.query
     def status(self) -> StatusView:
         self._status.pending_gates = sorted(self._pending)
@@ -293,10 +474,22 @@ class CampaignWorkflow(_Gates):
     def gates(self) -> list[GateInfo]:
         return self._gates_view()
 
+    def _stopped(self) -> dict:
+        self._set_stage("cancelled")
+        c = self._cancel
+        return {"campaign": workflow.info().workflow_id, "promoted": False, "cancelled": True,
+                "notes": f"Cancelada por {c.by}: {c.reason}" if c else "Cancelada",
+                "cost_usd": self._status.cost_usd}
+
     @workflow.run
     async def run(self, brief: Brief) -> dict:
         cid = workflow.info().workflow_id
+        self._v2 = workflow.patched(V2)
+        if self._v2:
+            self._status.budget_usd = brief.max_budget_usd
         opts = dict(start_to_close_timeout=timedelta(hours=1), retry_policy=AGENT_RETRY)
+        # Activities con agente: laten (run_role) y así un agente colgado se detecta en minutos, no en 1 h
+        agent_opts = dict(opts, heartbeat_timeout=AGENT_HEARTBEAT)
         self._sa = workflow.info().typed_search_attributes.get(SA_CAMPAIGN) is not None
         self._review = await workflow.execute_local_activity(
             acts.resolve_review_targets, start_to_close_timeout=timedelta(seconds=30))
@@ -309,6 +502,8 @@ class CampaignWorkflow(_Gates):
         branch = await workflow.execute_activity(acts.prepare_campaign_branch, cid,
                                                  task_queue=queue_for_role("data-wrangler"), **opts)
 
+        if not await self._hold():
+            return self._stopped()
         self._set_stage("silver")
         silver = await workflow.execute_activity(
             acts.enrich_to_silver, args=[cid, branch, brief.all_source_assets()],
@@ -317,13 +512,15 @@ class CampaignWorkflow(_Gates):
             retry_policy=AGENT_RETRY)
 
         # --- Dirección: plan creativo con gate humano y bucle de revisión
+        if not await self._hold():
+            return self._stopped()
         self._set_stage("creative_plan")
         notes = ""
         plan_ok = not brief.require_human_gates
         for rev in range(MAX_REVISIONS):
             b = brief if not notes else brief.model_copy(update={"constraints": brief.constraints + [notes]})
             plan = await workflow.execute_activity(acts.plan_creative, args=[b, silver],
-                                                   task_queue=queue_for_role("creative-director"), **opts)
+                                                   task_queue=queue_for_role("creative-director"), **agent_opts)
             self._status.creative_plan = plan.model_dump(mode="json")
             if not brief.require_human_gates:
                 break
@@ -344,16 +541,24 @@ class CampaignWorkflow(_Gates):
                     "cost_usd": self._status.cost_usd}
 
         # --- Control: descomposición en grafos independientes
+        if not await self._hold():
+            return self._stopped()
         self._set_stage("production_plan")
         prod = await workflow.execute_activity(acts.plan_production, args=[brief, plan],
-                                               task_queue=queue_for_role("producer"), **opts)
+                                               task_queue=queue_for_role("producer"), **agent_opts)
 
         # --- Fan-out: un child workflow por entregable (vídeo × plataforma)
+        if not await self._hold():
+            return self._stopped()
         self._set_stage("producing")
         first_video = next(iter(videos))
         specs = {d.id: (d if d.video_id in videos else d.model_copy(update={"video_id": first_video}))
                  for d in plan.deliverables}
         handles = []
+        # Presupuesto: cada entregable recibe una parte igual de lo que queda tras la planificación
+        share = 0.0
+        if self._v2 and brief.max_budget_usd and prod.graphs:
+            share = max(brief.max_budget_usd - self._status.cost_usd, 0.0) / len(prod.graphs)
         for g in prod.graphs:
             d = specs[g.deliverable_id]
             child_id = f"{cid}--{d.video_id}--{g.deliverable_id}"
@@ -365,7 +570,9 @@ class CampaignWorkflow(_Gates):
                 DeliverableWorkflow.run,
                 DeliverableInput(campaign_id=cid, branch=branch, brief=brief, plan=plan, deliverable=d, graph=g,
                                  video=videos[d.video_id], silver_assets=silver, review=self._review,
-                                 search_attributes=self._sa),
+                                 search_attributes=self._sa, budget_usd=share,
+                                 control=(self._cancel or (Control(action="pause") if self._paused else None))
+                                 if self._v2 else None),
                 id=child_id, search_attributes=sa,
             ))
         outcomes: list[DeliverableOutcome] = list(await asyncio.gather(*handles))
@@ -374,6 +581,8 @@ class CampaignWorkflow(_Gates):
             for role, usd in o.cost_by_role.items():
                 self._status.cost_by_role[role] = self._status.cost_by_role.get(role, 0.0) + usd
 
+        if self._v2 and self._cancel is not None:
+            return self._stopped()
         approved = [o for o in outcomes if o.qa and o.qa.passed]
         failed = [o.deliverable_id for o in outcomes if o not in approved]
         if brief.require_human_gates and approved:
@@ -392,6 +601,8 @@ class CampaignWorkflow(_Gates):
                 self._set_stage("rejected")
                 return {"campaign": cid, "promoted": False, "notes": ap.notes}
 
+        if not await self._hold():
+            return self._stopped()
         self._set_stage("promote_gold")
         manifests = [{"deliverable_id": o.deliverable_id, "video_id": o.video_id, "version": 1,
                       "platform": specs[o.deliverable_id].platform,

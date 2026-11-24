@@ -17,7 +17,8 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
   → brand kits (colores, fuentes, movimiento). Ver ADR-0006.
 - `workflows/comfyui/` · `workflows/higgsfield/` → plantillas de generación aprobadas: un nombre lógico,
   una implementación por familia de proveedor (GPU propia/RunPod usan las de ComfyUI).
-- `src/studio/orchestrator/` → workflows durables de Temporal (coordinación).
+- `src/studio/orchestrator/` → workflows durables de Temporal (coordinación): planificador por tareas listas,
+  gates de fallo y presupuesto, pausa/cancelación y guardrails deterministas (`guardrails.py`). Ver ADR-0007.
 - `src/studio/medallion/` → capas bronze/silver/gold sobre lakeFS + S3.
 - `src/studio/timeline/` → OTIO como contrato del montaje (+ adaptador ffmpeg).
 - `src/studio/edge/` → workers junto a las herramientas (Resolve, GPUs con ComfyUI), `gen-cloud`
@@ -28,7 +29,8 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
   `studio-ops` (solo lectura) y la página Sistema → Salud.
 - `src/studio/telemetry.py` · `activity_feed.py` · `agui.py` → trazas OTel, actividad en vivo, eventos AG-UI.
 - `web/` → web de producción (Next.js): una página por tema (Producción · Biblioteca · Sistema). Valores visuales solo en `web/src/styles/theme.css`; piezas
-  compartidas en `web/src/components/studio/`.
+  compartidas en `web/src/components/studio/`. Sistema → Agentes es una oficina pixel-art en vivo (motor
+  vendorizado en `web/src/vendor/pixel-agents`).
 
 ## Reglas comunes
 1. Bronze es inmutable. Silver es el espacio de trabajo. Gold solo vía QA + aprobación humana.

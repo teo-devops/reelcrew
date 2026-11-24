@@ -32,3 +32,8 @@ Resolución · fps · duración · codec · loudness integrado · true peak · f
 `passed` = true solo sin issues bloqueantes. Cada `blocking_issue`:
 `"[rol] qué falla @ timecode → cómo arreglarlo"`, p.ej.
 `"[sound-designer] loudness -18.2 LUFS (objetivo -14±1) → subir ganancia master y re-limitar"`.
+
+`retry_tasks` = ids de las tareas del grafo que hay que rehacer para resolver los bloqueos, y nada más.
+Solo se vuelven a ejecutar esas tareas: no pongas una tarea "por si acaso", porque cuesta tiempo y dinero.
+Si el fallo está en el master pero viene de una tarea anterior (p. ej. el loudness de la mezcla), pon la
+tarea que lo origina. Vacío solo si no sabes atribuirlo: entonces se rehacen todas las tareas hoja.

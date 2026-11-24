@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { use, useCallback, useEffect, useRef } from "react";
 import { AgentActivity } from "@/components/studio/agent-activity";
 import { AppShell } from "@/components/studio/app-shell";
+import { PageHeader } from "@/components/studio/page-header";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
 import { StageTrack } from "@/components/studio/stage-track";
 import { TaskDag } from "@/components/studio/task-dag";
@@ -13,6 +14,7 @@ import { api, ApiError } from "@/lib/api";
 import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, stageLabel, usd } from "@/lib/format";
 import type { CampaignStatus, Gate, StatusView } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { CampaignControl } from "./campaign-control";
 
 const POLL_MS = 10_000; // si el stream cae, se sondea
 
@@ -82,6 +84,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
     );
   }
   if (!data) return null;
+  const running = data.temporal_status === "RUNNING";
 
   const pending: Gate[] = (gates.data?.gates ?? []).filter((g) => g.status === "pending");
   const childEntries = Object.entries(data.children_status);
@@ -98,11 +101,22 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
         </Link>{" "}
         / <span className="font-mono">{id}</span>
       </nav>
-      <header className="flex flex-col gap-3">
-        <h1 className="text-title font-medium">{data.title || id}</h1>
-        <p className="text-text-muted">
-          {stageLabel(data.stage)} · coste {usd(data.cost_usd)}
-        </p>
+      <PageHeader
+        eyebrow="Producción"
+        title={data.title || id}
+        description={
+          <>
+            {data.cancelled ? "Cancelada" : data.paused ? `En pausa · ${stageLabel(data.stage)}` : stageLabel(data.stage)}{" "}
+            · coste {usd(data.cost_usd)}
+            {data.budget_usd ? ` de ${usd(data.budget_usd)}` : ""}
+          </>
+        }
+        actions={
+          running && !data.cancelled ? (
+            <CampaignControl campaignId={id} paused={Boolean(data.paused)} onChanged={() => void status.retry()} />
+          ) : undefined
+        }
+      >
         <StageTrack stage={data.stage} />
         <ul className="flex flex-wrap gap-4">
           {TOOL_LINKS.filter((l) => data.links[l.key]).map((l) => (
@@ -122,7 +136,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
             </li>
           )}
         </ul>
-      </header>
+      </PageHeader>
       {decision && (
         <p role="status" className="rounded-md border border-border bg-surface p-4">
           Decisión enviada: {decision}. El agente continúa con ella.

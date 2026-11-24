@@ -5,6 +5,7 @@ import { formatClock } from "@/components/ui/file-drop";
 import { cn } from "@/lib/utils";
 import { computeSpectrogram, type Spectrogram } from "@/vendor/openreel/audio/spectrogram";
 import { measureLoudness } from "@/vendor/openreel/audio/loudness-meter";
+import { THEME_EVENT } from "@/lib/theme";
 
 /** Solo suena un reproductor a la vez en toda la web (A/B de takes sin solaparse). */
 let playing: HTMLAudioElement | null = null;
@@ -119,7 +120,11 @@ const Waveform = memo(function Waveform({
     draw();
     const ro = new ResizeObserver(draw);
     ro.observe(canvas);
-    return () => ro.disconnect();
+    window.addEventListener(THEME_EVENT, draw); // los colores salen de los tokens: repintar al cambiar de tema
+    return () => {
+      ro.disconnect();
+      window.removeEventListener(THEME_EVENT, draw);
+    };
   }, [peaks, progress]);
   return (
     <canvas

@@ -3,45 +3,74 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { api, ApiError, reviewer, setReviewer } from "@/lib/api";
+import type { GateKind } from "@/lib/types";
 import { invalidate } from "@/lib/use-api";
 import { ErrorState } from "./states";
 
+type Choice = "approve" | "reject" | "retry" | "skip" | "abort";
+
+/** Lo decidido, en las palabras que se leen al volver a la campaña. */
+const DECISION_WORD: Record<string, string> = {
+  approve: "aprobado",
+  reject: "rechazado",
+  retry: "tarea reintentada",
+  skip: "tarea saltada",
+  abort: "entregable abortado",
+  "budget-approve": "presupuesto ampliado",
+  "budget-reject": "entregable parado",
+};
+
 /**
  * Decisión de un gate: aprobar, o rechazar con notas (obligatorias: son el feedback del agente).
- * Quien revisa se identifica por nombre hasta que haya SSO.
+ * Gate de fallo: reintentar, saltar la tarea (solo si nada depende de ella) o abortar el entregable.
+ * Gate de presupuesto: ampliar o parar (con notas). Quien revisa se identifica por nombre hasta que haya SSO.
  */
 export function GateDecision({
   gateId,
+  kind = "task",
+  canSkip = false,
   onDecided,
   onStale,
 }: {
   gateId: string;
-  onDecided: (approved: boolean) => void;
+  kind?: GateKind;
+  /** Gate de fallo: la tarea no tiene dependientes y se puede seguir sin ella. */
+  canSkip?: boolean;
+  /** `decision` = lo decidido en palabras, como en DECISION_WORD (aprobado, tarea reintentada, presupuesto ampliado…). */
+  onDecided: (approved: boolean, decision: string) => void;
   /** El gate ya no está pendiente (lo resolvió otra persona o Kitsu): recargar. */
   onStale?: () => void;
 }) {
   const [name, setName] = useState("");
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<{ name?: string; notes?: string }>({});
-  const [sending, setSending] = useState<null | "approve" | "reject">(null);
+  const [sending, setSending] = useState<null | Choice>(null);
   const [failure, setFailure] = useState<string>();
 
   useEffect(() => setName(reviewer()), []);
 
-  async function decide(approved: boolean) {
+  async function decide(choice: Choice) {
+    const approved = choice === "approve" || choice === "retry" || choice === "skip";
+    const action = kind === "task-failed" ? choice : "";
     const errs: typeof errors = {};
     if (!name.trim()) errs.name = "Indica quién revisa";
-    if (!approved && !notes.trim()) errs.notes = "Para rechazar hacen falta notas: son el feedback que recibe el agente";
+    if ((choice === "reject" || choice === "abort") && !notes.trim())
+      errs.notes =
+        kind === "budget"
+          ? "Para parar hacen falta notas: quedan en el historial"
+          : choice === "abort"
+            ? "Para abortar hace falta un motivo: queda en el historial"
+            : "Para rechazar hacen falta notas: son el feedback que recibe el agente";
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    setSending(approved ? "approve" : "reject");
+    setSending(choice);
     setFailure(undefined);
     try {
       setReviewer(name.trim());
-      await api.decide(gateId, approved, notes.trim());
+      await api.decide(gateId, approved, notes.trim(), action);
       invalidate("inbox");
       invalidate("campaigns");
-      onDecided(approved);
+      onDecided(approved, DECISION_WORD[kind === "budget" ? `budget-${choice}` : choice] ?? (approved ? "aprobado" : "rechazado"));
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && onStale) {
         onStale();
@@ -58,7 +87,7 @@ export function GateDecision({
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void decide(true);
+        void decide(kind === "task-failed" ? "retry" : "approve");
       }}
       aria-label="Decisión"
     >
@@ -67,20 +96,42 @@ export function GateDecision({
       </Field>
       <Field
         label="Notas"
-        hint="Obligatorias al rechazar: el agente rehará el trabajo con ellas."
+        hint={
+          kind === "task-failed"
+            ? "Obligatorias al abortar; opcionales al reintentar o saltar. Quedan en el historial."
+            : kind === "budget"
+              ? "Obligatorias al parar: quedan en el historial."
+              : "Obligatorias al rechazar: el agente rehará el trabajo con ellas."
+        }
         error={errors.notes}
       >
         {(a) => <Textarea {...a} value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} />}
       </Field>
       {failure && <ErrorState title="No se pudo enviar la decisión" message={failure} />}
-      <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={sending !== null}>
-          {sending === "approve" ? "Aprobando…" : "Aprobar"}
-        </Button>
-        <Button variant="danger" disabled={sending !== null} onClick={() => void decide(false)}>
-          {sending === "reject" ? "Rechazando…" : "Rechazar con notas"}
-        </Button>
-      </div>
+      {kind === "task-failed" ? (
+        <div className="flex flex-wrap gap-3">
+          <Button type="submit" disabled={sending !== null}>
+            {sending === "retry" ? "Reintentando…" : "Reintentar la tarea"}
+          </Button>
+          {canSkip && (
+            <Button variant="secondary" disabled={sending !== null} onClick={() => void decide("skip")}>
+              {sending === "skip" ? "Saltando…" : "Saltar la tarea"}
+            </Button>
+          )}
+          <Button variant="danger" disabled={sending !== null} onClick={() => void decide("abort")}>
+            {sending === "abort" ? "Abortando…" : "Abortar el entregable"}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-3">
+          <Button type="submit" disabled={sending !== null}>
+            {sending === "approve" ? (kind === "budget" ? "Ampliando…" : "Aprobando…") : kind === "budget" ? "Ampliar presupuesto" : "Aprobar"}
+          </Button>
+          <Button variant="danger" disabled={sending !== null} onClick={() => void decide("reject")}>
+            {sending === "reject" ? (kind === "budget" ? "Parando…" : "Rechazando…") : kind === "budget" ? "Parar con notas" : "Rechazar con notas"}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

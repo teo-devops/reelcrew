@@ -8,6 +8,7 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
   done: "Hecho",
   failed: "Fallido",
   rejected: "Rechazado",
+  skipped: "Saltada",
 };
 
 const STAGE_LABEL: Record<string, string> = {
@@ -29,6 +30,8 @@ const STAGE_LABEL: Record<string, string> = {
   failed: "Fallida",
   qa_passed: "QA superado",
   qa_failed: "QA fallido",
+  cancelled: "Cancelada",
+  budget: "Presupuesto agotado",
 };
 
 export function stageLabel(stage: string | null | undefined): string {
@@ -41,6 +44,8 @@ export const GATE_KIND_LABEL: Record<GateKind, string> = {
   "creative-plan": "Plan creativo",
   task: "Tarea",
   "final-review": "Revisión final",
+  "task-failed": "Tarea fallida",
+  budget: "Presupuesto agotado",
 };
 
 export const PLATFORM_LABEL: Record<string, string> = {
@@ -116,12 +121,14 @@ export const GATE_TONE: Record<string, TaskStatus> = {
   approved: "done",
   rejected: "rejected",
   timeout: "failed",
+  cancelled: "rejected",
 };
 export const GATE_STATUS_LABEL: Record<string, string> = {
   pending: "Pendiente",
   approved: "Aprobado",
   rejected: "Rechazado",
   timeout: "Caducado",
+  cancelled: "Cancelado",
 };
 
 export const CAPABILITY_LABEL: Record<string, string> = {
@@ -176,3 +183,24 @@ export function ago(iso: string | null | undefined): string {
   if (Math.abs(s) < 86400) return rtf.format(-Math.round(s / 3600), "hour");
   return rtf.format(-Math.round(s / 86400), "day");
 }
+
+/** Qué hace un agente, en palabras (oficina de Agentes). */
+export const AGENT_STATE_LABEL: Record<string, string> = {
+  idle: "Libre",
+  working: "Empezando",
+  typing: "Trabajando",
+  reading: "Leyendo",
+  waiting_gpu: "Esperando GPU",
+  waiting_human: "Esperando revisión",
+  error: "Con error",
+};
+/** Estado de agente → tono de StatusBadge. */
+export const AGENT_STATE_TONE: Record<string, TaskStatus> = {
+  idle: "pending",
+  working: "running",
+  typing: "running",
+  reading: "running",
+  waiting_gpu: "awaiting_approval",
+  waiting_human: "awaiting_approval",
+  error: "failed",
+};

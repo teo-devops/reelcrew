@@ -78,6 +78,8 @@ class Brief(BaseModel):
     deadline: datetime | None = None
     constraints: list[str] = Field(default_factory=list)
     require_human_gates: bool = True
+    # Tope de gasto de la campaña en USD (agentes). 0 = el de la instalación (max_budget_usd_per_campaign).
+    max_budget_usd: float = Field(default=0.0, ge=0)
     videos: list[VideoTopic] = Field(default_factory=list)   # 1 campaña -> N vídeos, cada uno con su temática
     # Proveedor preferido por capacidad para esta campaña, p.ej. {"gen.video": "higgsfield"}.
     generation_providers: dict[str, str] = Field(default_factory=dict)
@@ -169,6 +171,7 @@ class TaskStatus(StrEnum):
     DONE = "done"
     FAILED = "failed"
     REJECTED = "rejected"
+    SKIPPED = "skipped"         # una persona decidió seguir sin ella (gate de fallo)
 
 
 class TaskResult(BaseModel):
@@ -192,12 +195,16 @@ class QAReport(BaseModel):
     passed: bool
     checks: list[QACheck]
     blocking_issues: list[str] = Field(default_factory=list)
+    # Tareas del grafo que hay que rehacer para resolver los bloqueos. Vacío = las tareas hoja.
+    retry_tasks: list[str] = Field(default_factory=list)
 
 
 class GateKind(StrEnum):
     CREATIVE_PLAN = "creative-plan"
     TASK = "task"
     FINAL_REVIEW = "final-review"
+    TASK_FAILED = "task-failed"     # una tarea falló: reintentar, saltar o abortar el entregable
+    BUDGET = "budget"               # el entregable agotó su parte del presupuesto: ampliar o parar
 
 
 class GateInfo(BaseModel):
@@ -216,7 +223,7 @@ class GateInfo(BaseModel):
     kitsu_task_id: str = ""
     payload: dict = Field(default_factory=dict)     # CreativePlan | TaskResult | resumen final (JSON)
     acceptance_criteria: list[str] = Field(default_factory=list)
-    status: str = "pending"                         # pending | approved | rejected | timeout
+    status: str = "pending"                         # pending | approved | rejected | timeout | cancelled
     decided_by: str = ""
     notes: str = ""
 
@@ -238,6 +245,16 @@ class Approval(BaseModel):
     approved: bool
     notes: str = ""
     by: str = "human"
+    # Solo en gates de fallo: "retry" | "skip" | "abort". Vacío = approved decide (true reintenta).
+    action: str = ""
+
+
+class Control(BaseModel):
+    """Orden de una persona sobre una campaña en marcha (signal `control`)."""
+
+    action: Literal["pause", "resume", "cancel"]
+    by: str = "human"
+    reason: str = ""
 
 
 # ---------------------------------------------------------------- Capacidades (jobs)

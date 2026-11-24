@@ -23,6 +23,7 @@ import { usePathname } from "next/navigation";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 import { cn } from "@/lib/utils";
+import { ThemeSwitch } from "./theme-switch";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; badge?: "approvals" };
 const NAV: { group: string; items: NavItem[] }[] = [
@@ -174,6 +175,12 @@ export function AppShell({ children, aside }: { children: React.ReactNode; aside
             </ul>
           </nav>
         )}
+        <div className="border-t border-border p-4">
+          <p className="pb-2 text-caption font-medium uppercase tracking-wide text-text-muted" aria-hidden>
+            Tema
+          </p>
+          <ThemeSwitch />
+        </div>
       </header>
       <div
         className={cn(

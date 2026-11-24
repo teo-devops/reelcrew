@@ -1,0 +1,486 @@
+"""Robustez de la orquestación (ADR-0007): latido de los agentes, planificador por tareas listas,
+guardrails, QA que señala culpables, presupuesto, pausa/cancelación y eventos AG-UI."""
+
+import asyncio
+
+import pytest
+from temporalio.testing import ActivityEnvironment
+
+from studio.agents import runtime
+
+
+class _FakeResult:
+    """Lo mínimo de ResultMessage que usa run_role."""
+
+    is_error = False
+    total_cost_usd = 0.01
+    num_turns = 1
+    result = "hecho"
+    structured_output = None
+    session_id = "s1"
+    subtype = "success"
+    errors = None
+
+
+def _patch_agent(monkeypatch, gen):
+    monkeypatch.setattr(runtime, "query", gen)
+    monkeypatch.setattr(runtime, "ResultMessage", _FakeResult)
+    monkeypatch.setattr(runtime, "get_role", lambda name: type("R", (), {"name": name})())
+    monkeypatch.setattr(runtime, "build_options", lambda *a, **k: None)
+    monkeypatch.setattr(runtime, "HEARTBEAT_EVERY_S", 0.01)
+
+
+async def test_agent_heartbeats_while_running(monkeypatch):
+    async def slow(prompt, options):
+        for _ in range(5):
+            await asyncio.sleep(0.02)
+            yield object()
+        yield _FakeResult()
+
+    _patch_agent(monkeypatch, slow)
+    env = ActivityEnvironment()
+    beats: list = []
+    env.on_heartbeat = lambda *d: beats.append(d)
+    out, res = await env.run(runtime.run_role, "story-editor", "tarea")
+    assert out == "hecho" and res.session_id == "s1"
+    assert len(beats) >= 3                       # latió mientras trabajaba
+    assert beats[-1][0]["messages"] >= 1
+
+
+async def test_cancellation_closes_the_agent(monkeypatch):
+    closed = asyncio.Event()
+
+    async def forever(prompt, options):
+        try:
+            while True:
+                await asyncio.sleep(0.01)
+                yield object()
+        finally:
+            closed.set()                          # el CLI del agente se cierra, no queda huérfano
+
+    _patch_agent(monkeypatch, forever)
+    env = ActivityEnvironment()
+
+    async def cancel_soon():
+        await asyncio.sleep(0.1)
+        env.cancel()
+
+    canceller = asyncio.create_task(cancel_soon())
+    with pytest.raises(asyncio.CancelledError):
+        await env.run(runtime.run_role, "story-editor", "tarea")
+    await canceller
+    assert closed.is_set()
+
+
+async def test_no_heartbeat_outside_activities(monkeypatch):
+    async def quick(prompt, options):
+        yield _FakeResult()
+
+    _patch_agent(monkeypatch, quick)
+    out, _ = await runtime.run_role("story-editor", "tarea")   # fuera de Temporal no hay latido
+    assert out == "hecho"
+
+
+# ===================================================================== workflows (Temporal time-skipping)
+import time  # noqa: E402
+import uuid  # noqa: E402
+
+from temporalio import activity  # noqa: E402
+from temporalio.contrib.pydantic import pydantic_data_converter  # noqa: E402
+from temporalio.testing import WorkflowEnvironment  # noqa: E402
+from temporalio.worker import Worker  # noqa: E402
+
+from studio.models import (  # noqa: E402
+    Approval,
+    Brief,
+    Control,
+    CreativePlan,
+    DeliverableSpec,
+    QAReport,
+    Role,
+    TaskGraph,
+    TaskResult,
+    TaskSpec,
+    TaskStatus,
+)
+from studio.orchestrator import activities as real  # noqa: E402
+from studio.orchestrator.workflows import DeliverableInput, DeliverableWorkflow  # noqa: E402
+
+QUEUES = ["studio-agents", "studio-media", "resolve-edge"]
+log: list[tuple[str, str, float]] = []        # (evento, tarea, instante)
+behaviour: dict[str, list[str]] = {}          # tarea -> resultados por intento: ok | fail | raise | slow
+qa_plan: list[QAReport] = []
+
+
+@activity.defn(name="run_task")
+async def fake_run(i: real.TaskInput) -> TaskResult:
+    tid = i.task.id
+    plan = behaviour.get(tid, [])
+    what = plan.pop(0) if plan else "ok"
+    log.append(("start", tid, time.monotonic()))
+    if what == "slow":
+        await asyncio.sleep(1.0)
+    log.append(("end", tid, time.monotonic()))
+    if what == "raise":
+        raise ValueError(f"{tid} revienta")
+    status = TaskStatus.FAILED if what == "fail" else TaskStatus.DONE
+    return TaskResult(task_id=tid, role=i.task.role, status=status, summary=what, cost_usd=0.1)
+
+
+@activity.defn(name="qa_deliverable")
+async def fake_qa(i: real.QAInput) -> QAReport:
+    if qa_plan:
+        return qa_plan.pop(0)
+    return QAReport(deliverable_id=i.deliverable.id, passed=True, checks=[])
+
+
+def _inp(tasks: list[TaskSpec], *, gates: bool = True, budget: float = 0.0,
+         control: Control | None = None) -> DeliverableInput:
+    brief = Brief(title="t", objective="o", require_human_gates=gates)
+    d = DeliverableSpec(id="d1", video_id="v1", name="tt", platform="tiktok", duration_s=30, aspect="9:16")
+    plan = CreativePlan(brief_id=brief.id, concept="c", key_message="m", look_and_feel="l",
+                        sound_direction="s", deliverables=[d])
+    return DeliverableInput(campaign_id="cmp-x", branch="campaign-cmp-x", brief=brief, plan=plan, deliverable=d,
+                            graph=TaskGraph(deliverable_id="d1", tasks=tasks), budget_usd=budget, control=control)
+
+
+def T(tid: str, *deps: str, retries: int = 0) -> TaskSpec:  # noqa: N802
+    return TaskSpec(id=tid, role=Role.SOCIAL_STRATEGIST, objective=tid, depends_on=list(deps), max_retries=retries)
+
+
+async def _run(inp: DeliverableInput, decide=None, on_start=None):
+    """Lanza el entregable y responde a sus gates con `decide(gate) -> Approval | None`."""
+    from studio.orchestrator.worker import _warm_config
+
+    _warm_config()      # como el worker real: la config se lee fuera del sandbox del workflow
+    async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
+        workers = [Worker(env.client, task_queue=q, activities=[fake_run, fake_qa],
+                          workflows=[DeliverableWorkflow]) for q in QUEUES]
+        async with workers[0], workers[1], workers[2]:
+            h = await env.client.start_workflow(DeliverableWorkflow.run, inp, id=f"cmp-x--v1--{uuid.uuid4().hex[:6]}",
+                                                task_queue="studio-agents")
+            if on_start:
+                await on_start(h)
+
+            async def answer() -> None:
+                seen: set[str] = set()
+                while True:
+                    for g in await h.query(DeliverableWorkflow.gates):
+                        if g.status == "pending" and g.id not in seen and decide:
+                            ap = decide(g)
+                            if ap:
+                                seen.add(g.id)
+                                await h.signal(DeliverableWorkflow.approve, ap)
+                    await asyncio.sleep(0.05)
+
+            bot = asyncio.create_task(answer())
+            with env.auto_time_skipping_disabled():
+                out = await asyncio.wait_for(h.result(), 60)
+            bot.cancel()
+            st = await h.query(DeliverableWorkflow.status)
+            gates = await h.query(DeliverableWorkflow.gates)
+    return out, st, gates
+
+
+@pytest.fixture(autouse=True)
+def _reset():
+    log.clear()
+    behaviour.clear()
+    qa_plan.clear()
+
+
+async def test_ready_scheduler_does_not_wait_for_the_slow_wave():
+    # a -> b ; c es lenta y está en la oleada de a. Con oleadas, b esperaría a c.
+    behaviour["c"] = ["slow"]
+    out, st, _ = await _run(_inp([T("a"), T("b", "a"), T("c")], gates=False))
+    start_b = next(t for e, k, t in log if e == "start" and k == "b")
+    end_c = next(t for e, k, t in log if e == "end" and k == "c")
+    assert start_b < end_c, log
+    assert st.stage == "qa_passed" and out.qa and out.qa.passed
+
+
+async def test_failed_task_gate_retry():
+    behaviour["b"] = ["fail", "ok"]
+    out, st, gates = await _run(_inp([T("a"), T("b", "a")]),
+                                decide=lambda g: Approval(gate_id=g.id, approved=True, action="retry"))
+    assert [g.kind for g in gates] == ["task-failed"] and gates[0].payload["can_skip"] is True
+    assert st.stage == "qa_passed" and st.tasks["b"] == "done"
+
+
+async def test_failed_leaf_can_be_skipped_but_not_a_dependency():
+    behaviour["b"] = ["fail"]
+    out, st, _ = await _run(_inp([T("a"), T("b"), T("c", "a")]),
+                            decide=lambda g: Approval(gate_id=g.id, approved=True, action="skip"))
+    assert st.stage == "qa_passed" and st.tasks["b"] == "skipped"
+
+    behaviour["a"] = ["fail"]           # a tiene dependientes: "saltar" se convierte en abortar
+    out, st, gates = await _run(_inp([T("a"), T("c", "a")]),
+                                decide=lambda g: Approval(gate_id=g.id, approved=True, action="skip"))
+    assert gates[0].payload["can_skip"] is False and st.stage == "failed" and out.qa is None
+
+
+async def test_agent_exception_becomes_a_failure_gate_not_a_crash():
+    behaviour["a"] = ["raise", "ok"]
+    out, st, gates = await _run(_inp([T("a")]),
+                                decide=lambda g: Approval(gate_id=g.id, approved=True, action="retry"))
+    assert gates[0].kind == "task-failed" and "revienta" in gates[0].payload["summary"]
+    assert st.stage == "qa_passed"
+
+
+async def test_budget_gate_stops_the_deliverable():
+    out, st, gates = await _run(_inp([T("a"), T("b", "a"), T("c", "b")], budget=0.15),
+                                decide=lambda g: Approval(gate_id=g.id, approved=False, notes="basta"))
+    assert [g.kind for g in gates] == ["budget"] and st.stage == "budget"
+    assert [k for e, k, _ in log if e == "start"] == ["a", "b"]      # c no llegó a lanzarse
+
+
+async def test_budget_gate_extends():
+    out, st, gates = await _run(_inp([T("a"), T("b", "a"), T("c", "b")], budget=0.15),
+                                decide=lambda g: Approval(gate_id=g.id, approved=True))
+    assert st.stage == "qa_passed" and st.budget_usd == pytest.approx(0.3)
+
+
+async def test_pause_then_resume_and_cancel():
+    async def resume_later(h):
+        await asyncio.sleep(0.3)
+        assert not [e for e in log if e[0] == "start"]                 # en pausa no se lanza nada
+        await h.signal(DeliverableWorkflow.control, Control(action="resume"))
+
+    out, st, _ = await _run(_inp([T("a")], gates=False, control=Control(action="pause")), on_start=resume_later)
+    assert st.stage == "qa_passed"
+
+    log.clear()
+
+    async def cancel(h):
+        await asyncio.sleep(0.2)
+        await h.signal(DeliverableWorkflow.control, Control(action="cancel", by="Ana", reason="cambio de brief"))
+
+    out, st, _ = await _run(_inp([T("a")], gates=False, control=Control(action="pause")), on_start=cancel)
+    assert st.stage == "cancelled" and st.cancelled and not [e for e in log if e[0] == "start"]
+
+
+async def test_qa_retries_only_the_named_tasks():
+    qa_plan.append(QAReport(deliverable_id="d1", passed=False, checks=[], blocking_issues=["copy flojo"],
+                            retry_tasks=["a"]))
+    out, st, _ = await _run(_inp([T("a"), T("b")], gates=False))
+    starts = [k for e, k, _ in log if e == "start"]
+    assert sorted(starts) == ["a", "a", "b"] and st.stage == "qa_passed"
+
+
+async def test_campaigns_started_before_v2_replay_with_the_new_code():
+    """Un historial grabado con el código anterior (main antes de ADR-0007) se reproduce sin no-determinismo."""
+    import importlib.util
+    from pathlib import Path
+
+    from temporalio.worker import Replayer
+
+    from studio.orchestrator.worker import _warm_config
+
+    _warm_config()
+    import sys
+
+    fixtures = str(Path(__file__).parent / "fixtures")
+    if fixtures not in sys.path:    # el sandbox del worker vuelve a importar el módulo por nombre
+        sys.path.insert(0, fixtures)
+    old = importlib.import_module("workflows_pre_v2")
+
+    behaviour["b"] = ["slow"]
+    inp = _inp([T("a"), T("b"), T("c", "a")], gates=False)
+    async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
+        workers = [Worker(env.client, task_queue=q, activities=[fake_run, fake_qa],
+                          workflows=[old.DeliverableWorkflow]) for q in QUEUES]
+        async with workers[0], workers[1], workers[2]:
+            h = await env.client.start_workflow(old.DeliverableWorkflow.run, old.DeliverableInput(**inp.model_dump()),
+                                                id=f"cmp-x--v1--{uuid.uuid4().hex[:6]}", task_queue="studio-agents")
+            with env.auto_time_skipping_disabled():
+                await asyncio.wait_for(h.result(), 60)
+            history = await h.fetch_history()
+
+    replayer = Replayer(workflows=[DeliverableWorkflow], data_converter=pydantic_data_converter)
+    await replayer.replay_workflow(history)      # lanza NondeterminismError si el camino viejo cambió
+
+
+# ===================================================================== eventos persistidos (Postgres)
+def _pg_url() -> str | None:
+    import os
+
+    import psycopg
+
+    url = os.environ.get("STUDIO_TEST_DATABASE_URL", "postgresql://studio:studio@localhost:5432/studio")
+    try:
+        psycopg.connect(url, connect_timeout=2).close()
+        return url
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@pytest.fixture
+def pg_schema(monkeypatch):
+    """Esquema temporal en la Postgres local (la del clúster kind); se salta sin Postgres."""
+    import psycopg
+
+    url = _pg_url()
+    if not url:
+        pytest.skip("Sin Postgres local (pon STUDIO_TEST_DATABASE_URL)")
+    name = f"t_{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute(f"CREATE SCHEMA {name}")
+    scoped = f"{url}{'&' if '?' in url else '?'}options=-csearch_path%3D{name}"
+    from studio.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "database_url", scoped)
+    monkeypatch.setattr(get_settings(), "activity_feed", True)
+    yield scoped
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute(f"DROP SCHEMA {name} CASCADE")
+
+
+async def test_feed_persists_events_and_replays_after_an_id(pg_schema):
+    import psycopg
+
+    from studio.activity_feed import Feed, FeedContext, events_after, recent
+
+    for role in ("story-editor", "genai-artist"):
+        f = Feed(FeedContext(campaign_id="cmp-a", role=role, task_id="t"))
+        f.started()
+        f._send({"campaign_id": "cmp-a", "role": role, "run_id": f.ctx.run_id, "type": "text", "text": "x" * 9000})
+        f.close()
+    Feed(FeedContext(campaign_id="cmp-b", role="producer")).started()
+    await asyncio.sleep(0.5)
+
+    async with await psycopg.AsyncConnection.connect(pg_schema, autocommit=True) as conn:
+        all_a = await recent(conn, "cmp-a")
+        assert [e["type"] for e in all_a] == ["run_started", "text", "run_started", "text"]
+        assert len(all_a[1]["text"]) < 9000                       # recortado, sin el límite de NOTIFY
+        after = await events_after(conn, all_a[1]["id"], "cmp-a")
+        assert [e["id"] for e in after] == [e["id"] for e in all_a[2:]]
+        assert {e["campaign_id"] for e in await recent(conn)} == {"cmp-a", "cmp-b"}   # global
+
+
+# ===================================================================== guardrails y sesiones
+class _Store:
+    def __init__(self, files: dict[str, str]) -> None:
+        self.files = files
+
+    def exists(self, path: str, branch: str) -> bool:
+        return path in self.files
+
+    def get_file(self, ref, dest):
+        dest.write_text(self.files[ref.path], encoding="utf-8")
+        return dest
+
+
+def _res(*paths: str, status: str = "done") -> "TaskResult":
+    from studio.models import AssetRef
+
+    return TaskResult(task_id="t", role=Role.STORY_EDITOR, status=status, summary="",
+                      outputs=[AssetRef(layer=p.split("/")[0], path=p, kind="json") for p in paths])
+
+
+def test_guardrails_catch_missing_bronze_and_unlabelled_outputs():
+    from studio.orchestrator import guardrails
+
+    task = TaskSpec(id="t", role=Role.SOCIAL_STRATEGIST, objective="o")
+    store = _Store({"silver/p/v1/copy.json": "{}", "silver/p/copy.json": "{}"})
+    ok = guardrails.check(task, _res("silver/p/v1/copy.json"), branch="b", video_id="v1", store=store)
+    assert ok == []
+    bad = guardrails.check(task, _res("silver/p/v1/no.json", "bronze/x/v1/a.mp4", "silver/p/copy.json"),
+                           branch="b", video_id="v1", store=store)
+    assert len(bad) == 3 and "no existe" in bad[0] and "bronze" in bad[1] and "video_id" in bad[2]
+    # una tarea que el agente no da por terminada no se comprueba
+    assert guardrails.check(task, _res("silver/p/v1/no.json", status="failed"), branch="b", video_id="v1",
+                            store=store) == []
+
+
+def test_guardrails_validate_otio_for_the_story_editor():
+    from studio.orchestrator import guardrails
+
+    task = TaskSpec(id="t", role=Role.STORY_EDITOR, objective="o")
+    store = _Store({"silver/p/v1/cut.otio": "esto no es OTIO"})
+    bad = guardrails.check(task, _res("silver/p/v1/cut.otio"), branch="b", video_id="v1", store=store)
+    assert len(bad) == 1 and "OTIO" in bad[0]
+
+
+def test_session_roundtrip_through_the_lake(tmp_path, monkeypatch):
+    from studio.agents import sessions
+
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "pod-a"))
+    cwd = tmp_path / "repo"
+    cwd.mkdir()
+    sess = sessions._project_for(cwd) / "abc.jsonl"
+    sess.parent.mkdir(parents=True)
+    sess.write_text('{"turn": 1}\n', encoding="utf-8")
+
+    class Lake(_Store):
+        def put_file(self, local, path, branch, kind="json"):
+            self.files[path] = local.read_text(encoding="utf-8")
+
+    lake = Lake({})
+    assert sessions.save(lake, "b", "cmp-x", "abc") == "silver/_sessions/cmp-x/abc.jsonl"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "pod-b"))       # otro pod, sin la sesión
+    assert sessions.restore(lake, "b", "cmp-x", "abc", cwd) is True
+    assert (sessions._project_for(cwd) / "abc.jsonl").read_text(encoding="utf-8") == '{"turn": 1}\n'
+    assert sessions.restore(lake, "b", "cmp-x", "otra", cwd) is False
+
+
+async def test_run_task_retries_once_with_the_guardrail_feedback(monkeypatch):
+    from studio.agents import sessions
+    from studio.models import AssetRef
+    from studio.orchestrator import activities
+
+    calls: list[tuple[str, str | None]] = []
+    answers = [["silver/p/v1/falta.json"], ["silver/p/v1/copy.json"]]
+
+    async def fake_role(role, prompt, model, feed=None, resume=None):
+        calls.append((prompt, resume))
+        paths = answers.pop(0)
+        out = model(status="done", summary="ok", outputs=[AssetRef(layer="silver", path=p, kind="json") for p in paths])
+        res = _FakeResult()
+        res.session_id = f"s{len(calls)}"
+        return out, res
+
+    monkeypatch.setattr(activities, "run_role", fake_role)
+    monkeypatch.setattr(activities, "MediaStore", lambda: _Store({"silver/p/v1/copy.json": "{}"}))
+    monkeypatch.setattr(sessions, "save", lambda *a: None)
+    inp = _inp([T("t")])
+    ti = activities.TaskInput(campaign_id=inp.campaign_id, branch=inp.branch, brief=inp.brief, plan=inp.plan,
+                              deliverable=inp.deliverable, task=T("t"))
+    res = await activities.run_task(ti)
+    assert res.status == "done" and res.outputs[0].path == "silver/p/v1/copy.json"
+    assert len(calls) == 2 and "Comprobación automática" in calls[1][0] and calls[1][1] == "s1"
+    assert res.cost_usd == pytest.approx(0.02)
+
+
+# ===================================================================== AG-UI
+def test_agent_state_drives_the_office():
+    from studio.agui import agent_state
+
+    assert agent_state("tool_call", "mcp__medallion__list_assets") == "reading"
+    assert agent_state("tool_call", "Grep") == "reading"
+    assert agent_state("tool_call", "mcp__capabilities__get_job") == "waiting_gpu"
+    assert agent_state("tool_call", "mcp__medallion__write_json") == "typing"
+    assert agent_state("run_finished") == "idle" and agent_state("run_error") == "error"
+
+
+def test_state_delta_and_steps():
+    from studio.agui import state_delta, step_events, with_interrupts
+
+    a = {"stage": "producing", "tasks": {"x": "running"}, "cost_usd": 1.0}
+    b = {"stage": "qa#0", "tasks": {"x": "done"}, "cost_usd": 1.0, "qa": {"passed": True}}
+    ops = state_delta(a, b).delta
+    assert {(o.op if hasattr(o, "op") else o["op"], o.path if hasattr(o, "path") else o["path"]) for o in ops} == {
+        ("replace", "/stage"), ("replace", "/tasks"), ("add", "/qa")}
+    assert state_delta(b, b) is None
+    assert [e.type for e in step_events("producing", "qa#0")] == ["STEP_FINISHED", "STEP_STARTED"]
+    assert step_events("x", "x") == []
+    st = with_interrupts({"stage": "s"}, ["cmp-1--v1--d1:edit:0"])
+    assert st["interrupts"] == [{"id": "cmp-1--v1--d1:edit:0", "reason": "edit"}]
+
+
+def test_reasoning_blocks_reach_the_feed():
+    from studio.activity_feed import FeedContext, events_from_message
+
+    ThinkingBlock = type("ThinkingBlock", (), {"thinking": "pienso en el hook"})  # noqa: N806
+    AssistantMessage = type("AssistantMessage", (), {"content": [ThinkingBlock()]})  # noqa: N806
+    evs = events_from_message(FeedContext(campaign_id="c", role="producer"), AssistantMessage())
+    assert evs[0]["type"] == "reasoning" and evs[0]["text"] == "pienso en el hook"
