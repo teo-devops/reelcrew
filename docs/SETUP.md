@@ -11,7 +11,7 @@ make demo                       # lanza examples/brief.json
 ```
 | Interfaz | URL | Para qué | Acceso inicial |
 |---|---|---|---|
-| **Web de revisión** | http://localhost:3001 | lanzar campañas (vídeos con temática), ver agentes en vivo, aprobar plan creativo / copy / revisión final | sin login (te pide tu nombre al decidir) |
+| **Web de producción** | http://localhost:3001 | resumen, campañas (vídeos con temática) con agentes en vivo, bandeja de aprobaciones, jobs, biblioteca (material bronze/silver/gold, voces, plantillas, marca) y sistema (capacidades, plataformas, agentes) | sin login (te pide tu nombre al decidir) |
 | **Kitsu** | http://localhost:8090 | revisar media por fotograma: picture lock, look, versión final (Done = aprobar, Retake + comentario = rechazar) | admin@example.com / mysecretpassword |
 | **Langfuse** | http://localhost:3000 | una traza por campaña: workflows, agentes, tool calls, coste | `LANGFUSE_INIT_USER_EMAIL` / `_PASSWORD` de .env |
 | Temporal UI | http://localhost:8233 | operaciones; filtra por `CampaignId`, `VideoId`, `Platform`, `Stage` | — |

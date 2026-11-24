@@ -5,6 +5,7 @@ import { use, useCallback, useEffect, useRef } from "react";
 import { AgentActivity } from "@/components/studio/agent-activity";
 import { AppShell } from "@/components/studio/app-shell";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
+import { StageTrack } from "@/components/studio/stage-track";
 import { TaskDag } from "@/components/studio/task-dag";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -91,11 +92,18 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
 
   return (
     <AppShell aside={<AgentActivity campaignId={id} onSnapshot={onSnapshot} />}>
-      <header className="flex flex-col gap-2">
+      <nav aria-label="Migas de pan" className="text-caption text-text-muted">
+        <Link href="/campaigns" className="hover:text-text">
+          Campañas
+        </Link>{" "}
+        / <span className="font-mono">{id}</span>
+      </nav>
+      <header className="flex flex-col gap-3">
         <h1 className="text-title font-medium">{data.title || id}</h1>
         <p className="text-text-muted">
           {stageLabel(data.stage)} · coste {usd(data.cost_usd)}
         </p>
+        <StageTrack stage={data.stage} />
         <ul className="flex flex-wrap gap-4">
           {TOOL_LINKS.filter((l) => data.links[l.key]).map((l) => (
             <li key={l.key}>

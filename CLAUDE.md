@@ -24,7 +24,7 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
 - `src/studio/llm.py` → Claude vía API de Anthropic, Bedrock o Vertex. `docs/DEPLOYMENT.md` → cloud,
   servidores propios o híbrido.
 - `src/studio/telemetry.py` · `activity_feed.py` · `agui.py` → trazas OTel, actividad en vivo, eventos AG-UI.
-- `web/` → web de revisión (Next.js). Valores visuales solo en `web/src/styles/theme.css`; piezas
+- `web/` → web de producción (Next.js): una página por tema (Producción · Biblioteca · Sistema). Valores visuales solo en `web/src/styles/theme.css`; piezas
   compartidas en `web/src/components/studio/`.
 
 ## Reglas comunes

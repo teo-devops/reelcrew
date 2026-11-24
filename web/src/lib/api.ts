@@ -1,5 +1,20 @@
 /** Cliente de la API (vía el proxy /api de este mismo servidor). */
-import type { CampaignRow, CampaignStatus, Gate, Links, Platform } from "./types";
+import type {
+  Agent,
+  BrandKit,
+  CampaignRow,
+  CampaignStatus,
+  Capability,
+  Gate,
+  InboxGate,
+  JobDetail,
+  JobRow,
+  LakeAsset,
+  Links,
+  Platform,
+  Templates,
+  Voice,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -65,7 +80,17 @@ export const api = {
       body: JSON.stringify({ approved, notes }),
     }),
   platforms: () => call<Platform[]>("/platforms"),
-  assets: (prefix = "bronze/") => call<{ path: string; kind: string }[]>(`/assets?prefix=${encodeURIComponent(prefix)}`),
+  assets: (prefix = "bronze/", branch = "") =>
+    call<LakeAsset[]>(`/assets?${new URLSearchParams({ prefix, ...(branch ? { branch } : {}) })}`),
+  inbox: (status: "pending" | "all" = "pending") => call<InboxGate[]>(`/gates?status=${status}`),
+  capabilities: () => call<Record<string, Capability>>("/capabilities"),
+  templates: () => call<Templates>("/templates"),
+  brandKits: () => call<BrandKit[]>("/brand-kits"),
+  agents: () => call<Agent[]>("/agents"),
+  voices: () => call<Voice[]>("/voices"),
+  jobs: (campaignId = "") =>
+    call<JobRow[]>(`/jobs${campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : ""}`),
+  job: (id: string) => call<JobDetail>(`/jobs/${encodeURIComponent(id)}`),
   links: () => call<Links>("/links"),
   activityUrl: (id: string) => `/api/campaigns/${encodeURIComponent(id)}/activity`,
 };

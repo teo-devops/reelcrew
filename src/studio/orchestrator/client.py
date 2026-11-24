@@ -170,9 +170,32 @@ class Studio:
     # ------------------------------------------------------------ jobs de capacidades
     async def submit_job(self, job: CapabilityJob) -> str:
         wid = f"job-{job.id.removeprefix('job_')}"
+        # Memo: lo que necesita una lista de jobs sin reproducir su historial
+        memo = {"capability": job.capability, "provider": job.provider or "", "campaign_id": job.campaign_id,
+                "project": job.project, "branch": job.branch, "requested_by": job.requested_by,
+                "template": str(job.params.get("template") or ""),
+                "submitted_at": datetime.now(UTC).isoformat()}
         await self.c.start_workflow(CapabilityJobWorkflow.run, job, id=wid,
-                                    task_queue=get_settings().queue_agents)
+                                    task_queue=get_settings().queue_agents, memo=memo)
         return wid
+
+    async def list_jobs(self, limit: int = 50, campaign_id: str = "") -> list[dict[str, Any]]:
+        """Jobs de capacidades recientes (generación, previews, conformados, renders) desde visibilidad."""
+        rows: list[dict[str, Any]] = []
+        async for wf in self.c.list_workflows('WorkflowType="CapabilityJobWorkflow"', limit=limit):
+            memo = await wf.memo()
+            if campaign_id and memo.get("campaign_id") != campaign_id:
+                continue
+            rows.append({
+                "job": wf.id, "status": WorkflowExecutionStatus(wf.status).name if wf.status else "UNKNOWN",
+                "capability": memo.get("capability", ""), "provider": memo.get("provider", ""),
+                "template": memo.get("template", ""), "campaign_id": memo.get("campaign_id", ""),
+                "project": memo.get("project", ""), "branch": memo.get("branch", ""),
+                "requested_by": memo.get("requested_by", ""),
+                "started_at": wf.start_time.isoformat() if wf.start_time else None,
+                "closed_at": wf.close_time.isoformat() if wf.close_time else None,
+            })
+        return rows
 
     async def get_job(self, job_wid: str, wait_s: float = 0) -> dict:
         """Espera hasta wait_s; si no ha terminado devuelve el estado (el job sigue vivo en Temporal)."""

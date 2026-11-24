@@ -12,7 +12,7 @@ class FakeStudio:
     def __init__(self) -> None:
         self.submitted: list = []
         self.decisions: list = []
-        self.gates = {
+        self.gate_map = {
             "cmp-1:creative-plan:r1": GateInfo(id="cmp-1:creative-plan:r1", kind=GateKind.CREATIVE_PLAN,
                                                title="Plan creativo", campaign_id="cmp-1",
                                                payload={"plan": {"concept": "c"}}),
@@ -32,12 +32,22 @@ class FakeStudio:
         return "cmp-new"
 
     async def gate(self, gate_id):
-        g = self.gates.get(gate_id)
+        g = self.gate_map.get(gate_id)
         if g is None:
             return None
-        hist = [x.model_dump(include={"id", "status", "decided_by", "notes"}) for x in self.gates.values()
+        hist = [x.model_dump(include={"id", "status", "decided_by", "notes"}) for x in self.gate_map.values()
                 if x.series == g.series and x.id != g.id and x.status != "pending"]
         return {**g.model_dump(mode="json"), "history": hist}
+
+    async def gates(self, campaign_id):
+        return [g for g in self.gate_map.values() if g.campaign_id == campaign_id]
+
+    async def list_jobs(self, limit=50, campaign_id=""):
+        return [{"job": "job-1", "status": "RUNNING", "capability": "gen.video", "campaign_id": "cmp-1"}]
+
+    async def get_job(self, job_wid, wait_s=0):
+        return {"job": job_wid, "status": "COMPLETED", "result": {"outputs": [
+            {"layer": "silver", "path": "silver/p/a/x.json", "kind": "json"}]}}
 
     async def approve(self, gate_id, approved, notes, by):
         self.decisions.append((gate_id, approved, notes, by))
@@ -117,5 +127,31 @@ def test_platforms_and_links(client):
     assert set(client.get("/links").json()) == {"temporal", "lakefs", "langfuse", "kitsu"}
 
 
-def test_assets_only_bronze(client):
-    assert client.get("/assets", params={"prefix": "gold/"}).status_code == 400
+def test_assets_only_lake_layers(client):
+    assert client.get("/assets", params={"prefix": "secrets/"}).status_code == 400
+    assert client.get("/assets", params={"prefix": "silver/../x"}).status_code == 400
+    assert client.get("/assets", params={"prefix": "silver/", "branch": "dev"}).status_code == 400
+
+
+def test_inbox_lists_pending_gates_of_all_campaigns(client):
+    rows = client.get("/gates").json()
+    assert {g["id"] for g in rows} == {"cmp-1:creative-plan:r1", "cmp-1--v1--d1:edit:0"}
+    assert all("payload" not in g and g["campaign_title"] == "Vlog" for g in rows)
+    assert len(client.get("/gates", params={"status": "all"}).json()) == 3
+
+
+def test_catalog_endpoints(client):
+    caps = client.get("/capabilities").json()
+    assert caps["gen.video"]["default_provider"] == "comfy-local"
+    assert caps["gen.video"]["providers"]["comfy-local"]["available"] is True
+    t = client.get("/templates").json()
+    assert "txt2img_basic" in t["generation"] and "a-b-c-explainer" in t["overlay"]
+    kit = client.get("/brand-kits").json()[0]
+    assert kit["id"] == "colombianizando" and "files" not in kit["fonts"]
+    ag = {a["name"]: a for a in client.get("/agents").json()}
+    assert ag["story-editor"]["queue"] == "studio-agents" and "medallion" in ag["story-editor"]["mcp"]
+
+
+def test_jobs(client):
+    assert client.get("/jobs").json()[0]["capability"] == "gen.video"
+    assert client.get("/jobs/job-1").json()["status"] == "COMPLETED"

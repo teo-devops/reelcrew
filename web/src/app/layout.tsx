@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Studio · Revisión",
-  description: "Campañas, aprobaciones y agentes en vivo de studio-agents",
+  title: "Studio · Producción",
+  description: "Plataforma de producción de studio-agents: campañas, aprobaciones, jobs, biblioteca y sistema",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

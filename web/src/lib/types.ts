@@ -127,3 +127,110 @@ export interface Links {
   langfuse: string;
   kitsu: string;
 }
+
+/** Gate en la bandeja global (GET /gates): sin payload, con el título de su campaña. */
+export type InboxGate = Omit<Gate, "payload" | "history"> & { campaign_title: string };
+
+export interface Provider {
+  queue: string;
+  activity: string;
+  templates: string;
+  paid: boolean;
+  requires: string[];
+  available: boolean;
+}
+
+export interface Capability {
+  description: string;
+  default_provider: string;
+  overflow: { provider: string; after_s: number } | null;
+  providers: Record<string, Provider>;
+}
+
+export interface TemplateParam {
+  type?: string;
+  default?: unknown;
+  description?: string;
+  [k: string]: unknown;
+}
+
+export interface GenerationTemplate {
+  family: "image" | "video" | "voice" | string;
+  description: string;
+  params: Record<string, TemplateParam>;
+  implementations: string[];
+  preferred_provider: string;
+}
+
+export interface OverlayTemplate {
+  engine: "reelkit" | "hyperframes" | string;
+  description: string;
+  params: Record<string, unknown>;
+  path: string;
+}
+
+export interface Templates {
+  generation: Record<string, GenerationTemplate>;
+  overlay: Record<string, OverlayTemplate>;
+}
+
+export interface BrandKit {
+  id: string;
+  name: string;
+  colors: Record<string, string>;
+  fonts: Record<string, string>;
+  motion: Record<string, number | string>;
+}
+
+export interface Agent {
+  name: string;
+  description: string;
+  tools: string[];
+  skills: string[];
+  queue: string;
+  model: string;
+  mcp: string[];
+  providers: Record<string, string>;
+}
+
+export interface Voice {
+  id: string;
+  version: number;
+  display_name: string;
+  accent: string;
+  owner: string;
+  lexicon_terms: number;
+  error: string;
+}
+
+/** Estado de Temporal de un job o de una campaña. */
+export type ExecStatus = "RUNNING" | "COMPLETED" | "FAILED" | "CANCELED" | "TERMINATED" | "TIMED_OUT" | "CONTINUED_AS_NEW" | string;
+
+export interface JobRow {
+  job: string;
+  status: ExecStatus;
+  capability: string;
+  provider: string;
+  template: string;
+  campaign_id: string;
+  project: string;
+  branch: string;
+  requested_by: string;
+  started_at: string | null;
+  closed_at: string | null;
+}
+
+export interface JobDetail {
+  job: string;
+  status: ExecStatus;
+  error?: string;
+  hint?: string;
+  result?: { job_id: string; capability: string; provider: string; ok: boolean; outputs: AssetRef[]; detail: Record<string, unknown> };
+}
+
+export interface LakeAsset {
+  path: string;
+  kind: string;
+  layer: "bronze" | "silver" | "gold";
+  branch: string;
+}

@@ -36,8 +36,17 @@
   --color-status-rejected-bg: #f6e8f5;
   --color-status-rejected-fg: #8b2a86;
 
+  /* Capas del lago (medallion): fondo + texto, siempre en pareja y siempre con su nombre */
+  --color-layer-bronze-bg: #f6ebe1;
+  --color-layer-bronze-fg: #7a4419;
+  --color-layer-silver-bg: #eceff3;
+  --color-layer-silver-fg: #424a57;
+  --color-layer-gold-bg: #fbf1cf;
+  --color-layer-gold-fg: #74560a;
+
   /* Maquetación */
   --layout-max: 1280px;      /* ancho máximo del contenido */
+  --layout-nav: 232px;       /* barra lateral de navegación */
   --layout-aside: 360px;     /* columna lateral (actividad en vivo) */
 
   /* Forma */
