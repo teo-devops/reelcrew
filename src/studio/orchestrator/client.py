@@ -210,3 +210,39 @@ class Studio:
             desc = await h.describe()
             return {"job": job_wid, "status": WorkflowExecutionStatus(desc.status).name,
                     "hint": "Sigue en cola o ejecutándose; vuelve a consultar con get_job."}
+
+    # ------------------------------------------------------------ laboratorio de voz (lotes A/B)
+    async def start_voice_batch(self, inp: Any) -> str:
+        """Lanza un VoiceBatchWorkflow (studio.voice.takes.BatchInput). Devuelve su workflow id."""
+        from studio.orchestrator.voice_batch import VoiceBatchWorkflow
+
+        wid = f"vbatch-{inp.voice_id}-{inp.batch_id}"
+        memo = {"voice_id": inp.voice_id, "version": inp.version, "batch_id": inp.batch_id,
+                "branch": inp.branch, "requested_by": inp.requested_by, "takes": len(inp.takes),
+                "text": inp.text[:120], "submitted_at": datetime.now(UTC).isoformat()}
+        await self.c.start_workflow(VoiceBatchWorkflow.run, inp, id=wid,
+                                    task_queue=get_settings().queue_agents, memo=memo)
+        return wid
+
+    async def voice_batches(self, voice_id: str, limit: int = 30) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        query = f'WorkflowType="VoiceBatchWorkflow" AND WorkflowId STARTS_WITH "vbatch-{voice_id}-"'
+        async for wf in self.c.list_workflows(query, limit=limit):
+            memo = await wf.memo()
+            rows.append({**memo, "workflow_id": wf.id,
+                         "status": WorkflowExecutionStatus(wf.status).name if wf.status else "UNKNOWN",
+                         "started_at": wf.start_time.isoformat() if wf.start_time else None})
+        return rows
+
+    async def voice_batch(self, voice_id: str, batch_id: str) -> dict[str, Any]:
+        """Estado en vivo del lote (query) o su resultado si ya terminó."""
+        from studio.orchestrator.voice_batch import VoiceBatchWorkflow
+        from studio.voice.takes import BatchSnapshot
+
+        h = self.c.get_workflow_handle(f"vbatch-{voice_id}-{batch_id}", result_type=BatchSnapshot)
+        desc = await h.describe()
+        if desc.status == WorkflowExecutionStatus.RUNNING:
+            snap = await h.query(VoiceBatchWorkflow.snapshot)
+        else:
+            snap = await h.result()
+        return snap.model_dump(mode="json") if snap is not None else {}

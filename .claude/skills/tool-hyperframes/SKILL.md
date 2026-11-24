@@ -24,7 +24,9 @@ Donde las skills upstream digan `<SKILLS>/hyperframes/...`, `<SKILLS>` es `tool-
 - **Raíz transparente**: el overlay va encima del vídeo base; nunca incluyas el vídeo base en el
   proyecto HyperFrames ni música si la pieza no la pide.
 - Render con alfa: `npx hyperframes render --format mov` (o `webm`); nada de `--resolution 4k` (sin alfa).
-- Colores, fuentes y tiempos del brand kit (`config/brand/<marca>.yaml`), zonas de
+- Colores, fuentes y tiempos del brand kit fijado, **solo** vía `var(--brand-color-*)`, `var(--brand-font-*)` y
+  `var(--brand-motion-*)`: pasa `brand="<id>@<versión>"` a `render_overlay` y el worker copia `brand.css` y las
+  tipografías al proyecto y lo enlaza desde `index.html` (`capabilities.brand_css` para verlo antes). Zonas de
   `motion-graphics-overlay` (cara, UI, subtítulos).
 - El proyecto vive en `workflows/hyperframes/<plantilla>/` (plantilla aprobada) o se genera en el job;
   el overlay resultante va a `silver/{campaign}/{deliverable}/gfx/overlay_hf_v{n}.mov`.

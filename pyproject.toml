@@ -3,6 +3,8 @@ name = "studio-agents"
 version = "0.1.0"
 description = "Plataforma multi-agente para dirección, control y edición de vídeo y contenido social"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
   "claude-agent-sdk>=0.2",
@@ -21,6 +23,7 @@ dependencies = [
   "opentimelineio>=0.17",
   "ag-ui-protocol>=1.0",
   "num2words>=0.5.13",          # guiones de voz: números a palabras (studio.voice.script)
+  "python-multipart>=0.0.20",   # subidas multipart (voces, marcas) en la API
 ]
 
 [project.optional-dependencies]

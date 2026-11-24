@@ -60,9 +60,34 @@ def render_overlay_reelkit(job: CapabilityJob) -> CapabilityResult:
                             ok=True, outputs=[ref], detail=detail)
 
 
+def _inject_brand(proj: Path, ref: object, store: MediaStore, work: Path) -> None:
+    """Copia brand.css y las tipografías del kit fijado al proyecto y lo enlaza desde index.html.
+    Las plantillas usan var(--brand-*): el kit cambia sin tocar la plantilla."""
+    from studio.brand.css import brand_css
+    from studio.brand.library import asset_ref, load_kit
+    from studio.gfx.brand import parse_ref
+
+    kit_id, version = parse_ref(ref)
+    kit = load_kit(kit_id, version or None, store)
+    fonts = proj / "fonts"
+    for f in kit.font_files:
+        if f.file and kit.version:
+            fonts.mkdir(exist_ok=True)
+            store.get_file(asset_ref(kit, "fonts", f.file), fonts / f.file)
+    (proj / "brand.css").write_text(brand_css(kit), encoding="utf-8")
+    index = proj / "index.html"
+    if index.exists():
+        html = index.read_text(encoding="utf-8")
+        if "brand.css" not in html:
+            link = '<link rel="stylesheet" href="brand.css">'
+            html = html.replace("</head>", f"  {link}\n</head>", 1) if "</head>" in html else link + "\n" + html
+            index.write_text(html, encoding="utf-8")
+
+
 @activity.defn
 def render_overlay_hyperframes(job: CapabilityJob) -> CapabilityResult:
-    """params: project (carpeta en workflows/hyperframes/ o ruta lakeFS de un .zip), out_path, format (mov|webm).
+    """params: project (carpeta en workflows/hyperframes/ o ruta lakeFS de un .zip), out_path, format (mov|webm),
+    brand ({id, version} o "id@N": inyecta brand.css y las tipografías del kit).
 
     El proyecto debe tener raíz transparente y lienzo 1080x1920 (skill tool-hyperframes)."""
     p = job.params
@@ -81,6 +106,8 @@ def render_overlay_hyperframes(job: CapabilityJob) -> CapabilityResult:
             shutil.copytree(repo_dir, proj)
         else:
             shutil.unpack_archive(str(_get(store, src, job.branch, work)), proj)
+        if p.get("brand"):
+            _inject_brand(proj, p["brand"], store, work)
         out = work / f"overlay.{fmt}"
         activity.heartbeat("render")
         r = subprocess.run([cli, "render", str(proj), "--format", fmt, "--fps", str(p.get("fps", 30)),

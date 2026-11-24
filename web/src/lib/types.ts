@@ -10,7 +10,7 @@ export interface AssetRef {
   path: string;
   branch?: string;
   kind: string;
-  url?: string; // presignada, la añade la API para vídeo/imagen
+  url?: string; // presignada (1 h), la añade la API para reproducir o descargar
 }
 
 export interface VideoTopic {
@@ -174,12 +174,76 @@ export interface Templates {
   overlay: Record<string, OverlayTemplate>;
 }
 
+export interface BrandSource {
+  type: "manual" | "seed" | "dtcg" | "url" | "figma" | string;
+  url: string;
+  license: string;
+  imported_at: string;
+  by: string;
+}
+
+/** Fila de la lista de kits (última versión; 0 = semilla de config/brand sin publicar). */
 export interface BrandKit {
   id: string;
   name: string;
+  version: number;
+  versions: number[];
+  description: string;
   colors: Record<string, string>;
   fonts: Record<string, string>;
-  motion: Record<string, number | string>;
+  motion: Record<string, number>;
+  source: BrandSource;
+  logos: number;
+}
+
+export interface FontFile {
+  family: string;
+  weight: number;
+  style: string;
+  file: string;
+  license: string;
+  source: string;
+}
+
+export interface BrandChecks {
+  contrast: { fg: string; bg: string; ratio: number; min: number; ok: boolean }[];
+  colorblind: { simulation: string; pair: string[]; distance: number; ok: boolean }[];
+  warnings: string[];
+}
+
+/** Kit completo (ficha y editor). */
+export interface BrandKitDetail {
+  id: string;
+  name: string;
+  version: number;
+  versions: number[];
+  description: string;
+  colors: Record<string, string>;
+  fonts: Record<string, string>;
+  font_files: FontFile[];
+  logos: { variant: string; file: string }[];
+  motion: Record<string, number>;
+  overlay: Record<string, unknown>;
+  audio: Record<string, unknown>;
+  generation: Record<string, string>;
+  consistency_anchors: string[];
+  source: BrandSource;
+  checks: BrandChecks;
+  logo_files: { variant: string; file: string; asset: AssetRef }[];
+  font_assets: (FontFile & { asset: AssetRef })[];
+}
+
+export interface BrandImport {
+  kit: Partial<Pick<BrandKitDetail, "colors" | "fonts" | "motion" | "overlay" | "audio" | "generation" | "consistency_anchors" | "name" | "description">>;
+  mapping: Record<string, string>;
+  unmapped: { path: string; type: string | null; value: unknown }[];
+  missing: string[];
+  tokens: number;
+  source: string;
+  kind?: "tokens" | "page";
+  logos?: string[];
+  suggested_name?: string;
+  url?: string;
 }
 
 export interface Agent {
@@ -201,6 +265,89 @@ export interface Voice {
   owner: string;
   lexicon_terms: number;
   error: string;
+}
+
+/** Función dramática de un bloque de voz: decide el preset de expresividad. */
+export type VoiceFunction = "hook" | "desarrollo" | "cierre";
+export const VOICE_FUNCTIONS: VoiceFunction[] = ["hook", "desarrollo", "cierre"];
+export type VoiceParam = "exaggeration" | "cfg_weight" | "temperature";
+export type VoicePreset = Record<VoiceParam, number>;
+
+export interface VoiceVersion {
+  version: number;
+  display_name: string;
+  accent: string;
+  language: string;
+  owner: string;
+  notes: string;
+  lexicon: Record<string, string>;
+  presets: Record<VoiceFunction, VoicePreset>;
+  custom_presets: Partial<Record<VoiceFunction, Partial<VoicePreset>>>;
+  model: string;
+  consent: boolean;
+  reference: AssetRef;
+  consent_file: AssetRef;
+}
+
+export interface VoiceDetail {
+  id: string;
+  latest: number;
+  versions: VoiceVersion[];
+  revoked: { by: string; reason: string; at: string } | null;
+}
+
+export interface VoiceBatchRow {
+  workflow_id: string;
+  batch_id: string;
+  version: number;
+  status: ExecStatus;
+  takes: number;
+  text: string;
+  requested_by: string;
+  started_at: string | null;
+}
+
+export interface TakeQa {
+  duration_s?: number;
+  wer?: number;
+  long_gaps_s?: number[];
+  heard?: string;
+  lufs?: number | null;
+  true_peak_dbtp?: number | null;
+  duration_ratio?: number;
+  passed?: boolean;
+}
+
+export interface Take {
+  take_id: string;
+  seed: number;
+  overrides: Partial<VoicePreset>;
+  status: "pending" | "generating" | "measuring" | "done" | "failed";
+  tts_job: string;
+  qa_job: string;
+  audio_path: string;
+  audio?: AssetRef;
+  qa: TakeQa;
+  error: string;
+  rating: { stars?: number; favorite?: boolean; notes?: string };
+}
+
+export interface VoiceBatch {
+  batch_id: string;
+  voice_id: string;
+  version: number;
+  text: string;
+  status: "running" | "done";
+  branch?: string;
+  takes: Take[];
+}
+
+export interface VoiceDraft {
+  lexicon: Record<string, string>;
+  presets: Partial<Record<VoiceFunction, Partial<VoicePreset>>>;
+  notes: string;
+  base_version: number;
+  saved: boolean;
 }
 
 /** Estado de Temporal de un job o de una campaña. */
@@ -252,4 +399,77 @@ export interface HealthReport {
   duration_ms: number;
   counts: Record<HealthStatus, number>;
   checks: HealthCheck[];
+}
+
+/** Playground (GET /playground/sessions). */
+export interface PlaygroundSessionRow {
+  sid: string;
+  title: string;
+  owner: string;
+  created: string;
+  runs: number;
+  mockups: number;
+  archived: boolean;
+}
+
+export interface PlaygroundRun {
+  run_id: string;
+  kind: "template" | "voice";
+  capability: string;
+  template: string;
+  params: Record<string, unknown>;
+  seeds: number[];
+  provider: string;
+  brand: string;
+  jobs: string[];
+  job_views: JobDetail[];
+  created: string;
+  by: string;
+  note: string;
+  promoted: { campaign_id: string; video_id: string; paths: string[]; by: string; at: string }[];
+}
+
+export interface PlaygroundMockup {
+  mockup_id: string;
+  platform: string;
+  base_path: string;
+  overlay_path: string;
+  job: string;
+  out_path: string;
+  created: string;
+  job_view: JobDetail | null;
+}
+
+export interface PlaygroundSession {
+  sid: string;
+  title: string;
+  owner: string;
+  created: string;
+  archived: boolean;
+  branch: string;
+  runs: PlaygroundRun[];
+  mockups: PlaygroundMockup[];
+}
+
+/** Marco de una red para el mockup (GET /platforms/{id}/mockup), en píxeles de su resolución. */
+export interface MockupSpec {
+  platform: string;
+  aspect: string;
+  width: number;
+  height: number;
+  zones: { id: string; label: string; x: number; y: number; w: number; h: number }[];
+}
+
+export interface PlaygroundRunRequest {
+  kind: "template" | "voice";
+  template?: string;
+  params: Record<string, unknown>;
+  input_assets?: Record<string, string>;
+  seeds: number[];
+  provider?: string | null;
+  confirm_paid?: boolean;
+  brand?: string;
+  voice_id?: string;
+  function?: string;
+  note?: string;
 }

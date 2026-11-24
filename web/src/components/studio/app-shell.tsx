@@ -8,6 +8,7 @@ import {
   Cpu,
   Database,
   ExternalLink,
+  FlaskConical,
   LayoutDashboard,
   Layers,
   type LucideIcon,
@@ -35,6 +36,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: "/campaigns", label: "Campañas", icon: Clapperboard },
       { href: "/approvals", label: "Aprobaciones", icon: CircleCheckBig, badge: "approvals" },
       { href: "/jobs", label: "Jobs", icon: Workflow },
+      { href: "/playground", label: "Playground", icon: FlaskConical },
     ],
   },
   {

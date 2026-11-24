@@ -35,6 +35,14 @@
   --color-layer-silver-fg: var(--color-layer-silver-fg);
   --color-layer-gold-bg: var(--color-layer-gold-bg);
   --color-layer-gold-fg: var(--color-layer-gold-fg);
+  --color-media: var(--color-media);
+  --color-on-media: var(--color-on-media);
+  --color-waveform: var(--color-waveform);
+  --color-waveform-played: var(--color-waveform-played);
+  --color-scrim: var(--color-scrim);
+  --color-on-scrim: var(--color-on-scrim);
+  --color-safe-zone: var(--color-safe-zone);
+  --color-safe-zone-line: var(--color-safe-zone-line);
 
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);

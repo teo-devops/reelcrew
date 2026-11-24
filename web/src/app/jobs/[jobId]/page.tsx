@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { use } from "react";
 import { AppShell } from "@/components/studio/app-shell";
-import { LayerBadge } from "@/components/studio/layer-badge";
+import { MediaPreview } from "@/components/studio/media-preview";
 import { PageHeader, Section } from "@/components/studio/page-header";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
 import { StatusBadge } from "@/components/studio/status-badge";
@@ -54,22 +54,8 @@ export default function JobPage({ params }: { params: Promise<{ jobId: string }>
                   <ul className="flex flex-col gap-4">
                     {res.outputs.map((o) => (
                       <li key={o.path}>
-                        <Card className="flex flex-col gap-3 p-4">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <LayerBadge layer={o.layer} />
-                            <span className="font-mono text-caption text-text-muted break-all">
-                              {o.branch ? `${o.branch}/` : ""}
-                              {o.path}
-                            </span>
-                          </div>
-                          {o.url && o.kind === "video" && (
-                            <video controls preload="metadata" src={o.url} className="max-h-96 w-auto rounded-md border border-border" />
-                          )}
-                          {o.url && o.kind === "image" && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={o.url} alt={`Vista previa de ${o.path}`} className="max-h-96 w-auto rounded-md border border-border" />
-                          )}
-                          {o.url && o.kind === "audio" && <audio controls preload="metadata" src={o.url} className="w-full" />}
+                        <Card className="p-4">
+                          <MediaPreview asset={o} showLayer />
                         </Card>
                       </li>
                     ))}

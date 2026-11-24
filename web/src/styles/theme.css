@@ -44,10 +44,22 @@
   --color-layer-gold-bg: #fbf1cf;
   --color-layer-gold-fg: #74560a;
 
+  /* Media: lienzos de audio y vídeo (espectrograma, forma de onda, mockups) y velo de visores */
+  --color-media: #0b0d12;
+  --color-on-media: #e8ebf0;
+  --color-waveform: #9aa6b8;
+  --color-waveform-played: #2f5fd0;
+  --color-scrim: rgb(10 12 16 / 0.85);
+  --color-on-scrim: #ffffff;
+  /* Safe zones de plataforma (zonas tapadas por la interfaz de la red) */
+  --color-safe-zone: rgb(180 35 24 / 0.28);
+  --color-safe-zone-line: #b42318;
+
   /* Maquetación */
   --layout-max: 1280px;      /* ancho máximo del contenido */
   --layout-nav: 232px;       /* barra lateral de navegación */
   --layout-aside: 360px;     /* columna lateral (actividad en vivo) */
+  --layout-mockup: 300px;    /* ancho del marco de móvil del playground */
 
   /* Forma */
   --radius-sm: 4px;

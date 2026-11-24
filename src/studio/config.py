@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     s3_access_key: str = "studio"
     s3_secret_key: str = "studio-secret"
     lakefs_endpoint: str = "http://localhost:8000"
+    # Endpoint con el que el NAVEGADOR llega a lakeFS (URLs firmadas para ver/escuchar). Vacío = lakefs_endpoint.
+    # En un clúster el interno (http://lakefs:8000) no resuelve fuera: pon aquí el público (ingress o puerto).
+    lakefs_public_endpoint: str = ""
     lakefs_access_key: str = "AKIAIOSFOLQUICKSTART"
     lakefs_secret_key: str = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
     lakefs_repo: str = "media"
@@ -62,6 +65,11 @@ class Settings(BaseSettings):
     runpod_endpoint_image: str = ""              # id del endpoint serverless worker-comfyui para imagen
     runpod_endpoint_video: str = ""              # id del endpoint serverless worker-comfyui para vídeo
     runpod_endpoint_voice: str = ""              # id del endpoint serverless worker-comfyui para voz
+
+    # Importar marcas desde internet (web → Marca): hosts permitidos separados por comas; vacío = cualquier
+    # host público (nunca IPs privadas, loopback ni metadatos). Figma: token personal solo si se importa por API.
+    brand_import_hosts: str = ""
+    figma_token: str = ""
     runpod_base_url: str = "https://api.runpod.ai/v2"
     # --- Grafismo ---
     gfx_html_enabled: bool = False               # hay worker gfx-html (HyperFrames): ofrece ese proveedor

@@ -63,7 +63,9 @@ Un solo servidor sin Kubernetes también vale para empezar: `infra/compose` (tod
    - **Temporal Cloud**: `STUDIO_TEMPORAL_ADDRESS`, `STUDIO_TEMPORAL_NAMESPACE`, `STUDIO_TEMPORAL_API_KEY`.
    - **Tu Temporal** expuesto con un ingress gRPC y mTLS: `STUDIO_TEMPORAL_TLS=true`,
      `STUDIO_TEMPORAL_TLS_CERT` / `_KEY` / `_CA`. Admiten una ruta o el PEM directamente.
-2. Expón lakeFS por HTTPS (ingress) para que las GPUs suban sus resultados.
+2. Expón lakeFS por HTTPS (ingress) para que las GPUs suban sus resultados. Pon esa URL en
+   `STUDIO_LAKEFS_PUBLIC_ENDPOINT`: con ella se firman las URLs con las que la web reproduce audio, vídeo
+   e imágenes. El endpoint interno (`http://lakefs...svc`) no resuelve desde el navegador.
 3. En cada máquina GPU de la oficina: `infra/gpu-box` con esas variables (ver su README).
 4. Desborde: si la GPU de la oficina está ocupada o apagada, los jobs pasan a la nube tras unos minutos.
    Configúralo con `overflow` en `config/capabilities.yaml` y `STUDIO_RUNPOD_*`.

@@ -18,12 +18,15 @@ from pydantic import BaseModel
 from studio import telemetry
 from studio.activity_feed import CHANNEL
 from studio.agui import gates_event, state_snapshot, to_agui
+from studio.api.deps import kind_of as _kind
+from studio.api.deps import not_found as _not_found
+from studio.api.deps import state, studio
+from studio.api.deps import with_preview_urls as _with_preview_urls
 from studio.config import get_settings
-from studio.models import AssetRef, Brief
+from studio.models import Brief
 from studio.platforms import capabilities, platforms, provider_available, routing
 
 log = logging.getLogger("studio.api")
-state: dict[str, Any] = {}
 SNAPSHOT_EVERY_S = 10
 SHUTDOWN_GRACE_S = 5   # segundos para cerrar conexiones abiertas (SSE) al parar
 
@@ -40,10 +43,6 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Studio Agents API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in get_settings().web_origins.split(",") if o],
                    allow_methods=["*"], allow_headers=["*"])
-
-
-def studio() -> Any:
-    return state["studio"]
 
 
 class Decision(BaseModel):
@@ -94,10 +93,6 @@ async def list_assets(prefix: str = Query("bronze/", description="prefijo: bronz
     return [{"path": p, "kind": _kind(p), "layer": p.split("/", 1)[0], "branch": ref} for p in paths]
 
 
-def _kind(path: str) -> str:
-    ext = path.rsplit(".", 1)[-1].lower()
-    return {"mov": "video", "mp4": "video", "mxf": "video", "wav": "audio", "mp3": "audio",
-            "jpg": "image", "png": "image", "exr": "image"}.get(ext, "other")
 
 
 # ------------------------------------------------------------------ catálogo (solo lectura, desde config/)
@@ -123,17 +118,6 @@ async def list_all_templates() -> dict:
     return {"generation": list_templates(), "overlay": list_overlay_templates()}
 
 
-@app.get("/brand-kits")
-async def brand_kits() -> list[dict]:
-    """Brand kits de config/brand (colores, tipografías, movimiento). Sin rutas de fichero del servidor."""
-    import yaml
-    out = []
-    for f in sorted((get_settings().repo_root / "config" / "brand").glob("*.yaml")):
-        kit = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-        fonts = {k: v for k, v in (kit.get("fonts") or {}).items() if k != "files"}
-        out.append({"id": f.stem, "name": kit.get("name", f.stem), "colors": kit.get("colors", {}),
-                    "fonts": fonts, "motion": kit.get("motion", {})})
-    return out
 
 
 def _frontmatter(text: str) -> dict[str, Any]:
@@ -254,12 +238,25 @@ async def submit(brief: Brief) -> dict:
             raise HTTPException(422, f"generation_providers: '{prov}' no es un proveedor de '{cap}'")
         if not provider_available(spec):
             raise HTTPException(422, f"generation_providers: '{prov}' no está configurado en esta instalación")
+    if brief.brand and brief.brand != "default":
+        brief = brief.model_copy(update={"brand_version": await asyncio.to_thread(_pin_brand, brief)})
     return {"campaign_id": await studio().submit(brief)}
 
 
-def _not_found(e: Exception) -> bool:
-    from temporalio.service import RPCError, RPCStatusCode
-    return isinstance(e, RPCError) and e.status == RPCStatusCode.NOT_FOUND
+def _pin_brand(brief: Brief) -> int:
+    """El kit existe y la campaña queda fijada a una versión (la última si no se pidió una)."""
+    from studio.api.routers.brand import _store_or_none
+    from studio.brand.library import list_kits, versions
+
+    s = _store_or_none()
+    if brief.brand not in list_kits(s):
+        raise HTTPException(422, f"El brand kit '{brief.brand}' no existe (web → Marca)")
+    vs = versions(s, brief.brand) if s is not None else []
+    if brief.brand_version and brief.brand_version not in vs:
+        raise HTTPException(422, f"El brand kit '{brief.brand}' no tiene la versión {brief.brand_version}")
+    return brief.brand_version or (vs[-1] if vs else 0)
+
+
 
 
 @app.get("/campaigns/{campaign_id}")
@@ -295,22 +292,6 @@ async def inbox(status: str = Query("pending", pattern="^(pending|all)$")) -> li
     return [g for gs in await asyncio.gather(*(of(c) for c in rows)) for g in gs]
 
 
-def _with_preview_urls(payload: Any) -> Any:
-    """Añade `url` (presignada) a los outputs de vídeo/imagen para poder verlos en la web."""
-    def walk(x: Any) -> Any:
-        if isinstance(x, dict):
-            x = {k: walk(v) for k, v in x.items()}
-            if {"layer", "path"} <= x.keys() and x.get("kind") in ("video", "image"):
-                try:
-                    from studio.medallion.store import MediaStore
-                    x["url"] = MediaStore().presigned_url(AssetRef.model_validate(x))
-                except Exception:  # noqa: BLE001 - sin lakeFS se muestra solo la ruta
-                    pass
-            return x
-        if isinstance(x, list):
-            return [walk(v) for v in x]
-        return x
-    return walk(payload)
 
 
 @app.get("/gates/{gate_id}")
@@ -392,6 +373,12 @@ async def activity(campaign_id: str, request: Request) -> StreamingResponse:
 
     return StreamingResponse(stream(), media_type=encoder.get_content_type(),
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ------------------------------------------------------------------ estudio de voz, marcas y playground
+from studio.api.routers import register_routers  # noqa: E402 - después de crear la app
+
+register_routers(app)
 
 
 def run() -> None:

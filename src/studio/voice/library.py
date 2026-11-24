@@ -6,6 +6,9 @@
 
 Sin consentimiento registrado no se genera con esa voz. Una referencia nueva es una versión nueva:
 lo ya generado sigue apuntando a la versión con la que se hizo.
+
+Revocar una voz no borra nada (bronze es inmutable): añade `bronze/_voices/<voice_id>/revoked.yaml` y desde
+ese momento no se genera con ninguna de sus versiones.
 """
 
 from __future__ import annotations
@@ -89,11 +92,88 @@ def load_voice(voice_id: str, store: MediaStore | None = None, version: int | No
     profile = VoiceProfile(**{**data, "voice_id": voice_id, "version": v})
     if not store.exists(profile.consent_path(), _main()):
         raise PermissionError(f"La voz '{voice_id}' v{v} no tiene consentimiento registrado: no se genera")
+    if (rev := revocation(voice_id, store)) is not None:
+        raise PermissionError(f"La voz '{voice_id}' está revocada desde {rev.get('at', '?')} "
+                              f"por {rev.get('by', '?')}: {rev.get('reason', '')}")
     return profile
 
 
+def _revoked_path(voice_id: str) -> str:
+    return f"{Layer.BRONZE}/_voices/{voice_id}/revoked.yaml"
+
+
+def _read_yaml(store: MediaStore, path: str) -> dict[str, Any]:
+    with tempfile.TemporaryDirectory() as tmp:
+        ref = AssetRef(layer=Layer.BRONZE, path=path, branch=_main(), kind="other")
+        return yaml.safe_load(store.get_file(ref, Path(tmp) / "f.yaml").read_text("utf-8")) or {}
+
+
+def revocation(voice_id: str, store: MediaStore) -> dict[str, Any] | None:
+    """Datos de la revocación (quién, cuándo, por qué) o None si la voz se puede usar."""
+    path = _revoked_path(voice_id)
+    return _read_yaml(store, path) if store.exists(path, _main()) else None
+
+
+def read_profile(voice_id: str, version: int, store: MediaStore) -> VoiceProfile:
+    """Perfil tal cual está guardado, sin comprobar consentimiento ni revocación (para mostrarlo)."""
+    data = _read_yaml(store, voice_path(voice_id, version, "voice.yaml"))
+    return VoiceProfile(**{**data, "voice_id": voice_id, "version": version})
+
+
+def revoke(voice_id: str, by: str, reason: str, store: MediaStore | None = None) -> dict[str, Any]:
+    """Revoca la voz (todas sus versiones). Solo añade un fichero: lo generado antes queda trazado."""
+    from datetime import UTC, datetime
+
+    store = store or MediaStore()
+    if not versions(store, voice_id):
+        raise KeyError(f"La voz '{voice_id}' no está en la biblioteca")
+    if revocation(voice_id, store) is not None:
+        raise FileExistsError(f"La voz '{voice_id}' ya está revocada")
+    if not reason.strip():
+        raise ValueError("Indica el motivo de la revocación")
+    data = {"by": by, "reason": reason.strip(), "at": datetime.now(UTC).isoformat(timespec="seconds")}
+    with tempfile.TemporaryDirectory() as tmp:
+        y = Path(tmp) / "revoked.yaml"
+        y.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        store.put_file(y, _revoked_path(voice_id), _main(), "other")
+    store.commit(_main(), f"voz {voice_id} revocada por {by}", {"voice_id": voice_id, "revoked": "true"})
+    return data
+
+
+def new_version(voice_id: str, *, by: str, reference: Path | None = None, lexicon: dict[str, str] | None = None,
+                presets: dict[str, dict[str, float]] | None = None, notes: str | None = None,
+                store: MediaStore | None = None) -> VoiceProfile:
+    """Versión nueva a partir de la última: cambia lo que se pase y copia el resto (referencia y
+    consentimiento incluidos). El consentimiento sigue siendo el firmado por el dueño."""
+    store = store or MediaStore()
+    current = load_voice(voice_id, store)     # falla si está revocada o sin consentimiento
+    for fn, values in (presets or {}).items():
+        if fn not in DEFAULT_PRESETS:
+            raise ValueError(f"Preset de función desconocida '{fn}'. Usa una de {list(FUNCTIONS)}")
+        bad = set(values) - set(DEFAULT_PRESETS[fn])
+        if bad:
+            raise ValueError(f"Parámetros desconocidos en el preset '{fn}': {sorted(bad)}")
+    update: dict[str, Any] = {}
+    if lexicon is not None:
+        update["lexicon"] = lexicon
+    if presets is not None:
+        update["presets"] = presets
+    if notes is not None:
+        update["notes"] = notes
+    profile = current.model_copy(update=update)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        ref = reference or store.get_file(
+            AssetRef(layer=Layer.BRONZE, path=current.reference_path(), branch=_main(), kind="audio"),
+            work / "reference.wav")
+        consent = store.get_file(
+            AssetRef(layer=Layer.BRONZE, path=current.consent_path(), branch=_main(), kind="other"),
+            work / current.consent_file)
+        return register_voice(profile, ref, consent, store, by=by)
+
+
 def register_voice(profile: VoiceProfile, reference: Path, consent: Path,
-                   store: MediaStore | None = None) -> VoiceProfile:
+                   store: MediaStore | None = None, by: str = "") -> VoiceProfile:
     """Sube una versión nueva de la voz a bronze (rama main) y la confirma en lakeFS."""
     if not VOICE_ID.match(profile.voice_id):
         raise ValueError(f"voice_id inválido '{profile.voice_id}' (minúsculas, números y guiones)")
@@ -112,5 +192,5 @@ def register_voice(profile: VoiceProfile, reference: Path, consent: Path,
                                     sort_keys=False), encoding="utf-8")
         store.put_file(y, voice_path(profile.voice_id, profile.version, "voice.yaml"), main, "other")
     store.commit(main, f"voz {profile.voice_id} v{profile.version} (dueño: {profile.owner})",
-                 {"voice_id": profile.voice_id, "version": str(profile.version)})
+                 {"voice_id": profile.voice_id, "version": str(profile.version), "by": by or profile.owner})
     return profile
