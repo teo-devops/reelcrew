@@ -111,6 +111,9 @@ def build_options(role: RoleDef, output_schema: dict[str, Any] | None,
         mcp_servers=mcp,
         max_turns=s.max_turns_per_task,
         max_budget_usd=s.max_budget_usd_per_task,
+        # Un mensaje del CLI puede llevar imágenes en base64 (hojas de contacto, fotogramas): el tope por
+        # defecto del SDK (1 MB) tumbaba la tarea entera con CLIJSONDecodeError.
+        max_buffer_size=32 * 1024 * 1024,
         # Telemetría del CLI: hereda la traza de la activity (TRACEPARENT) y la etiqueta con campaña/rol.
         # Plataforma de Claude (Anthropic / Bedrock / Vertex) + telemetría etiquetada con campaña y rol.
         env={**llm.llm_env(), **telemetry.agent_env({"studio.role": role.name, **(trace_attrs or {})})},

@@ -49,12 +49,16 @@ def extract_audio(src: Path, dst: Path) -> Path:
     return dst
 
 
-def contact_sheet(src: Path, dst: Path, every_s: float = 2.0, cols: int = 6) -> Path:
-    """Hoja de contactos: permite a un agente multimodal revisar un clip con una sola imagen."""
+def contact_sheet(src: Path, dst: Path, every_s: float = 2.0, cols: int = 6, tile_px: int = 256) -> Path:
+    """Hoja de contactos: permite a un agente multimodal revisar un clip con una sola imagen.
+    Cada miniatura cabe en tile_px x tile_px (vertical u horizontal): la hoja queda por debajo del tamaño al
+    que Claude reduce las imágenes (~1568 px) y pesa poco (un vertical a 320 px de ancho daba 1920x3408 y
+    ~370 KB, que en base64 desbordaba el mensaje del agente)."""
     dst.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         ["ffmpeg", "-y", "-i", str(src), "-vf",
-         f"fps=1/{every_s},scale=320:-2,tile={cols}x{cols}", "-frames:v", "1", str(dst)],
+         f"fps=1/{every_s},scale={tile_px}:{tile_px}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+         f"tile={cols}x{cols}", "-frames:v", "1", "-q:v", "4", str(dst)],
         check=True, capture_output=True,
     )
     return dst

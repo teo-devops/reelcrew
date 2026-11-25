@@ -200,3 +200,21 @@ def test_every_generation_template_has_a_distinct_label():
     labels = [v["label"] for v in t.values()]
     assert all(lab != name for name, lab in zip(t, labels, strict=True)), "plantilla sin label en su manifest.yaml"
     assert len(set(labels)) == len(labels), "dos plantillas con la misma etiqueta"
+
+
+def test_contact_sheet_fits_what_the_agent_can_read(tmp_path: Path):
+    """Un vertical 1080x1920 daba una hoja de 1920x3408 que desbordaba el mensaje del agente."""
+    from studio.medallion.media import contact_sheet
+    src = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=25:duration=80",
+                    "-c:v", "libx264", "-preset", "ultrafast", str(src)], check=True)
+    out = contact_sheet(src, tmp_path / "contact.jpg")
+    w, h = (int(x) for x in subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of",
+                                             "csv=p=0", str(out)], capture_output=True, text=True).stdout.split(","))
+    assert max(w, h) <= 1568 and out.stat().st_size < 400_000
+
+
+def test_agents_accept_large_messages():
+    from studio.agents.registry import get_role
+    from studio.agents.runtime import build_options
+    assert build_options(get_role("creative-director"), None).max_buffer_size >= 16 * 1024 * 1024
