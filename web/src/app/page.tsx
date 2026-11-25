@@ -98,9 +98,9 @@ export default function OverviewPage() {
           ) : campaigns.error && !campaigns.data ? (
             <ErrorState title="No se pudieron cargar las campañas" message={campaigns.error.message} onRetry={campaigns.retry} />
           ) : running.length === 0 ? (
-            <EmptyState message="Ninguna campaña en marcha.">
+            <EmptyState message="Ninguna campaña en marcha. Si es tu primera vez, «Empezar» te guía paso a paso.">
               <Button asChild variant="secondary">
-                <Link href="/campaigns/new">Nueva campaña</Link>
+                <Link href="/start">Empezar</Link>
               </Button>
             </EmptyState>
           ) : (

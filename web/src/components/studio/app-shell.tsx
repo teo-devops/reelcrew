@@ -16,6 +16,7 @@ import {
   Mic,
   Palette,
   Plus,
+  Rocket,
   Workflow,
 } from "lucide-react";
 import Link from "next/link";
@@ -29,7 +30,10 @@ type NavItem = { href: string; label: string; icon: LucideIcon; badge?: "approva
 const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "",
-    items: [{ href: "/", label: "Resumen", icon: LayoutDashboard }],
+    items: [
+      { href: "/", label: "Resumen", icon: LayoutDashboard },
+      { href: "/start", label: "Empezar", icon: Rocket },
+    ],
   },
   {
     group: "Producción",

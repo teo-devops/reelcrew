@@ -1,5 +1,5 @@
 /** Textos y formatos de la interfaz (español). */
-import type { GateKind, TaskStatus } from "./types";
+import type { DeliverableSpec, GateKind, TaskStatus, VideoTreatments } from "./types";
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
   pending: "Pendiente",
@@ -160,6 +160,53 @@ export const ROLE_LABEL: Record<string, string> = {
 export const roleLabel = (r: string) => ROLE_LABEL[r] ?? r;
 
 export const LAYER_LABEL = { bronze: "Bronze", silver: "Silver", gold: "Gold" } as const;
+
+/** Tratamientos por vídeo (ADR-0009): Nueva campaña, revisión del plan y detalle de campaña. */
+export const EDIT_LABEL: Record<VideoTreatments["edit"], string> = {
+  auto: "Que decida la IA",
+  new_edit: "Montaje nuevo con cortes",
+  keep_edit: "Mantener mi montaje",
+};
+export const TREATMENT_LABEL = {
+  captions: "Subtítulos",
+  motion: "Gráficos y animaciones",
+  voiceover: "Voz en off",
+  genai: "Planos generados con IA",
+  images: "Imágenes y portada",
+  grade_mix: "Color y sonido",
+} as const;
+export const INTENSITY_LABEL: Record<VideoTreatments["intensity"], string> = {
+  light: "Ligero",
+  medium: "Medio",
+  full: "A fondo",
+};
+
+/** Lo que pidió la persona para un vídeo, en palabras (vacío si no marcó nada). */
+export function treatmentsSummary(t: Partial<VideoTreatments> | undefined): string[] {
+  if (!t) return [];
+  const out = t.edit && t.edit !== "auto" ? [EDIT_LABEL[t.edit]] : [];
+  for (const [k, label] of Object.entries(TREATMENT_LABEL)) if (t[k as keyof typeof TREATMENT_LABEL]) out.push(label);
+  return out;
+}
+
+/** Una línea para la revisión del plan y el detalle: "Pediste: Subtítulos · Voz en off · Intensidad: Medio". */
+export function treatmentsLine(t: Partial<VideoTreatments>): string {
+  const asked = treatmentsSummary(t);
+  const intensity = `Intensidad: ${(t.intensity && INTENSITY_LABEL[t.intensity]) ?? INTENSITY_LABEL.medium}`;
+  return asked.length ? `Pediste: ${asked.join(" · ")} · ${intensity}` : `${EDIT_LABEL.auto} · ${intensity}`;
+}
+
+/** Lo que lleva un entregable del plan, en palabras. */
+export function deliverableWork(d: DeliverableSpec): string[] {
+  const out = [d.edit_mode === "overlay_on_base" ? EDIT_LABEL.keep_edit : EDIT_LABEL.new_edit];
+  if (d.needs_captions) out.push(TREATMENT_LABEL.captions);
+  if (d.needs_motion) out.push(TREATMENT_LABEL.motion);
+  if (d.needs_voiceover) out.push(TREATMENT_LABEL.voiceover);
+  if (d.needs_genai) out.push(TREATMENT_LABEL.genai);
+  if (d.needs_thumbnail) out.push(TREATMENT_LABEL.images);
+  if (d.needs_grade_mix) out.push(TREATMENT_LABEL.grade_mix);
+  return out;
+}
 
 /** Etapas de una campaña en orden: el riel de la página de campaña y del resumen. */
 export const CAMPAIGN_STAGES = [

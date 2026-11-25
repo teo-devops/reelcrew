@@ -19,6 +19,27 @@ Brief ─▶ Plan creativo ─▶ Producción por vídeo y red ─▶ Control de
 
 ---
 
+## Lo más habitual: subir tus vídeos y que se rehagan con IA
+
+1. **Empezar** (en el menú, junto a Resumen) te enseña si la plataforma está lista: IA de los agentes,
+   GPU para imagen, vídeo y voz, y acabado. Lo que esté en rojo o ámbar dice qué falta.
+2. **Sube tus vídeos** en Material (o dentro de Nueva campaña). Se guardan tal cual y nunca se tocan.
+3. **Nueva campaña** → por cada vídeo, marca su material y **Qué hacer con este vídeo**:
+   - **Montaje**: «Montaje nuevo con cortes» lo reestructura; «Mantener mi montaje» respeta tu vídeo y
+     añade todo encima (sin cortes ni color); «Que decida la IA».
+   - **Subtítulos · Gráficos y animaciones · Voz en off · Planos generados con IA · Imágenes y portada ·
+     Color y sonido**: lo que marques **se hace seguro**; lo que no, lo decide la IA según el objetivo.
+   - **Intensidad**: *Ligero* pule lo que hay (ritmo, subtítulos); *Medio* reestructura y añade grafismo
+     y algún plano generado; *A fondo* lo rehace (nuevo hook, animación en todo el vídeo, planos generados
+     a partir de fotogramas de tu material).
+4. **Aprueba** en Aprobaciones: el plan (verás qué se va a hacer en cada entregable), el montaje, el look y
+   la versión final.
+
+Para **probar piezas sueltas** sin agentes (una imagen, un clip de vídeo, una locución), usa el
+**Playground**: con «Usar como entrada» conviertes una imagen generada en un vídeo.
+
+---
+
 ## Dónde está cada cosa
 
 | Para… | Abre | Dirección (en local) |
@@ -44,6 +65,7 @@ Si trabajas en el servidor del estudio, cambia `localhost` por la dirección que
      (o en **Biblioteca → Material**): vídeo, foto o audio, desde el móvil o el ordenador.
    - **Idioma** y **voz**: en qué idioma va la locución, el copy y los subtítulos de ese vídeo (español o
      inglés) y con qué voz de la biblioteca. Si no eliges, se usan los de la campaña.
+   - **Qué hacer con este vídeo**: montaje, tratamientos e intensidad (ver «Lo más habitual», arriba).
 4. Pulsa **Lanzar campaña**. Si el botón está gris, la nota de al lado te dice qué falta.
 
 > 🎨 **¿Quieres que los vídeos generados con IA salgan de Higgsfield?** Por defecto se generan en la GPU

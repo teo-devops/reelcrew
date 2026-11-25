@@ -13,20 +13,40 @@ import { Checkbox, Switch } from "@/components/ui/checkbox";
 import { Field, Input, Label, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { api } from "@/lib/api";
-import { platformLabel } from "@/lib/format";
+import { EDIT_LABEL, INTENSITY_LABEL, platformLabel, TREATMENT_LABEL } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
 import { UploadMaterialDialog } from "@/components/studio/upload-material-dialog";
 
-/** Esquema del formulario (espejo de Brief / VideoTopic en studio/models.py). */
-const video = z.object({
-  title: z.string().trim().min(1, "Pon un título al vídeo"),
-  topic: z.string().trim().min(1, "¿De qué trata este vídeo?"),
-  notes: z.string(),
-  platforms: z.array(z.string()).min(1, "Elige al menos una plataforma"),
-  assets: z.array(z.string()),
-  language: z.enum(["es", "en"]),
-  voice_id: z.string(), // "" = la voz de la campaña
+/** Esquema del formulario (espejo de Brief / VideoTopic / VideoTreatments en studio/models.py). */
+const treatments = z.object({
+  edit: z.enum(["auto", "new_edit", "keep_edit"]),
+  captions: z.boolean(),
+  motion: z.boolean(),
+  voiceover: z.boolean(),
+  genai: z.boolean(),
+  images: z.boolean(),
+  grade_mix: z.boolean(),
+  intensity: z.enum(["light", "medium", "full"]),
 });
+const video = z
+  .object({
+    title: z.string().trim().min(1, "Pon un título al vídeo"),
+    topic: z.string().trim().min(1, "¿De qué trata este vídeo?"),
+    notes: z.string(),
+    platforms: z.array(z.string()).min(1, "Elige al menos una plataforma"),
+    assets: z.array(z.string()),
+    language: z.enum(["es", "en"]),
+    voice_id: z.string(), // "" = la voz de la campaña
+    treatments,
+  })
+  .superRefine((v, ctx) => {
+    if (v.treatments.edit === "keep_edit" && !v.assets.length)
+      ctx.addIssue({
+        code: "custom",
+        path: ["treatments", "edit"],
+        message: "Para mantener tu montaje, marca o sube el vídeo en Material.",
+      });
+  });
 const schema = z.object({
   title: z.string().trim().min(1, "Pon un título a la campaña"),
   objective: z.string().trim().min(1, "Describe el objetivo"),
@@ -49,7 +69,23 @@ const emptyVideo = (): FormValues["videos"][number] => ({
   assets: [],
   language: "es",
   voice_id: "",
+  treatments: {
+    edit: "auto",
+    captions: false,
+    motion: false,
+    voiceover: false,
+    genai: false,
+    images: false,
+    grade_mix: false,
+    intensity: "medium",
+  },
 });
+const EDIT_OPTIONS = Object.entries(EDIT_LABEL).map(([value, label]) => ({
+  value,
+  label,
+}));
+const INTENSITY_OPTIONS = Object.entries(INTENSITY_LABEL).map(([value, label]) => ({ value, label }));
+const TREATMENT_KEYS = Object.keys(TREATMENT_LABEL) as (keyof typeof TREATMENT_LABEL)[];
 const LANGUAGES = [
   { value: "es", label: "Español" },
   { value: "en", label: "English" },
@@ -76,6 +112,7 @@ function toBrief(v: FormValues, kinds: Record<string, string>) {
       platforms: x.platforms,
       language: x.language,
       voice_id: x.voice_id,
+      treatments: x.treatments,
       source_assets: x.assets.map((path) => ({ layer: "bronze", path, kind: kinds[path] ?? "other" })),
     })),
   };
@@ -349,6 +386,7 @@ export default function NewCampaignPage() {
                   <Controller
                     control={control}
                     name={`videos.${i}.assets`}
+                    rules={{ deps: [`videos.${i}.treatments.edit`] }} // «Mantener mi montaje» depende del material
                     render={({ field }) => (
                       <fieldset className="flex flex-col gap-2">
                         <legend className="text-body font-medium">Material (bronze)</legend>
@@ -388,6 +426,59 @@ export default function NewCampaignPage() {
                       </fieldset>
                     )}
                   />
+
+                  <fieldset className="flex flex-col gap-4" aria-describedby={`v${i}-treat-hint`}>
+                    <legend className="text-body font-medium">Qué hacer con este vídeo</legend>
+                    <p id={`v${i}-treat-hint`} className="text-caption text-text-muted">
+                      Lo que marques se hará seguro; lo demás lo decide la IA según el objetivo.
+                    </p>
+                    <div className="grid gap-6 md:grid-cols-2">
+                      <Controller
+                        control={control}
+                        name={`videos.${i}.treatments.edit`}
+                        render={({ field }) => (
+                          <Field
+                            label="Montaje"
+                            hint="«Mantener mi montaje» respeta tu vídeo y añade todo encima, sin cortes ni color."
+                            error={ve?.treatments?.edit?.message}
+                          >
+                            {(a) => <Select {...a} value={field.value} onValueChange={field.onChange} options={EDIT_OPTIONS} />}
+                          </Field>
+                        )}
+                      />
+                      <Controller
+                        control={control}
+                        name={`videos.${i}.treatments.intensity`}
+                        render={({ field }) => (
+                          <Field label="Intensidad" hint="Ligero pule lo que hay; a fondo lo rehace con IA.">
+                            {(a) => (
+                              <Select {...a} value={field.value} onValueChange={field.onChange} options={INTENSITY_OPTIONS} />
+                            )}
+                          </Field>
+                        )}
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-4">
+                      {TREATMENT_KEYS.map((k) => {
+                        const id = `v${i}-t-${k}`;
+                        return (
+                          <Controller
+                            key={k}
+                            control={control}
+                            name={`videos.${i}.treatments.${k}`}
+                            render={({ field }) => (
+                              <div className="flex items-center gap-2">
+                                <Checkbox id={id} checked={field.value} onCheckedChange={(on) => field.onChange(on === true)} />
+                                <Label htmlFor={id} className="font-normal">
+                                  {TREATMENT_LABEL[k]}
+                                </Label>
+                              </div>
+                            )}
+                          />
+                        );
+                      })}
+                    </div>
+                  </fieldset>
                 </fieldset>
               </Card>
             );
@@ -405,7 +496,8 @@ export default function NewCampaignPage() {
           </Button>
           {!formState.isValid && (
             <p id="submit-hint" className="text-caption text-text-muted">
-              Completa título y objetivo de la campaña, y título, temática y al menos una plataforma de cada vídeo.
+              Completa título y objetivo de la campaña, y título, temática y al menos una plataforma de cada vídeo; si eliges
+              «Mantener mi montaje», marca su vídeo en Material.
             </p>
           )}
         </div>

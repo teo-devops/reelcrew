@@ -39,7 +39,9 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
 4. Cita siempre assets por ruta lakeFS y timecode en segundos.
 5. Ni roles ni skills de oficio nombran aplicaciones: piden capacidades. Lo específico vive en `tool-*`
    (y la operación de la plataforma, en `ops-*`).
-6. El montaje se entrega como OTIO; la NLE solo entra en el acabado.
+6. El montaje se entrega como OTIO; el acabado es sin NLE (ffmpeg en el cluster) salvo que la instalación
+   habilite Resolve (`STUDIO_RESOLVE_ENABLED`). Lo que la persona marca en cada vídeo (`treatments`) se cumple
+   siempre (ADR-0009).
 7. Idioma de trabajo: español. Locución, copy y subtítulos van en el idioma de cada vídeo del brief (es / en).
 8. Una campaña puede tener varios vídeos (`Brief.videos`, cada uno con su temática): todo entregable
    lleva el `video_id` de su vídeo.

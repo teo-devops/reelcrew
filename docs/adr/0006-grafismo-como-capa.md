@@ -19,6 +19,8 @@ overlay vectorial sincronizado por palabra, compuesto en una sola pasada, da el 
 2. **`render.master` gana el proveedor `ffmpeg`** para entregables `edit_mode: overlay_on_base`: base
    intacta (bronze) + overlays (silver), **una sola compresión**, loudness y bitrate de la plataforma.
    Los entregables `full_edit` siguen renderizándose en la NLE; ahí el overlay entra como pista con alfa.
+   *Modificado por ADR-0009: sin NLE habilitada, `full_edit` también se acaba con ffmpeg (conform desde
+   originales + este mismo master con look).*
 3. **`motion-designer` pasa al cluster** (cola `studio-agents`, MCP `medallion` + `capabilities`, sin MCP
    nativo de la NLE): su entregable es una capa, no una sesión en la workstation.
 4. **Skills**: oficio neutral (`motion-graphics-overlay`, ampliaciones de `captions-and-safe-zones` y

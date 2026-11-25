@@ -38,7 +38,13 @@ export default function TemplatesPage() {
       <PageHeader
         eyebrow="Biblioteca"
         title="Plantillas"
-        description="Plantillas aprobadas por el equipo. Los agentes solo rellenan sus parámetros: nunca editan grafos, cuerpos de API ni paneles."
+        description={
+          <>
+            Plantillas aprobadas por el equipo. Los agentes solo rellenan sus parámetros: nunca editan grafos, cuerpos de API ni
+            paneles. Aquí solo se consultan: una nueva se añade como carpeta en <code className="font-mono">workflows/</code> del
+            repositorio.
+          </>
+        }
       />
       <FilterTabs
         label="Tipo de plantilla"
@@ -60,7 +66,7 @@ export default function TemplatesPage() {
           description="Un nombre lógico, una implementación por familia de proveedor (comfyui sirve para la GPU propia, ComfyUI remoto y RunPod)."
         >
           {gen.length === 0 ? (
-            <EmptyState message="No hay plantillas de generación listas." />
+            <EmptyState message="No hay plantillas de generación listas. Las añade el equipo técnico en el repositorio, junto con los pesos de la GPU." />
           ) : (
             <ul className="grid gap-4 md:grid-cols-2">
               {gen.map(([name, t]) => (

@@ -1,5 +1,5 @@
 "use client";
-import { Archive, ArchiveRestore, Layers, Smartphone } from "lucide-react";
+import { Archive, ArchiveRestore, ImagePlay, Layers, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
 import { AppShell } from "@/components/studio/app-shell";
@@ -34,9 +34,11 @@ function RunCard({
   run,
   onBase,
   onOverlay,
+  onInput,
 }: {
   sid: string;
   run: PlaygroundRun;
+  onInput: (a: AssetRef) => void;
   onBase: (a: AssetRef) => void;
   onOverlay: (a: AssetRef) => void;
 }) {
@@ -67,6 +69,12 @@ function RunCard({
                     <Layers className="size-4" aria-hidden />
                     Overlay
                   </Button>
+                  {o.kind === "image" && (
+                    <Button variant="ghost" size="sm" onClick={() => onInput(o)}>
+                      <ImagePlay className="size-4" aria-hidden />
+                      Usar como entrada
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
@@ -129,6 +137,11 @@ export default function PlaygroundSessionPage({ params }: { params: Promise<{ si
   );
   const [base, setBase] = useState<AssetRef>();
   const [overlay, setOverlay] = useState<AssetRef>();
+  const [input, setInput] = useState<AssetRef>();
+  const chooseInput = (a: AssetRef) => {
+    setInput({ ...a }); // objeto nuevo en cada clic: volver a pulsar vuelve a aplicarla
+    document.getElementById("new-run-title")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const [archiveFailure, setArchiveFailure] = useState<string>();
   const [archiving, setArchiving] = useState(false);
 
@@ -207,10 +220,10 @@ export default function PlaygroundSessionPage({ params }: { params: Promise<{ si
           <Section
             id="new-run"
             title="Nuevo run"
-            description="Una variante por semilla, cada una es un job normal (se ve en Jobs). Solo con plantillas aprobadas."
+            description="Una variante por semilla, cada una es un job normal (se ve en Jobs). Solo con plantillas aprobadas. «Usar como entrada» en una imagen la lleva a una plantilla de vídeo."
           >
             <Card className="flex flex-col gap-6">
-              <RunForm onLaunch={launch} />
+              <RunForm onLaunch={launch} input={input} />
             </Card>
           </Section>
           <Section id="runs" title="Runs" description="Los más recientes primero. Elige una salida como base u overlay para verla en el mockup.">
@@ -220,7 +233,7 @@ export default function PlaygroundSessionPage({ params }: { params: Promise<{ si
               <ul className="flex flex-col gap-6">
                 {[...data.runs].reverse().map((r) => (
                   <li key={r.run_id}>
-                    <RunCard sid={sid} run={r} onBase={setBase} onOverlay={setOverlay} />
+                    <RunCard sid={sid} run={r} onBase={setBase} onOverlay={setOverlay} onInput={chooseInput} />
                   </li>
                 ))}
               </ul>

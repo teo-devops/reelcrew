@@ -11,7 +11,7 @@ import { TaskDag } from "@/components/studio/task-dag";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
-import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, stageLabel, usd } from "@/lib/format";
+import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, stageLabel, treatmentsLine, usd } from "@/lib/format";
 import type { CampaignStatus, Gate, StatusView } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { CampaignControl } from "./campaign-control";
@@ -241,6 +241,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
                   </>
                 )}
               </p>
+              {v.treatments && <p className="text-caption text-text-muted">{treatmentsLine(v.treatments)}</p>}
             </div>
             {brokenChildren.some((cid) => cid.includes(`--${v.id}--`)) && (
               <ErrorState

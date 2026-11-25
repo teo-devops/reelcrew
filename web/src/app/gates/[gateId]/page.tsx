@@ -4,12 +4,22 @@ import { useRouter } from "next/navigation";
 import { use } from "react";
 import { AppShell } from "@/components/studio/app-shell";
 import { GateDecision } from "@/components/studio/gate-decision";
+import { Tag } from "@/components/studio/layer-badge";
 import { MediaPreview } from "@/components/studio/media-preview";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
-import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, revisionLabel, usd } from "@/lib/format";
+import {
+  deliverableLabel,
+  deliverableWork,
+  GATE_KIND_LABEL,
+  kitsuProjectUrl,
+  platformLabel,
+  revisionLabel,
+  treatmentsLine,
+  usd,
+} from "@/lib/format";
 import type { AssetRef, CampaignStatus, CreativePlan, DeliverableSpec, Gate, QAReport, VideoTopic } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
@@ -56,13 +66,23 @@ function PlanReview({ plan, videos }: { plan: CreativePlan; videos: VideoTopic[]
       {videos.map((v) => (
         <div key={v.id} className="flex flex-col gap-2">
           <h3 className="text-lead font-medium">{v.topic}</h3>
+          {v.treatments && <p className="text-caption text-text-muted">{treatmentsLine(v.treatments)}</p>}
           <ul className="flex flex-col gap-2">
             {plan.deliverables
               .filter((d) => (videos.some((x) => x.id === d.video_id) ? d.video_id : videos[0]?.id) === v.id)
               .map((d) => (
-                <li key={d.id}>
-                  <span className="font-medium">{deliverableLabel(d)}</span>
-                  {d.hook && <span className="text-text-muted"> — hook: {d.hook}</span>}
+                <li key={d.id} className="flex flex-col gap-1">
+                  <div>
+                    <span className="font-medium">{deliverableLabel(d)}</span>
+                    {d.hook && <span className="text-text-muted"> — hook: {d.hook}</span>}
+                  </div>
+                  <ul className="flex flex-wrap gap-1" aria-label="Qué lleva este entregable">
+                    {deliverableWork(d).map((w) => (
+                      <li key={w}>
+                        <Tag>{w}</Tag>
+                      </li>
+                    ))}
+                  </ul>
                 </li>
               ))}
           </ul>

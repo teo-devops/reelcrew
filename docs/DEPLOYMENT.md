@@ -119,6 +119,12 @@ web se trae ingiriéndolo en bronze, como cualquier otro material. Detalles en
 
 ---
 
+## Acabado: sin NLE o con DaVinci Resolve (ADR-0009)
+Por defecto el acabado (conform desde originales, color, mezcla, loudness y master) corre con ffmpeg en la
+cola `studio-media` del cluster: no hace falta ninguna workstation. Si el estudio tiene una estación con
+DaVinci Resolve Studio y quiere acabar ahí, pon `STUDIO_RESOLVE_ENABLED: "true"` en el ConfigMap y arranca
+su worker (`make resolve-edge`); colorista, sonido y acabado pasan entonces a la cola `resolve-edge`.
+
 ## Claude: API de Anthropic, Bedrock o Vertex
 
 | | `STUDIO_LLM_PROVIDER` | Credenciales | Ids de modelo (`STUDIO_DEFAULT_MODEL` / `_PLANNING_MODEL`) |

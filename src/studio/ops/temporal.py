@@ -153,7 +153,8 @@ async def queue_checks(client: Client) -> list[Check]:
                 area="workers",
                 status=status,
                 summary=summary,
-                detail={**d, "needed_by": meta["needed_by"], "required": meta["required"], "backlog": backlog},
+                detail={**d, "needed_by": meta["needed_by"], "required": meta["required"], "backlog": backlog,
+                        "live_workers": pollers},
                 hint=hint,
             )
         )

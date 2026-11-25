@@ -22,6 +22,19 @@ export interface VideoTopic {
   platforms: string[];
   language?: "es" | "en" | null; // el estado la trae ya heredada de la campaña
   voice_id?: string; // "" = sin voz
+  treatments?: VideoTreatments; // campañas anteriores a ADR-0009 no la traen
+}
+
+/** Qué pidió la persona que se haga con el vídeo (ADR-0009). false / "auto" = lo decide la IA. */
+export interface VideoTreatments {
+  edit: "auto" | "new_edit" | "keep_edit";
+  captions: boolean;
+  motion: boolean;
+  voiceover: boolean;
+  genai: boolean;
+  images: boolean;
+  grade_mix: boolean;
+  intensity: "light" | "medium" | "full";
 }
 
 export interface DeliverableSpec {
@@ -33,6 +46,14 @@ export interface DeliverableSpec {
   aspect: string;
   hook: string;
   narrative: string;
+  needs_genai?: boolean;
+  needs_voiceover?: boolean;
+  needs_motion?: boolean;
+  needs_captions?: boolean;
+  needs_thumbnail?: boolean;
+  needs_grade_mix?: boolean;
+  edit_mode?: "full_edit" | "overlay_on_base";
+  intensity?: "light" | "medium" | "full";
 }
 
 export interface CreativePlan {
