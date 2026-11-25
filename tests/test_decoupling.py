@@ -172,3 +172,21 @@ def test_extract_frames_from_material(tmp_path: Path):
     assert len(files) == 2 and all(f.stat().st_size > 1000 for f in files)
     with pytest.raises(ValueError, match="final"):
         extract_frames(video, [9.0], tmp_path / "g")
+
+
+def test_every_template_weight_is_in_the_models_inventory():
+    """Cada checkpoint / codificador que nombra una plantilla ComfyUI lo descarga scripts/models.py."""
+    import json
+
+    import yaml
+
+    from studio.integrations.templates import workflows_dir
+    inv = yaml.safe_load((workflows_dir().parent / "config" / "models.yaml").read_text("utf-8"))["models"]
+    files = {m["file"] for fam in inv.values() for m in fam or []}
+    for d in (workflows_dir() / "comfyui").iterdir():
+        if not (d / "workflow.json").exists():
+            continue
+        for node in json.loads((d / "workflow.json").read_text("utf-8")).values():
+            for k in ("ckpt_name", "clip_name"):
+                if k in node["inputs"]:
+                    assert node["inputs"][k] in files, f"{d.name}: {node['inputs'][k]} no está en config/models.yaml"

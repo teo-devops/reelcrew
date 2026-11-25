@@ -16,7 +16,7 @@ spec:
       terminationGracePeriodSeconds: 900    # deja terminar la generación en curso
       containers:
         - name: comfyui
-          image: ghcr.io/your-org/comfyui:latest     # tu imagen con custom nodes fijados por versión
+          image: studio-comfyui     # infra/docker/comfyui.Dockerfile, publicada en tu registro (images: en el overlay)
           args: ["--listen", "127.0.0.1", "--port", "8188"]
           resources:
             limits: {nvidia.com/gpu: 1, memory: 64Gi}

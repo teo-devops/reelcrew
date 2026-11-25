@@ -12,23 +12,19 @@ Despliegue por defecto para ComfyUI (ver `docs/adr/0002-gpu-y-desacople.md`).
 - **Uso interactivo del artista:** abre ComfyUI en esa máquina vía túnel/VPN. Para que el agente
   no le pise, para el worker mientras trabaja (`docker compose stop worker-0`) o usa otra GPU.
 
-## En tu propia máquina (portátil o estación con una GPU, sin Docker)
+## En tu propia máquina (lo hace `make kind-up`)
 
-Para probar o producir con la GPU local mientras la plataforma corre en kind o en el cluster:
-```bash
-comfy install                       # ComfyUI con comfy-cli (una vez)
-comfy launch --background -- --listen 127.0.0.1 --port 8188 --lowvram   # --lowvram con 8 GB
-# pesos de imagen, vídeo (LTX) y voz: workflows/comfyui/README.md
-# un worker por cola contra ese ComfyUI (cada uno en su terminal):
-STUDIO_WORKER_QUEUE=comfy-image make comfy-edge
-STUDIO_WORKER_QUEUE=comfy-video make comfy-edge
-STUDIO_WORKER_QUEUE=comfy-voice make comfy-edge
-```
-Necesitan llegar a Temporal y lakeFS. Con `make kind-up` ya están en tu máquina (`localhost:7233` y
-`http://localhost:8000`, valores por defecto de `.env.example`); en un cluster remoto, ajusta
-`STUDIO_TEMPORAL_ADDRESS` y `STUDIO_LAKEFS_ENDPOINT`. En Web → Empezar
-verás las tres colas en verde cuando estén conectadas. Con una sola GPU de 8 GB, los jobs de vídeo y de
-imagen se turnan: es normal que esperen en cola.
+Si la máquina tiene una GPU NVIDIA que Docker pueda usar, `make kind-up` deja también la GPU funcionando:
+1. descarga los pesos que piden las plantillas (`config/models.yaml`, ~18 GB la primera vez) a
+   `MODELS_DIR` (por defecto `~/.cache/studio/comfy-models`; se conservan al borrar el clúster);
+2. construye la imagen de ComfyUI (`infra/docker/comfyui.Dockerfile`, versión y nodos fijados) si cambió;
+3. arranca `infra/gpu-box/docker-compose.local.yml` (proyecto `studio-gpu`): ComfyUI en
+   `127.0.0.1:8188` (`--lowvram` con 12 GB o menos) y un worker por cola: `comfy-image`, `comfy-video` y
+   `comfy-voice`, que hablan con el kind por `localhost:7233` (Temporal) y `localhost:8000` (lakeFS).
+
+Ajustes en `.env`: `STUDIO_GPU=off` (no arrancarla), `STUDIO_GPU_MODELS=image,video,voice` (qué pesos),
+`MODELS_DIR=…`. Logs: `docker compose -p studio-gpu -f infra/gpu-box/docker-compose.local.yml logs -f`.
+Con una sola GPU de 8 GB, los jobs de imagen, vídeo y voz se turnan: es normal que esperen en cola.
 
 ## Voz en off (`gen.voice`)
 

@@ -79,8 +79,10 @@ services:
   # GPU local de desarrollo (perfil gpu). En producción: infra/gpu-box o el componente k8s opcional.
   comfyui:
     profiles: [gpu]
-    image: ${COMFYUI_IMAGE:-ghcr.io/your-org/comfyui:latest}   # construye la tuya con tus custom nodes
+    image: ${COMFYUI_IMAGE:-studio-comfyui:latest}
+    build: {context: ../docker, dockerfile: comfyui.Dockerfile}   # ComfyUI + nodos fijados (versión de las plantillas)
     ports: ["127.0.0.1:8188:8188"]                               # solo para uso interactivo local
+    command: ["--listen", "0.0.0.0"]                             # red de compose: los workers llegan por "comfyui"
     volumes: ["${MODELS_DIR:-./models}:/opt/ComfyUI/models:ro", comfy-out:/opt/ComfyUI/output]
     deploy:
       resources:

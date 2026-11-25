@@ -22,7 +22,8 @@ Brief ─▶ Plan creativo ─▶ Producción por vídeo y red ─▶ Control de
 ## Lo más habitual: subir tus vídeos y que se rehagan con IA
 
 1. **Empezar** (en el menú, junto a Resumen) te enseña si la plataforma está lista: IA de los agentes,
-   GPU para imagen, vídeo y voz, y acabado. Lo que esté en rojo o ámbar dice qué falta.
+   GPU para imagen, vídeo y voz, y acabado. Lo que esté en rojo o ámbar dice qué falta. En local, todo lo
+   levanta `make kind-up` (también la GPU); solo tienes que poner tu clave de Claude (o LiteLLM) en `.env`.
 2. **Sube tus vídeos** en Material (o dentro de Nueva campaña). Se guardan tal cual y nunca se tocan.
 3. **Nueva campaña** → por cada vídeo, marca su material y **Qué hacer con este vídeo**:
    - **Montaje**: «Montaje nuevo con cortes» lo reestructura; «Mantener mi montaje» respeta tu vídeo y

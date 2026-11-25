@@ -63,7 +63,7 @@ function RowList({ rows, label }: { rows: Row[]; label: string }) {
 function workerHint(c: HealthCheck | undefined, what: string): string {
   if (!c) return "Aún sin comprobar.";
   if (c.detail.live_workers === 0)
-    return "No hay ningún worker de GPU conectado: los jobs esperan en cola hasta que el equipo técnico arranque la GPU.";
+    return "No hay ningún worker de GPU conectado: los jobs esperan en cola. En local, make kind-up arranca la GPU.";
   return c.status === "ok" ? `Hay GPU escuchando la cola de ${what}.` : c.hint;
 }
 

@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # Levanta studio-agents entero en un clúster kind propio (`studio`) y lo verifica con studio-doctor.
-#   scripts/kind-up.sh            crea (o reutiliza) el clúster, construye, carga, aplica y verifica
-#   SKIP_BUILD=1 scripts/kind-up.sh   reutiliza las imágenes studio-agents:kind / studio-web:kind
+#   scripts/kind-up.sh            crea (o reutiliza) el clúster, construye, carga, aplica y verifica; con una
+#                                 GPU NVIDIA, además descarga los pesos y arranca ComfyUI + sus workers
+#   Solo se construye, carga y reinicia lo que cambió (hash del contenido de cada imagen).
+#   FORCE_BUILD=1                 reconstruye aunque no haya cambios
+#   SKIP_BUILD=1                  no construye: usa las imágenes :kind que ya haya
+#   STUDIO_GPU=off                no arranca la GPU local (también en .env)
+#   STUDIO_GPU_MODELS=image,video,voice  familias de pesos a descargar · MODELS_DIR=… dónde (también en .env)
 #   KIND_DNS="10.0.0.53 10.0.0.54" scripts/kind-up.sh
 #       redes que bloquean el DNS que Docker da a los contenedores (p.ej. un daemon.json con 1.1.1.1 en una
 #       red corporativa): usa esos servidores SOLO en lo que crea este script (builder de imágenes y nodo
 #       kind). No toca la configuración de Docker ni del host.
-# Requisitos: docker, kind, kubectl, uv y un .env (cp .env.example .env) con ANTHROPIC_API_KEY.
+# Requisitos: docker, kind, kubectl, uv y un .env (cp .env.example .env) con la credencial de Claude
+# (ANTHROPIC_API_KEY, o STUDIO_LLM_PROVIDER=litellm con STUDIO_LITELLM_BASE_URL y STUDIO_LITELLM_API_KEY).
 # Todo kubectl va con --context kind-studio: nunca toca otro clúster.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,7 +26,22 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
 for bin in docker kind kubectl uv; do command -v "$bin" >/dev/null || { echo "Falta $bin" >&2; exit 1; }; done
 [[ -f .env ]] || { echo "Falta .env (cp .env.example .env y pon ANTHROPIC_API_KEY o las variables de LiteLLM)" >&2; exit 1; }
-envval() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
+envval() { { grep -E "^$1=" .env || true; } | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
+# shellcheck source=scripts/lib/build-cache.sh
+source scripts/lib/build-cache.sh
+NODE="${CLUSTER}-control-plane"
+
+say "Credencial de Claude (antes de construir nada)"
+LLM_PROBLEM=""
+llm_rc=0
+llm_out=$(ANTHROPIC_API_KEY="$(envval ANTHROPIC_API_KEY)" uv run studio-doctor --source local --area llm 2>&1) || llm_rc=$?
+if [[ $llm_rc != 0 ]]; then
+  LLM_PROBLEM=$(grep -vE "^\s*$" <<<"$llm_out" | tail -4)
+  printf '\033[1;33m%s\033[0m\n%s\n' "AVISO: con la credencial de .env los agentes no podrán trabajar." "$LLM_PROBLEM"
+  echo "Sigo: la plataforma, la GPU y el Playground funcionan sin Claude. Corrige .env y vuelve a ejecutar."
+else
+  echo "  correcta"
+fi
 
 if ! kind get clusters | grep -qx "$CLUSTER"; then
   busy=$(ss -ltnH 2>/dev/null | awk '{print $4}' | grep -oE ':(3001|8080|7233|8233|8000|8333|5432)$' | tr '\n' ' ' || true)
@@ -53,13 +74,20 @@ build() {   # build <tag> <contexto> [args…]: con KIND_DNS, en un builder buil
     docker build -q -t "$tag" "$@" "$ctx"
   fi
 }
-if [[ "${SKIP_BUILD:-}" != "1" ]]; then
-  say "Construyendo imágenes"
-  build studio-agents:kind . -f infra/docker/Dockerfile --target base
-  build studio-web:kind web
+# Lo que entra en cada imagen: si no cambia, ni se construye, ni se carga, ni se reinicia
+AGENTS_HASH=$(content_hash pyproject.toml uv.lock README.md src .claude config workflows CLAUDE.md infra/docker/Dockerfile)
+WEB_HASH=$(content_hash web)
+if [[ "${SKIP_BUILD:-}" == "1" ]]; then
+  docker tag studio-agents:kind "studio-agents:$AGENTS_HASH"
+  docker tag studio-web:kind "studio-web:$WEB_HASH"
+else
+  say "Imágenes (solo se construye lo que cambió)"
+  ensure_image studio-agents "$AGENTS_HASH" . -f infra/docker/Dockerfile --target base
+  ensure_image studio-web "$WEB_HASH" web
 fi
-say "Cargando imágenes en kind"
-kind load docker-image studio-agents:kind studio-web:kind --name "$CLUSTER"
+say "Imágenes en kind"
+ensure_loaded "$NODE" "$CLUSTER" studio-agents "$AGENTS_HASH"
+ensure_loaded "$NODE" "$CLUSTER" studio-web "$WEB_HASH"
 
 say "Secreto studio-secrets (desde .env; no se imprime)"
 kubectl --context "$CTX" get ns "$NS" >/dev/null 2>&1 || kubectl --context "$CTX" create ns "$NS"
@@ -79,6 +107,10 @@ k create secret generic studio-secrets \
   --from-literal=STUDIO_DATABASE_URL="postgresql://studio:studio@postgres:5432/studio" \
   --dry-run=client -o yaml | kubectl --context "$CTX" apply -f - >/dev/null
 
+# Imágenes del despliegue anterior (vacío en un clúster nuevo): deciden qué se reinicia
+prev_agents=$(k get cm studio-build -o jsonpath='{.data.agents}' 2>/dev/null || true)
+prev_web=$(k get cm studio-build -o jsonpath='{.data.web}' 2>/dev/null || true)
+
 say "Aplicando $OVERLAY"
 kubectl --context "$CTX" apply -k "$OVERLAY"
 
@@ -96,10 +128,64 @@ for i in 1 2 3 4 5 6; do
 done
 
 say "Esperando la plataforma"
-# Los workers arrancaron antes que Temporal: se reinician para que conecten sin esperar al backoff
-k rollout restart deploy/studio-api deploy/worker-agents deploy/worker-media deploy/worker-gen-cloud >/dev/null
+# Se reinicia solo lo que usa una imagen nueva. En un clúster nuevo es todo (los workers arrancaron antes
+# que Temporal y así conectan sin esperar al backoff). Sin cambios no se toca nada.
+deploys_with() {
+  k get deploy -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.template.spec.containers[*].image}{"\n"}{end}' \
+    | awk -v img="$1:kind" 'index($0, img) {print "deploy/" $1}'
+}
+restart=()
+[[ "$prev_agents" != "$AGENTS_HASH" ]] && mapfile -t -O "${#restart[@]}" restart < <(deploys_with studio-agents)
+[[ "$prev_web" != "$WEB_HASH" ]] && mapfile -t -O "${#restart[@]}" restart < <(deploys_with studio-web)
+if ((${#restart[@]})); then
+  echo "  reinicio: ${restart[*]}"
+  k rollout restart "${restart[@]}" >/dev/null
+else
+  echo "  sin cambios de imagen: no se reinicia nada"
+fi
+k create configmap studio-build --from-literal=agents="$AGENTS_HASH" --from-literal=web="$WEB_HASH" \
+  --dry-run=client -o yaml | kubectl --context "$CTX" -n "$NS" apply -f - >/dev/null
 for d in studio-api studio-web worker-agents worker-media worker-gen-cloud; do k rollout status "deploy/$d" --timeout=300s; done
 k get pods -o wide
+
+# ------------------------------------------------------------------ GPU local (ComfyUI + workers)
+GPU_MODE=${STUDIO_GPU:-$(envval STUDIO_GPU)}
+GPU_STATE="desactivada (STUDIO_GPU=off)"
+if [[ "${GPU_MODE:-auto}" != "off" ]]; then
+  if command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1 \
+     && docker info --format '{{json .Runtimes}} {{json .CDISpecDirs}}' 2>/dev/null | grep -qi nvidia; then
+    say "GPU local: pesos de los modelos (la primera vez, ~18 GB)"
+    MODELS_DIR=${MODELS_DIR:-$(envval MODELS_DIR)}
+    MODELS_DIR=${MODELS_DIR:-$HOME/.cache/studio/comfy-models}
+    GPU_MODELS=${STUDIO_GPU_MODELS:-$(envval STUDIO_GPU_MODELS)}
+    MODELS_DIR="$MODELS_DIR" STUDIO_GPU_MODELS="${GPU_MODELS:-image,video,voice}" \
+      uv run --with huggingface_hub python scripts/models.py
+    say "GPU local: imagen de ComfyUI (solo si cambió)"
+    COMFY_HASH=$(content_hash infra/docker/comfyui.Dockerfile)
+    ensure_image studio-comfyui "$COMFY_HASH" infra/docker -f infra/docker/comfyui.Dockerfile
+    vram=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
+    comfy_args=--normalvram
+    ((vram <= 12288)) && comfy_args=--lowvram
+    say "GPU local: ComfyUI + workers de imagen, vídeo y voz (${vram} MiB de VRAM, $comfy_args)"
+    MODELS_DIR="$MODELS_DIR" COMFYUI_ARGS="$comfy_args" COMFYUI_IMAGE="studio-comfyui:$COMFY_HASH" \
+      STUDIO_AGENTS_IMAGE="studio-agents:$AGENTS_HASH" \
+      docker compose -p studio-gpu -f infra/gpu-box/docker-compose.local.yml up -d --wait --wait-timeout 900
+    # Espera a que Temporal vea a los tres workers (se registran unos segundos después de arrancar)
+    for _ in $(seq 1 30); do
+      live=$(curl -sf "http://localhost:8080/ops/health?area=workers" | python3 -c '
+import json, sys
+c = {x["id"]: x for x in json.load(sys.stdin)["checks"]}
+print(sum(c.get(f"workers.comfy-{q}", {}).get("detail", {}).get("live_workers", 0) > 0 for q in ("image", "video", "voice")))
+' 2>/dev/null || echo 0)
+      [[ "$live" == 3 ]] && break
+      sleep 3
+    done
+    GPU_STATE="ComfyUI en http://127.0.0.1:8188 · workers comfy-image, comfy-video y comfy-voice"
+  else
+    GPU_STATE="no hay una GPU NVIDIA que Docker pueda usar: imagen, vídeo y voz solo con proveedores en la nube"
+    echo "  $GPU_STATE"
+  fi
+fi
 
 say "Diagnóstico del despliegue (studio-doctor vía la API del clúster)"
 k rollout status deploy/studio-api --timeout=120s >/dev/null
@@ -117,6 +203,12 @@ Listo.
   API          http://localhost:8080/docs
   Temporal UI  http://localhost:8233
   lakeFS       http://localhost:8000
+  Empezar      http://localhost:3001/start   (qué está listo y qué falta)
   Diagnóstico  uv run studio-doctor   ·   web: Sistema → Salud
-  Borrar       scripts/kind-down.sh
+  GPU          $GPU_STATE
+  Borrar       scripts/kind-down.sh   (conserva los pesos de los modelos)
 EOF
+if [[ -n "$LLM_PROBLEM" ]]; then
+  printf '\n\033[1;33m%s\033[0m\n%s\n' "OJO: la plataforma está arriba, pero los agentes no pueden trabajar (credencial de Claude):" "$LLM_PROBLEM"
+  echo "Pon una ANTHROPIC_API_KEY válida o las variables de LiteLLM en .env y vuelve a ejecutar make kind-up."
+fi

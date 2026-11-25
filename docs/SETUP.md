@@ -32,7 +32,9 @@ Notas:
 
 ## 1b. Kubernetes local (kind)
 ```bash
-make kind-up      # clúster kind `studio`: construye imágenes, aplica infra/k8s/overlays/kind y verifica
+make kind-up      # clúster kind `studio` + GPU local si hay NVIDIA (pesos, ComfyUI y sus workers) y verifica.
+                  # Solo reconstruye/recarga/reinicia las imágenes cuyo contenido cambió (FORCE_BUILD=1 fuerza).
+                  # Primera vez: ~18 GB de pesos + imagen de ComfyUI (30-40 min); después, 1-2 min.
 make kind-down    # lo borra
 ```
 Mismas URLs que compose (web :3001, API :8080, Temporal UI :8233, lakeFS :8000). No pueden estar los dos
