@@ -190,3 +190,13 @@ def test_every_template_weight_is_in_the_models_inventory():
             for k in ("ckpt_name", "clip_name"):
                 if k in node["inputs"]:
                     assert node["inputs"][k] in files, f"{d.name}: {node['inputs'][k]} no está en config/models.yaml"
+
+
+def test_every_generation_template_has_a_distinct_label():
+    """Cada plantilla tiene un nombre legible propio: en la web no se distinguen por el id (ltx_i2v / ltx_t2v)."""
+    from studio.integrations.templates import list_templates
+    t = list_templates()
+    assert t["ltx_i2v"]["label"] == "Imagen → vídeo" and t["ltx_t2v"]["label"] == "Texto → vídeo"
+    labels = [v["label"] for v in t.values()]
+    assert all(lab != name for name, lab in zip(t, labels, strict=True)), "plantilla sin label en su manifest.yaml"
+    assert len(set(labels)) == len(labels), "dos plantillas con la misma etiqueta"

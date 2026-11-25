@@ -182,6 +182,7 @@ export interface TemplateParam {
 
 export interface GenerationTemplate {
   family: "image" | "video" | "voice" | string;
+  label?: string; // nombre legible ("Imagen → vídeo"); el id de la plantilla es la clave
   description: string;
   params: Record<string, TemplateParam>;
   implementations: string[];

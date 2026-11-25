@@ -402,7 +402,7 @@ function TemplateTab({
   return (
     <div className="flex flex-col gap-6">
       <Field label="Plantilla aprobada" hint="Solo se exponen los parámetros que el equipo aprobó.">
-        {(a) => <Select {...a} value={name} onValueChange={setChosen} options={list.map(([n]) => ({ value: n, label: n }))} />}
+        {(a) => <Select {...a} value={name} onValueChange={setChosen} options={list.map(([n, t]) => ({ value: n, label: t.label && t.label !== n ? `${t.label} (${n})` : n }))} />}
       </Field>
       {/* key: cada plantilla tiene su propio formulario y esquema */}
       <TemplateForm key={name} name={name} template={data!.generation[name]} input={input} onLaunch={onLaunch} />

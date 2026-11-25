@@ -1,6 +1,7 @@
 # Texto -> vídeo con LTX-Video 2B (nodos core de ComfyUI): b-roll y fondos sin imagen de partida.
 # Mismos pesos y límites que ltx_i2v (length 8·k + 1; ancho y alto múltiplos de 32).
 family: video          # -> gen.video -> cola comfy-video
+label: "Texto → vídeo"          # nombre que ve la persona (web); el id es el de la carpeta
 description: "Plano de vídeo de ~4 s desde texto (b-roll, fondos, transiciones)."
 outputs: video
 params:

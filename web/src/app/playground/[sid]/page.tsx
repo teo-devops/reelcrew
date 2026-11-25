@@ -43,6 +43,8 @@ function RunCard({
   onOverlay: (a: AssetRef) => void;
 }) {
   const outputs = run.job_views.flatMap((j) => (j.status === "COMPLETED" ? (j.result?.outputs ?? []) : []));
+  const templates = useApi(api.templates, [], { key: "templates", refetchOnFocus: false });
+  const templateLabel = run.template ? templates.data?.generation[run.template]?.label : undefined;
   const items: CompareItem[] = run.job_views.map((j, i) => ({
     id: j.job,
     title: <span className="font-mono">seed {run.seeds[i] ?? "—"}</span>,
@@ -92,10 +94,16 @@ function RunCard({
         <div className="flex min-w-0 flex-col gap-1">
           <h3 className="text-lead font-medium">
             {capabilityLabel(run.capability)}
-            {run.template && <span className="font-mono text-text-muted"> · {run.template}</span>}
+            {run.template &&
+              (templateLabel && templateLabel !== run.template ? (
+                <span className="text-text-muted"> · {templateLabel}</span>
+              ) : (
+                <span className="font-mono text-text-muted"> · {run.template}</span>
+              ))}
             {run.kind === "voice" && <span className="font-mono text-text-muted"> · {String(run.params.voice_id)}</span>}
           </h3>
           <p className="font-mono text-caption text-text-muted">
+            {templateLabel && templateLabel !== run.template && `${run.template} · `}
             {run.run_id} · {run.by} · {ago(run.created)}
           </p>
           {summary && <p className="max-w-prose text-text-muted">«{summary}»</p>}

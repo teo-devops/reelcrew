@@ -1,5 +1,6 @@
 # Implementación en Higgsfield de la plantilla lógica `txt2img_basic` (también existe en comfyui/).
 family: image
+label: "Texto → imagen"          # nombre que ve la persona (web); el id es el de la carpeta
 description: "Imagen fija desde texto (miniaturas, fondos, conceptos) con Higgsfield Soul."
 model: "higgsfield-ai/soul/v2/standard"
 est_usd: 0.1            # revisa el precio actual del modelo en la consola

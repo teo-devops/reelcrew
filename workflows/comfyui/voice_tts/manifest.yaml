@@ -5,6 +5,7 @@
 # Los agentes no rellenan esto a mano: usan capabilities.voiceover(), que pone texto normalizado,
 # modelo por acento, semilla del vídeo y preset de la función del bloque.
 family: voice          # voice -> capacidad gen.voice -> cola comfy-voice
+label: "Texto → voz"          # nombre que ve la persona (web); el id es el de la carpeta
 description: "Voz en off desde texto con una voz clonada de la biblioteca. Bloques de 30 s como máximo."
 outputs: audio
 params:

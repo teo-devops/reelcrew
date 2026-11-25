@@ -73,7 +73,10 @@ export default function TemplatesPage() {
                 <li key={name}>
                   <Card className="flex h-full flex-col gap-3 p-4">
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <h3 className="font-mono text-lead font-medium">{name}</h3>
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <h3 className="text-lead font-medium">{t.label || name}</h3>
+                        {t.label && t.label !== name && <p className="font-mono text-caption text-text-muted">{name}</p>}
+                      </div>
                       <Tag>{FAMILY_LABEL[t.family] ?? t.family}</Tag>
                     </div>
                     {t.description && <p className="text-text-muted">{t.description}</p>}

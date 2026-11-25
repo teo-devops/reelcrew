@@ -3,6 +3,7 @@
 # "Export (API)" en ComfyUI, guárdalos como workflow.json en una carpeta nueva y declara aquí
 # qué inputs se exponen a los agentes. Lo no declarado queda fijo (aprobado por el equipo).
 family: image          # image -> cola comfy-image · video -> cola comfy-video
+label: "Texto → imagen"          # nombre que ve la persona (web); el id es el de la carpeta
 description: "Imagen fija desde texto (miniaturas, fondos, conceptos). Vertical por defecto."
 outputs: images
 params:
