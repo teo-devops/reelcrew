@@ -385,3 +385,18 @@ def test_provider_flags_come_from_config_not_keys():
     assert Settings(higgsfield_enabled=True).higgsfield_enabled          # sin claves en este pod
     assert Settings(higgsfield_api_key_id="a", higgsfield_api_key_secret="b").higgsfield_enabled   # compose
     assert not Settings().higgsfield_enabled and not Settings().runpod_enabled
+
+
+# ------------------------------------------------------------------ acabado sin NLE (ADR-0009)
+def test_finishing_without_resolve_runs_in_cluster(monkeypatch):
+    from studio.config import get_settings
+    from studio.platforms import queue_for_role
+    monkeypatch.setattr(get_settings(), "resolve_enabled", False)
+    assert choose_route("timeline.conform")["provider"] == "ffmpeg"
+    assert choose_route("render.master")["provider"] == "ffmpeg"
+    assert {queue_for_role(r) for r in ("colorist", "sound-designer", "finishing-editor")} == {"studio-agents"}
+    with pytest.raises(ValueError):
+        choose_route("timeline.conform", explicit="resolve")
+    monkeypatch.setattr(get_settings(), "resolve_enabled", True)
+    assert queue_for_role("colorist") == "resolve-edge"
+    assert choose_route("timeline.conform", explicit="resolve")["queue"] == "resolve-edge"

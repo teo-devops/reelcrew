@@ -171,12 +171,18 @@ async def preview_timeline(otio_path: str, branch: str, platform: str, out_path:
 
 
 @server.tool()
-async def conform_timeline(otio_path: str, branch: str, nle_project: str, timeline_name: str,
-                           platform: str, provider: str | None = None, wait_s: float = 300) -> dict:
-    """Materializa un timeline OTIO en la NLE de acabado (proyecto + timeline con media enlazada)."""
-    return await _run("timeline.conform", {"otio_path": otio_path, "nle_project": nle_project,
-                                           "timeline_name": timeline_name, "platform": platform},
-                      branch, provider=provider, wait_s=wait_s)
+async def conform_timeline(otio_path: str, branch: str, platform: str, out_path: str = "",
+                           nle_project: str = "", timeline_name: str = "", provider: str | None = None,
+                           wait_s: float = 600) -> dict:
+    """Materializa un timeline OTIO para el acabado.
+    Sin NLE (por defecto, proveedor ffmpeg): intermedio desde los ORIGINALES con las pistas de audio del OTIO
+    mezcladas (voz, música; ganancia en metadata studio.gain_db) en out_path, p.ej.
+    silver/{campaign}/{deliverable}/conform_v1.mp4. Ese fichero es la base de render_master_overlay.
+    Con Resolve habilitado: nle_project + timeline_name (proyecto y timeline en la NLE)."""
+    params = {"otio_path": otio_path, "platform": platform, "out_path": out_path,
+              "nle_project": nle_project, "timeline_name": timeline_name}
+    return await _run("timeline.conform", {k: v for k, v in params.items() if v}, branch, provider=provider,
+                      wait_s=wait_s)
 
 
 @server.tool()
@@ -273,11 +279,17 @@ async def render_overlay(plan_path: str, branch: str, out_path: str, format: str
 
 @server.tool()
 async def render_master_overlay(base_path: str, overlays: list[dict[str, Any]], platform: str, out_path: str,
-                                branch: str, wait_s: float = 900) -> dict:
-    """Master de un entregable overlay_on_base (render.master, proveedor ffmpeg): base intacta + overlays
-    [{path, start}] con alfa, una sola compresión, preset y loudness de la plataforma. Devuelve medidas."""
-    return await _run("render.master", {"base_path": base_path, "overlays": overlays, "platform": platform,
-                                        "out_path": out_path}, branch, provider="ffmpeg", wait_s=wait_s)
+                                branch: str, look_path: str = "", wait_s: float = 900) -> dict:
+    """Master sin NLE (render.master, proveedor ffmpeg): base + overlays [{path, start}] con alfa, una sola
+    compresión, preset y loudness de la plataforma (dos pasadas). Devuelve medidas.
+    - overlay_on_base: base = el vídeo montado que se subió (intacto); sin look.
+    - Acabado sin NLE: base = salida de conform_timeline; look_path = look_v1.json del colorist en silver
+      ({"lut": ruta .cube, "eq": {contrast, saturation, gamma, brightness}})."""
+    params: dict[str, Any] = {"base_path": base_path, "overlays": overlays, "platform": platform,
+                              "out_path": out_path}
+    if look_path:
+        params["look_path"] = look_path
+    return await _run("render.master", params, branch, provider="ffmpeg", wait_s=wait_s)
 
 
 @server.tool()

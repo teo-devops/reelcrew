@@ -124,7 +124,8 @@ def render_overlay_hyperframes(job: CapabilityJob) -> CapabilityResult:
 
 @activity.defn
 def render_master_ffmpeg(job: CapabilityJob) -> CapabilityResult:
-    """params: base_path (bronze/silver), overlays [{path, start}], platform, out_path."""
+    """params: base_path (bronze/silver), overlays [{path, start}], platform, out_path y, en el acabado sin
+    NLE, look (inline) o look_path (look_v1.json del colorist): {"lut": ruta .cube del lago, "eq": {...}}."""
     from studio.gfx.composite import compose_master
 
     p = job.params
@@ -135,12 +136,19 @@ def render_master_ffmpeg(job: CapabilityJob) -> CapabilityResult:
         base = _get(store, p["base_path"], job.branch, work)
         overlays = [{"file": _get(store, o["path"], job.branch, work), "start": float(o.get("start", 0))}
                     for o in p.get("overlays", [])]
+        look = dict(p.get("look") or {})
+        if p.get("look_path"):
+            look = {**json.loads(_get(store, p["look_path"], job.branch, work).read_text("utf-8")), **look}
+        if look.get("lut"):
+            from studio.edge.inputs import fetch_input  # la LUT de marca vive en main (bronze/_brand)
+            look["lut"] = str(fetch_input(store, look["lut"], job.branch, work / "in" / look["lut"]))
         activity.heartbeat("compose")
-        m = compose_master(base, overlays, spec, work / "master.mp4")
+        m = compose_master(base, overlays, spec, work / "master.mp4", look=look or None)
         if abs(m["duration_s"] - m["base_duration_s"]) > 0.15:
             raise ValueError(f"La base no quedó intacta: duración {m['duration_s']}s vs {m['base_duration_s']}s")
         ref = store.put_file(work / "master.mp4", p["out_path"], job.branch, "video",
                              {"base": p["base_path"], "overlays": [o["path"] for o in p.get("overlays", [])],
+                              "look": p.get("look_path", "inline" if p.get("look") else ""),
                               "platform": p["platform"], **{k: str(v) for k, v in m.items()}})
         store.commit(job.branch, f"[{job.requested_by}] master {p['platform']} {p['out_path']}", {"job": job.id})
     return CapabilityResult(job_id=job.id, capability=job.capability, provider=job.provider or "ffmpeg",

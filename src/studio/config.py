@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     # Indicadores NO secretos (ConfigMap): quién elige la ruta (API, agentes) no ve las claves, que solo
     # tiene el worker gen-cloud. Si no se fijan y las claves están en este proceso (compose), se activan.
     higgsfield_enabled: bool = False
+    # Acabado en DaVinci Resolve (workstation con worker resolve-edge). Sin él, el acabado es ffmpeg en el
+    # cluster (ADR-0009): conform desde originales, look de color, loudness y master.
+    resolve_enabled: bool = False
     runpod_enabled: bool = False
     higgsfield_api_key_id: str = ""              # console.higgsfield.ai (la API es aparte del plan web)
     higgsfield_api_key_secret: str = ""

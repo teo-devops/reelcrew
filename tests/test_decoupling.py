@@ -57,8 +57,9 @@ def test_capability_activities_are_implemented():
     from studio.edge.gfx_worker import render_master_ffmpeg, render_overlay_hyperframes, render_overlay_reelkit
     from studio.edge.resolve_adapter import conform_otio_resolve, render_resolve
     from studio.edge.voice_worker import prepare_reference_ffmpeg, qa_voice_whisper
-    from studio.timeline.ffmpeg_conform import conform_otio_ffmpeg
+    from studio.timeline.ffmpeg_conform import conform_master_ffmpeg, conform_otio_ffmpeg
     impl = {f.__name__ for f in (comfy_generate, conform_otio_resolve, render_resolve, conform_otio_ffmpeg,
+                                 conform_master_ffmpeg,
                                  higgsfield_generate, runpod_comfy_generate, render_overlay_reelkit,
                                  render_overlay_hyperframes, render_master_ffmpeg, qa_voice_whisper,
                                  prepare_reference_ffmpeg)}
@@ -103,3 +104,39 @@ def test_otio_preview_with_ffmpeg(tmp_path: Path):
     assert "width=1080" in probe and "height=1920" in probe
     dur = float(re.search(r"duration=([\d.]+)", probe).group(1))
     assert abs(dur - 4.0) < 0.15
+
+
+def test_final_conform_uses_originals_and_mixes_audio_tracks(tmp_path: Path):
+    """Acabado sin NLE: el conform lee los originales (metadata studio.source) y mezcla la voz en off."""
+    import opentimelineio as otio
+
+    from studio.gfx.composite import compose_master, look_filter
+    from studio.timeline.ffmpeg_conform import _MEZZ, conform_local, mix_audio_tracks
+    from studio.timeline.otio_tools import build
+
+    def mk(name: str, args: list[str]) -> Path:
+        out = tmp_path / name
+        subprocess.run(["ffmpeg", "-loglevel", "error", *args, str(out)], check=True)
+        return out
+
+    orig = mk("orig.mp4", ["-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=30:duration=4", "-f", "lavfi",
+                           "-i", "sine=frequency=300:duration=4", "-shortest", "-c:v", "libx264"])
+    voice = mk("voice.wav", ["-f", "lavfi", "-i", "sine=frequency=900:duration=2"])
+    media = {"silver/p/a/proxy.mp4": tmp_path / "nope.mp4", "bronze/p/a.mp4": orig, "silver/p/vo/b01.wav": voice}
+    tl = build("t", 30, [{"path": "silver/p/a/proxy.mp4", "source": "bronze/p/a.mp4", "in_s": 0, "dur_s": 3}])
+    a1 = otio.schema.Track(name="VO", kind=otio.schema.TrackKind.Audio, metadata={"studio": {"gain_db": -3}})
+    a1.append(otio.schema.Gap(source_range=otio.opentime.TimeRange(duration=otio.opentime.from_seconds(1, 30))))
+    vo_ref = otio.schema.ExternalReference(target_url="silver/p/vo/b01.wav")
+    a1.append(otio.schema.Clip(name="vo", media_reference=vo_ref,
+                               source_range=otio.opentime.TimeRange(otio.opentime.from_seconds(0, 30),
+                                                                    otio.opentime.from_seconds(2, 30))))
+    tl.tracks.append(a1)
+    video = conform_local(tl, lambda p: media[p], tmp_path / "v.mp4", 1080, 1920, 30, tmp_path,
+                          prefer_source=True, enc=_MEZZ)                      # el proxy no existe: usa el original
+    mixed = mix_audio_tracks(tl, lambda p: media[p], video, tmp_path / "conform.mp4")
+    assert mixed.name == "conform.mp4"
+    spec = {"resolution": [1080, 1920], "fps": [30], "loudness_lufs": -14, "true_peak_dbtp": -1}
+    assert look_filter({"eq": {"contrast": 9, "saturation": 1.2}}) == "eq=contrast=2:saturation=1.2"  # acotado
+    m = compose_master(mixed, [], spec, tmp_path / "master.mp4", look={"eq": {"contrast": 1.1}})
+    assert abs(m["duration_s"] - 3) < 0.15 and (m["width"], m["height"]) == (1080, 1920)
+    assert abs(m["loudness_lufs"] + 14) <= 1.0 and m["true_peak_dbtp"] <= -1.0

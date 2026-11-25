@@ -19,6 +19,16 @@ render-master (finishing-editor)    ← depende de color, audio, gfx      [gate:
 thumbnail (genai-artist | motion-designer) ← depende de color-look
 ```
 
+### Acabado sin NLE (por defecto, cuando la NLE de acabado no está habilitada)
+Mismo grafo con otro orden en el acabado (no hay timeline de NLE sobre la que trabajar en paralelo):
+```
+edit-otio ─┬─ color-look (colorist)      → look_v1.json         [gate: look]
+           ├─ audio-mix (sound-designer)  → timeline_mix_v1.otio (voz, música, ganancias)
+           └─ gfx-captions (motion-designer)
+conform (finishing-editor)  ← depende de audio-mix   → conform_v1.mp4 desde originales
+render-master (finishing-editor) ← conform, color-look, gfx-captions  [gate: versión final]
+```
+
 ## Plantilla «overlay sobre corte editado» (`edit_mode: overlay_on_base`)
 Cuando el material ya llega montado (`DeliverableSpec.base_asset`), no hay montaje ni conform:
 ```

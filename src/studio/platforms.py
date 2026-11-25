@@ -47,7 +47,11 @@ def platform_spec(platform: str) -> dict[str, Any]:
 
 
 def queue_for_role(role: str) -> str:
-    return routing()["roles"][role]["queue"]
+    """Cola del rol; si sus ajustes obligatorios (`requires`) no están, su `fallback_queue` (ADR-0009)."""
+    r = routing()["roles"][role]
+    if r.get("fallback_queue") and not provider_available(r):
+        return r["fallback_queue"]
+    return r["queue"]
 
 
 @lru_cache

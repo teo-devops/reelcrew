@@ -1,7 +1,10 @@
-"""Master de un entregable `overlay_on_base`: base intacta + overlays con alfa, UNA compresión.
+"""Master sin NLE (render.master · ffmpeg): base + overlays con alfa, UNA compresión.
 
-La base no se recorta ni se reencuadra: solo se escala al lienzo de la plataforma (lanczos) si su
-resolución difiere. El audio de la base se normaliza al loudness de la plataforma (true peak incluido).
+- `overlay_on_base`: la base es el vídeo montado que se subió; no se recorta ni se reencuadra (solo se
+  escala al lienzo de la plataforma con lanczos si su resolución difiere) y no lleva `look`.
+- Acabado sin NLE (ADR-0009): la base es el intermedio de `timeline.conform` (ffmpeg) y puede llevar un
+  `look` de color: {"lut": fichero .cube} y/o {"eq": {contrast, saturation, gamma, brightness}}.
+El audio se normaliza al loudness de la plataforma en dos pasadas (true peak incluido).
 """
 
 from __future__ import annotations
@@ -24,8 +27,44 @@ def _fps(stream: dict[str, Any]) -> float:
     return float(n) / float(d or 1)
 
 
+EQ_LIMITS = {"contrast": (0.5, 2.0), "saturation": (0.0, 3.0), "gamma": (0.5, 2.0), "brightness": (-0.3, 0.3)}
+
+
+def look_filter(look: dict[str, Any] | None) -> str:
+    """Filtro de color del look. `lut` es un fichero local ya descargado; `eq` se acota a rangos sensatos."""
+    if not look:
+        return ""
+    parts: list[str] = []
+    if look.get("lut"):
+        lut = str(look["lut"]).replace("\\", "/").replace(":", "\\:").replace("'", "")
+        parts.append(f"lut3d=file='{lut}'")
+    eq = {k: float(v) for k, v in (look.get("eq") or {}).items() if k in EQ_LIMITS}
+    if eq:
+        clamped = {k: min(max(v, EQ_LIMITS[k][0]), EQ_LIMITS[k][1]) for k, v in eq.items()}
+        parts.append("eq=" + ":".join(f"{k}={v:g}" for k, v in clamped.items()))
+    return ",".join(parts)
+
+
+def loudnorm_filter(path: Path, lufs: float, tp: float) -> str:
+    """loudnorm en dos pasadas: mide y aplica en lineal (más fiel que una sola pasada).
+    Si la medida falla (p.ej. silencio absoluto), cae a una pasada."""
+    target = f"I={lufs}:TP={tp}:LRA=11"
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-map", "0:a:0", "-af",
+                          f"loudnorm={target}:print_format=json", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    try:
+        m = json.loads(err[err.rindex("{"):err.rindex("}") + 1])
+        if float(m["input_i"]) < -70:        # silencio: no hay nada que medir
+            raise ValueError
+        return (f"loudnorm={target}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
+                f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:"
+                "linear=true")
+    except (ValueError, KeyError):
+        return f"loudnorm={target}"
+
+
 def compose_master(base: Path, overlays: list[dict[str, Any]], spec: dict[str, Any], out: Path,
-                   crf: int = 14) -> dict[str, Any]:
+                   crf: int = 14, look: dict[str, Any] | None = None) -> dict[str, Any]:
     """overlays: [{"file": Path, "start": s}] en orden de apilado (el último queda encima)."""
     w, h = spec["resolution"]
     info = probe(base)
@@ -38,8 +77,9 @@ def compose_master(base: Path, overlays: list[dict[str, Any]], spec: dict[str, A
         f = Path(o["file"])
         dec = ["-c:v", "libvpx-vp9"] if f.suffix == ".webm" else []     # decodificador VP9 con alfa
         inputs += ["-itsoffset", f"{float(o.get('start', 0)):.3f}", *dec, "-i", str(f)]
+    color = look_filter(look)
     chain = [f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},"
-             f"fps={fps},format=yuv444p[v0]"]
+             f"{color + ',' if color else ''}fps={fps},format=yuv444p[v0]"]
     for i in range(len(overlays)):
         chain.append(f"[{i + 1}:v]fps={fps},scale={w}:{h},format=rgba[o{i}]")
         chain.append(f"[v{i}][o{i}]overlay=0:0:eof_action=pass:format=auto[v{i + 1}]")
@@ -52,7 +92,7 @@ def compose_master(base: Path, overlays: list[dict[str, Any]], spec: dict[str, A
     if has_audio:
         lufs, tp = spec.get("loudness_lufs", -14), spec.get("true_peak_dbtp", -1)
         # margen 0.5 dB: el AAC añade picos inter-muestra (medido: TP=-1 -> -0.8 dBTP)
-        chain.append(f"[0:a]loudnorm=I={lufs}:TP={tp - 0.5}:LRA=11,aresample=48000[aout]")
+        chain.append(f"[0:a]{loudnorm_filter(base, lufs, tp - 0.5)},aresample=48000[aout]")
         amap, aenc = ["-map", "[aout]"], ["-c:a", "aac", "-b:a", "256k", "-ar", "48000"]
     out.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(chain),

@@ -184,7 +184,9 @@ async def test_campaign_end_to_end():
 
     assert result["promoted"] is True
     assert sorted(result["delivered"]) == ["d1", "d2"]
-    assert any(c.endswith(":resolve-edge") and ":color:" in c for c in calls)  # acabado -> workstation
+    # Sin Resolve habilitado (por defecto), el acabado corre en el cluster (ADR-0009)
+    assert any(c.endswith(":studio-agents") and ":color:" in c for c in calls)
+    assert not any(c.endswith(":resolve-edge") for c in calls)
     assert any(c.endswith(":studio-agents") and ":edit:" in c for c in calls)  # montaje OTIO -> cluster
     assert any(c.endswith(":studio-agents") and ":copy:" in c for c in calls)
     assert abs(result["cost_usd"] - 0.8) < 1e-6

@@ -34,7 +34,7 @@ def expected_queues() -> dict[str, dict[str, Any]]:
     Imprescindibles: la de workflows, la de cada rol y la del proveedor por defecto de cada capacidad.
     Opcionales: las de otros proveedores configurados (se usan si alguien los elige o como desborde).
     """
-    from studio.platforms import capabilities, provider_available, routing
+    from studio.platforms import capabilities, provider_available, queue_for_role, routing
 
     s = get_settings()
     q: dict[str, dict[str, Any]] = {}
@@ -45,8 +45,8 @@ def expected_queues() -> dict[str, dict[str, Any]]:
         e["required"] = e["required"] or required
 
     add(s.queue_agents, "workflows de campaña y jobs", True)
-    for role, r in (routing().get("roles") or {}).items():
-        add((r or {}).get("queue", s.queue_agents), f"rol {role}", True)
+    for role in routing().get("roles") or {}:
+        add(queue_for_role(role), f"rol {role}", True)   # con Resolve deshabilitado, su cola de respaldo
     for cap, c in capabilities().items():
         for p, spec in c.get("providers", {}).items():
             if provider_available(spec):

@@ -21,6 +21,8 @@ data:
   STUDIO_LLM_PROVIDER: anthropic          # anthropic | bedrock | vertex (lo cambian los overlays)
   # Proveedores de pago disponibles (no secreto). Ponlos a "true" cuando existan sus claves en el gestor.
   STUDIO_HIGGSFIELD_ENABLED: "false"
+  # Acabado en DaVinci Resolve (workstation con worker resolve-edge). false = acabado ffmpeg en el cluster.
+  STUDIO_RESOLVE_ENABLED: "false"
   STUDIO_RUNPOD_ENABLED: "false"
   STUDIO_RUNPOD_ENDPOINT_IMAGE: ""          # ids de endpoint de RunPod (no secretos)
   STUDIO_RUNPOD_ENDPOINT_VIDEO: ""

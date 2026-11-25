@@ -1,8 +1,12 @@
-"""Adaptador ffmpeg: OTIO -> borrador mp4 (capacidad `timeline.preview`).
+"""Adaptador ffmpeg del timeline OTIO, sin NLE.
 
-Permite revisar el montaje sin NLE ni workstation: el montador-agente itera en el cluster
-y la NLE solo entra para el acabado. Solo usa la primera pista de vídeo y el audio de los clips
-(la música/SFX finales son trabajo de acabado).
+- `timeline.preview` (conform_otio_ffmpeg): borrador desde proxies para revisar el montaje en el cluster.
+- `timeline.conform` (conform_master_ffmpeg, ADR-0009): acabado sin NLE. Desde los ORIGINALES de bronze, a
+  calidad intermedia, y con las pistas de audio del OTIO mezcladas (voz en off, música, SFX) sobre el audio
+  de los clips. El color y el loudness finales se aplican en `render.master` (gfx/composite.py).
+
+Se usa la primera pista de vídeo; transiciones y stacks anidados no se materializan.
+Ganancia por pista o por clip de audio: `metadata["studio"]["gain_db"]` (la fija el sound-designer).
 """
 
 from __future__ import annotations
@@ -35,10 +39,44 @@ def _vf(w: int, h: int, fps: float) -> str:
 
 
 _ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-ar", "48000", "-ac", "2"]
+# Intermedio del acabado: casi sin pérdida visible; la compresión de entrega la hace render.master.
+_MEZZ = ["-c:v", "libx264", "-preset", "medium", "-crf", "14", "-c:a", "aac", "-b:a", "320k", "-ar", "48000",
+         "-ac", "2"]
+
+
+def _gain(obj: otio.core.SerializableObject) -> float:
+    return float((obj.metadata.get("studio") or {}).get("gain_db", 0) or 0)
+
+
+def mix_audio_tracks(tl: otio.schema.Timeline, resolver: Callable[[str], Path], base: Path, out: Path,
+                     prefer_source: bool = False) -> Path:
+    """Mezcla las pistas de audio del OTIO sobre el audio de `base` (el de los clips). Sin pistas, devuelve base."""
+    inputs, chain, labels = ["-i", str(base)], [], ["[0:a]"]
+    for track in tl.audio_tracks():
+        for item in track:
+            if not isinstance(item, otio.schema.Clip) or not (p := clip_path(item, prefer_source)):
+                continue
+            at_ms = round(track.range_of_child(item).start_time.to_seconds() * 1000)
+            sr = item.source_range
+            inputs += ["-ss", f"{sr.start_time.to_seconds()}", "-t", f"{sr.duration.to_seconds()}",
+                       "-i", str(resolver(p))]
+            n = len(labels)
+            chain.append(f"[{n}:a]aresample=48000,aformat=channel_layouts=stereo,"
+                         f"volume={_gain(track) + _gain(item)}dB,adelay={at_ms}|{at_ms}[a{n}]")
+            labels.append(f"[a{n}]")
+    if len(labels) == 1:
+        return base
+    chain.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0[aout]")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(chain),
+                    "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "320k",
+                    "-movflags", "+faststart", str(out)], check=True, capture_output=True)
+    return out
 
 
 def conform_local(tl: otio.schema.Timeline, resolver: Callable[[str], Path], out: Path,
-                  width: int, height: int, fps: float, workdir: Path) -> Path:
+                  width: int, height: int, fps: float, workdir: Path, *, prefer_source: bool = False,
+                  enc: list[str] | None = None) -> Path:
+    enc = enc or _ENC
     tracks = tl.video_tracks()
     if not tracks:
         raise ValueError("El timeline no tiene pistas de vídeo")
@@ -48,9 +86,9 @@ def conform_local(tl: otio.schema.Timeline, resolver: Callable[[str], Path], out
         dur = item.source_range.duration.to_seconds() if item.source_range else item.duration().to_seconds()
         if isinstance(item, otio.schema.Gap):
             cmd = ["ffmpeg", "-y", "-f", "lavfi", "-i", f"color=c=black:s={width}x{height}:r={fps}:d={dur}",
-                   "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", f"{dur}", *_ENC, str(seg)]
+                   "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", f"{dur}", *enc, str(seg)]
         elif isinstance(item, otio.schema.Clip):
-            p = clip_path(item)
+            p = clip_path(item, prefer_source)
             if not p:
                 raise ValueError(f"Clip '{item.name}' sin media_reference.target_url")
             src = resolver(p)
@@ -61,7 +99,7 @@ def conform_local(tl: otio.schema.Timeline, resolver: Callable[[str], Path], out
             else:
                 cmd += ["-f", "lavfi", "-t", f"{dur}", "-i", "anullsrc=r=48000:cl=stereo",
                         "-map", "0:v:0", "-map", "1:a:0"]
-            cmd += ["-vf", _vf(width, height, fps), *_ENC, "-t", f"{dur}", str(seg)]
+            cmd += ["-vf", _vf(width, height, fps), *enc, "-t", f"{dur}", str(seg)]
         else:
             continue  # transiciones/stacks anidados: se resuelven en la NLE
         subprocess.run(cmd, check=True, capture_output=True)
@@ -74,8 +112,7 @@ def conform_local(tl: otio.schema.Timeline, resolver: Callable[[str], Path], out
     return out
 
 
-@activity.defn
-def conform_otio_ffmpeg(job: CapabilityJob) -> CapabilityResult:
+def _conform_job(job: CapabilityJob, *, final: bool) -> CapabilityResult:
     p = job.params
     spec = platform_spec(p["platform"])
     w, h = spec["resolution"]
@@ -92,8 +129,27 @@ def conform_otio_ffmpeg(job: CapabilityJob) -> CapabilityResult:
             return dst
 
         tl = loads(resolver(p["otio_path"]).read_text(encoding="utf-8"))
-        out = conform_local(tl, resolver, work / "preview.mp4", w, h, fps, work)
-        ref = store.put_file(out, p["out_path"], job.branch, "video", {"otio": p["otio_path"], "draft": True})
-        store.commit(job.branch, f"[{job.requested_by}] preview {p['otio_path']}", {"job": job.id})
+        if final:   # originales de bronze, calidad intermedia y pistas de audio mezcladas
+            video = conform_local(tl, resolver, work / "video.mp4", w, h, fps, work, prefer_source=True, enc=_MEZZ)
+            out = mix_audio_tracks(tl, resolver, video, work / "conform.mp4", prefer_source=True)
+        else:
+            out = conform_local(tl, resolver, work / "preview.mp4", w, h, fps, work)
+        ref = store.put_file(out, p["out_path"], job.branch, "video",
+                             {"otio": p["otio_path"], "draft": not final, "platform": p["platform"]})
+        store.commit(job.branch, f"[{job.requested_by}] {'conform' if final else 'preview'} {p['otio_path']}",
+                     {"job": job.id})
     return CapabilityResult(job_id=job.id, capability=job.capability, provider=job.provider or "ffmpeg",
                             ok=True, outputs=[ref], detail=summarize(tl))
+
+
+@activity.defn
+def conform_otio_ffmpeg(job: CapabilityJob) -> CapabilityResult:
+    """timeline.preview: borrador desde proxies (params: otio_path, platform, out_path)."""
+    return _conform_job(job, final=False)
+
+
+@activity.defn
+def conform_master_ffmpeg(job: CapabilityJob) -> CapabilityResult:
+    """timeline.conform sin NLE: intermedio desde originales con el audio mezclado
+    (params: otio_path, platform, out_path). Su salida es la `base_path` de render.master."""
+    return _conform_job(job, final=True)

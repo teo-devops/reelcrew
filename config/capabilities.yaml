@@ -84,18 +84,22 @@ capabilities:
     providers:
       ffmpeg: {activity: conform_otio_ffmpeg, queue: studio-media}
 
+  # Acabado: sin NLE por defecto (ffmpeg en el cluster, ADR-0009). Resolve solo si STUDIO_RESOLVE_ENABLED=true
+  # y hay una workstation con su worker (cola resolve-edge).
   timeline.conform:
-    description: "Materializar un timeline OTIO dentro de la NLE para acabado (color, audio, gfx)"
-    default_provider: resolve
+    description: "Materializar un timeline OTIO para acabado: intermedio desde originales con el audio mezclado
+      (ffmpeg, sin NLE) o timeline en la NLE (resolve)"
+    default_provider: ffmpeg
     providers:
-      resolve: {activity: conform_otio_resolve, queue: resolve-edge}
+      ffmpeg:  {activity: conform_master_ffmpeg, queue: studio-media}
+      resolve: {activity: conform_otio_resolve, queue: resolve-edge, requires: [resolve_enabled]}
 
   render.master:
     description: "Renderizar el master de una plataforma: desde la timeline de la NLE (resolve) o, en
       entregables overlay_on_base, componiendo la base intacta + overlays con alfa (ffmpeg, sin NLE)"
-    default_provider: resolve
+    default_provider: ffmpeg
     providers:
-      resolve: {activity: render_resolve, queue: resolve-edge}
+      resolve: {activity: render_resolve, queue: resolve-edge, requires: [resolve_enabled]}
       ffmpeg:  {activity: render_master_ffmpeg, queue: studio-media}
 
   gfx.overlay:
