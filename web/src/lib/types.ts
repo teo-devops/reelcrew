@@ -20,6 +20,8 @@ export interface VideoTopic {
   notes: string;
   source_assets: AssetRef[];
   platforms: string[];
+  language?: "es" | "en" | null; // el estado la trae ya heredada de la campaña
+  voice_id?: string; // "" = sin voz
 }
 
 export interface DeliverableSpec {

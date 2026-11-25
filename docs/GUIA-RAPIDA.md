@@ -40,7 +40,10 @@ Si trabajas en el servidor del estudio, cambia `localhost` por la dirección que
 3. **Vídeos.** Añade uno por pieza; en un vlog, uno por episodio. Para cada vídeo:
    - **Título** y **temática**, que es de qué trata ese vídeo.
    - **Plataformas**: en qué redes se publica (TikTok, Reels, Shorts…). Elige al menos una.
-   - **Material**: los clips que ya están subidos.
+   - **Material**: los clips que ya están en bronze. Si aún no lo están, pulsa **Subir material** ahí mismo
+     (o en **Biblioteca → Material**): vídeo, foto o audio, desde el móvil o el ordenador.
+   - **Idioma** y **voz**: en qué idioma va la locución, el copy y los subtítulos de ese vídeo (español o
+     inglés) y con qué voz de la biblioteca. Si no eliges, se usan los de la campaña.
 4. Pulsa **Lanzar campaña**. Si el botón está gris, la nota de al lado te dice qué falta.
 
 > 🎨 **¿Quieres que los vídeos generados con IA salgan de Higgsfield?** Por defecto se generan en la GPU

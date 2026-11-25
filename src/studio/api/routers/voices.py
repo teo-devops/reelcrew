@@ -1,6 +1,6 @@
-"""Estudio de voz: alta con consentimiento, versiones, optimización de la referencia, lotes A/B, borrador de
-léxico y presets, y revocación. Lo que genera se queda en la rama playground-<usuario>; lo que se publica
-es una versión nueva en bronze (main) por la librería de voz.
+"""Estudio de voz: alta (consentimiento opcional, ADR-0008), versiones, optimización de la referencia,
+lotes A/B, borrador de léxico y presets, y revocación. Lo que genera se queda en la rama
+playground-<usuario>; lo que se publica es una versión nueva en bronze (main) por la librería de voz.
 """
 
 from __future__ import annotations
