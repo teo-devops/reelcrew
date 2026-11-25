@@ -105,11 +105,16 @@ k create secret generic studio-secrets \
   --from-literal=STUDIO_LAKEFS_ACCESS_KEY="$LAKEFS_AK" \
   --from-literal=STUDIO_LAKEFS_SECRET_KEY="$LAKEFS_SK" \
   --from-literal=STUDIO_DATABASE_URL="postgresql://studio:studio@postgres:5432/studio" \
-  --dry-run=client -o yaml | kubectl --context "$CTX" apply -f - >/dev/null
+  --dry-run=client -o yaml > "${TMPDIR:-/tmp}/studio-secrets.$$.yaml"
+# Los pods leen el secreto al arrancar: si cambia (clave, proveedor de Claude…) hay que reiniciarlos
+SECRETS_HASH=$(grep -A100 '^data:' "${TMPDIR:-/tmp}/studio-secrets.$$.yaml" | sha256sum | cut -c1-12)
+kubectl --context "$CTX" apply -f "${TMPDIR:-/tmp}/studio-secrets.$$.yaml" >/dev/null
+rm -f "${TMPDIR:-/tmp}/studio-secrets.$$.yaml"
 
 # Imágenes del despliegue anterior (vacío en un clúster nuevo): deciden qué se reinicia
 prev_agents=$(k get cm studio-build -o jsonpath='{.data.agents}' 2>/dev/null || true)
 prev_web=$(k get cm studio-build -o jsonpath='{.data.web}' 2>/dev/null || true)
+prev_secrets=$(k get cm studio-build -o jsonpath='{.data.secrets}' 2>/dev/null || true)
 
 say "Aplicando $OVERLAY"
 kubectl --context "$CTX" apply -k "$OVERLAY"
@@ -135,7 +140,10 @@ deploys_with() {
     | awk -v img="$1:kind" 'index($0, img) {print "deploy/" $1}'
 }
 restart=()
-[[ "$prev_agents" != "$AGENTS_HASH" ]] && mapfile -t -O "${#restart[@]}" restart < <(deploys_with studio-agents)
+if [[ "$prev_agents" != "$AGENTS_HASH" || "$prev_secrets" != "$SECRETS_HASH" ]]; then
+  [[ "$prev_secrets" != "$SECRETS_HASH" && -n "$prev_secrets" ]] && echo "  el secreto cambió (credenciales o proveedor de Claude)"
+  mapfile -t -O "${#restart[@]}" restart < <(deploys_with studio-agents)
+fi
 [[ "$prev_web" != "$WEB_HASH" ]] && mapfile -t -O "${#restart[@]}" restart < <(deploys_with studio-web)
 if ((${#restart[@]})); then
   echo "  reinicio: ${restart[*]}"
@@ -144,6 +152,7 @@ else
   echo "  sin cambios de imagen: no se reinicia nada"
 fi
 k create configmap studio-build --from-literal=agents="$AGENTS_HASH" --from-literal=web="$WEB_HASH" \
+  --from-literal=secrets="$SECRETS_HASH" \
   --dry-run=client -o yaml | kubectl --context "$CTX" -n "$NS" apply -f - >/dev/null
 for d in studio-api studio-web worker-agents worker-media worker-gen-cloud; do k rollout status "deploy/$d" --timeout=300s; done
 k get pods -o wide
