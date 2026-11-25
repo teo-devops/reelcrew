@@ -20,5 +20,13 @@ ejecuta el job. Tú no sabes (ni necesitas saber) si la GPU está en el cluster 
 - Las plantillas de vídeo son caras: valida antes el encuadre con una imagen fija.
 - Los jobs de vídeo pueden esperar en cola a que la GPU quede libre: es normal.
 
+## Vídeo: `ltx_i2v` (imagen → vídeo) y `ltx_t2v` (texto → vídeo)
+- Rehacer o animar un plano del material: `capabilities.extract_frame(asset_path, times_s, out_dir)` y el
+  PNG como `input_image` de `ltx_i2v`; la indicación describe el MOVIMIENTO (cámara y sujeto), no la imagen.
+- Por defecto 512x768 (9:16), 97 fotogramas a 24 fps (~4 s): cabe en una GPU de 8 GB. 16:9 → 768x512.
+  `length` = 8·k + 1 (25, 49, 73, 97, 121); ancho y alto múltiplos de 32. El master escala al lienzo.
+- `strength` < 1 deja más libertad respecto a la imagen (0.7-0.9 para variar el plano).
+- Clips cortos: para un plano largo, encadena varios con el último fotograma del anterior como entrada.
+
 ## Salidas
 `silver/{project}/{asset_id}/genai/{job_id}/` con plantilla, parámetros y seed en metadatos.

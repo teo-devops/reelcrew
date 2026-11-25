@@ -111,6 +111,7 @@ async def run_worker(queue: str, activities: Sequence[Callable], with_workflows:
 
 
 def main() -> None:
+    from studio.edge.frame_worker import extract_frame_ffmpeg
     from studio.edge.gfx_worker import MEDIA_ACTIVITIES
     from studio.edge.voice_worker import VOICE_MEDIA_ACTIVITIES
     from studio.orchestrator.activities import ALL_ACTIVITIES
@@ -119,7 +120,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
     s = get_settings()
     queue = os.environ.get("STUDIO_WORKER_QUEUE", s.queue_agents)
-    media = [conform_otio_ffmpeg, conform_master_ffmpeg, *MEDIA_ACTIVITIES, *VOICE_MEDIA_ACTIVITIES]
+    media = [conform_otio_ffmpeg, conform_master_ffmpeg, extract_frame_ffmpeg,
+             *MEDIA_ACTIVITIES, *VOICE_MEDIA_ACTIVITIES]
     acts = list(ALL_ACTIVITIES) + (media if queue == s.queue_media else [])
     asyncio.run(run_worker(queue, acts, with_workflows=(queue == s.queue_agents),
                            max_concurrent_activities=int(os.environ.get("STUDIO_WORKER_CONCURRENCY", "8"))))

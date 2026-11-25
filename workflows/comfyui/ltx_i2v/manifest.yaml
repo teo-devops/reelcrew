@@ -1,0 +1,19 @@
+# Imagen -> vídeo con LTX-Video 2B (nodos core de ComfyUI). Rehace o anima un plano a partir de un
+# fotograma del material (capabilities.extract_frame) o de una imagen generada.
+# Pesos en models/: checkpoints/ltx-video-2b-v0.9.5.safetensors y
+# text_encoders/t5xxl_fp8_e4m3fn_scaled.safetensors (infra/gpu-box/README.md).
+# Por defecto cabe en una GPU de 8 GB: 512x768 vertical, 97 fotogramas a 24 fps (~4 s).
+# length debe ser 8·k + 1 (25, 49, 73, 97, 121); ancho y alto múltiplos de 32.
+family: video          # -> gen.video -> cola comfy-video
+description: "Plano de vídeo de ~4 s a partir de una imagen (input_image) y una indicación de movimiento."
+outputs: video
+params:
+  prompt:      {target: "3.text", required: true, type: string}
+  negative:    {target: "4.text", type: string}
+  input_image: {target: "13.image", required: true, type: input}
+  seed:        {target: "9.noise_seed", type: integer, default: 42}
+  steps:       {target: "7.steps", type: integer, default: 30}
+  length:      {target: "6.length", type: integer, default: 97}
+  width:       {target: "6.width", type: integer, default: 512}
+  height:      {target: "6.height", type: integer, default: 768}
+  strength:    {target: "6.strength", type: number, default: 1.0}

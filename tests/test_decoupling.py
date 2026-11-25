@@ -54,12 +54,13 @@ def test_only_finishing_roles_get_native_nle_mcp():
 def test_capability_activities_are_implemented():
     from studio.edge.cloud_gen_worker import higgsfield_generate, runpod_comfy_generate
     from studio.edge.comfy_worker import comfy_generate
+    from studio.edge.frame_worker import extract_frame_ffmpeg
     from studio.edge.gfx_worker import render_master_ffmpeg, render_overlay_hyperframes, render_overlay_reelkit
     from studio.edge.resolve_adapter import conform_otio_resolve, render_resolve
     from studio.edge.voice_worker import prepare_reference_ffmpeg, qa_voice_whisper
     from studio.timeline.ffmpeg_conform import conform_master_ffmpeg, conform_otio_ffmpeg
     impl = {f.__name__ for f in (comfy_generate, conform_otio_resolve, render_resolve, conform_otio_ffmpeg,
-                                 conform_master_ffmpeg,
+                                 conform_master_ffmpeg, extract_frame_ffmpeg,
                                  higgsfield_generate, runpod_comfy_generate, render_overlay_reelkit,
                                  render_overlay_hyperframes, render_master_ffmpeg, qa_voice_whisper,
                                  prepare_reference_ffmpeg)}
@@ -140,3 +141,34 @@ def test_final_conform_uses_originals_and_mixes_audio_tracks(tmp_path: Path):
     m = compose_master(mixed, [], spec, tmp_path / "master.mp4", look={"eq": {"contrast": 1.1}})
     assert abs(m["duration_s"] - 3) < 0.15 and (m["width"], m["height"]) == (1080, 1920)
     assert abs(m["loudness_lufs"] + 14) <= 1.0 and m["true_peak_dbtp"] <= -1.0
+
+
+def test_comfyui_templates_point_at_real_nodes():
+    """Cada parámetro de cada plantilla ComfyUI apunta a un nodo e input que existen en su grafo."""
+    import json
+
+    import yaml
+
+    from studio.integrations.templates import list_templates, workflows_dir
+    for d in sorted((workflows_dir() / "comfyui").iterdir()):
+        if not (d / "manifest.yaml").exists():
+            continue
+        m = yaml.safe_load((d / "manifest.yaml").read_text("utf-8"))
+        g = json.loads((d / "workflow.json").read_text("utf-8"))
+        for name, spec in m.get("params", {}).items():
+            node, field = spec["target"].split(".", 1)
+            assert node in g and field in g[node]["inputs"], f"{d.name}.{name} -> {spec['target']} no existe"
+    t = list_templates()
+    assert t["ltx_i2v"]["family"] == t["ltx_t2v"]["family"] == "video"
+    assert t["ltx_i2v"]["params"]["input_image"]["type"] == "input"
+
+
+def test_extract_frames_from_material(tmp_path: Path):
+    from studio.edge.frame_worker import extract_frames
+    video = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=3",
+                    "-c:v", "libx264", str(video)], check=True)
+    files = extract_frames(video, [0.5, 2.0], tmp_path / "f")
+    assert len(files) == 2 and all(f.stat().st_size > 1000 for f in files)
+    with pytest.raises(ValueError, match="final"):
+        extract_frames(video, [9.0], tmp_path / "g")

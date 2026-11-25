@@ -1,0 +1,13 @@
+# Texto -> vídeo con LTX-Video 2B (nodos core de ComfyUI): b-roll y fondos sin imagen de partida.
+# Mismos pesos y límites que ltx_i2v (length 8·k + 1; ancho y alto múltiplos de 32).
+family: video          # -> gen.video -> cola comfy-video
+description: "Plano de vídeo de ~4 s desde texto (b-roll, fondos, transiciones)."
+outputs: video
+params:
+  prompt:   {target: "3.text", required: true, type: string}
+  negative: {target: "4.text", type: string}
+  seed:     {target: "9.noise_seed", type: integer, default: 42}
+  steps:    {target: "7.steps", type: integer, default: 30}
+  length:   {target: "6.length", type: integer, default: 97}
+  width:    {target: "6.width", type: integer, default: 512}
+  height:   {target: "6.height", type: integer, default: 768}

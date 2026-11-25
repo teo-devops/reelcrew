@@ -102,6 +102,13 @@ capabilities:
       resolve: {activity: render_resolve, queue: resolve-edge, requires: [resolve_enabled]}
       ffmpeg:  {activity: render_master_ffmpeg, queue: studio-media}
 
+  media.frame:
+    description: "Fotogramas de un vídeo del material en los segundos pedidos (PNG en silver): imagen de partida
+      para rehacer un plano con una plantilla imagen -> vídeo, o para la portada"
+    default_provider: ffmpeg
+    providers:
+      ffmpeg: {activity: extract_frame_ffmpeg, queue: studio-media}
+
   gfx.overlay:
     description: "Grafismo como capa: overlay con alfa sincronizado a la voz (o su hoja de contacto)
       desde un plan de cues en silver. reelkit = motor vectorial determinista; hyperframes = HTML/GSAP"

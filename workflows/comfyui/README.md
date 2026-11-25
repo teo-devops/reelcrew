@@ -13,6 +13,18 @@ Para añadir una de vídeo (Wan / LTX / la que uséis): monta y prueba el grafo 
 en formato API, crea la carpeta con `family: video` y declara solo los parámetros que el agente
 puede tocar (prompt, seed, duración en frames, imagen de entrada como `input_image`).
 
+## Vídeo (`family: video` -> `gen.video`, cola `comfy-video`)
+- `ltx_i2v`: imagen -> vídeo (rehacer o animar un plano desde un fotograma del material).
+- `ltx_t2v`: texto -> vídeo (b-roll, fondos).
+
+Nodos core de ComfyUI (LTXV, `CreateVideo`, `SaveVideo`: ComfyUI 0.3.30 o posterior). Pesos en `models/`:
+```bash
+cd /ruta/a/ComfyUI/models
+huggingface-cli download Lightricks/LTX-Video ltx-video-2b-v0.9.5.safetensors --local-dir checkpoints
+huggingface-cli download comfyanonymous/flux_text_encoders t5xxl_fp8_e4m3fn_scaled.safetensors --local-dir text_encoders
+```
+Por defecto 512x768, 97 fotogramas (~4 s): cabe en 8 GB de VRAM. Con más VRAM sube resolución o `length`.
+
 ## Voz (`family: voice` -> `gen.voice`, cola `comfy-voice`)
 - `voice_tts`: texto -> voz clonada (nodo `ChatterboxMTLTTS`).
 - `voice_convert`: locución guía grabada -> mismo ritmo con el timbre de la voz clonada (nodo `ChatterboxVC`).

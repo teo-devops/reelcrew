@@ -194,6 +194,16 @@ async def render_master(nle_project: str, timeline_name: str, platform: str, out
                       branch, provider=provider, wait_s=wait_s)
 
 
+@server.tool()
+async def extract_frame(asset_path: str, times_s: list[float], out_dir: str, branch: str,
+                        wait_s: float = 120) -> dict:
+    """Fotogramas (PNG, tamaño original) de un vídeo del material en los segundos pedidos (máx. 12).
+    out_dir: carpeta silver, p.ej. silver/{campaign}/{deliverable}/frames. Úsalos como input_image de una
+    plantilla imagen -> vídeo (ltx_i2v) para rehacer o animar ese plano, o como base de la portada."""
+    return await _run("media.frame", {"asset_path": asset_path, "times_s": times_s, "out_dir": out_dir},
+                      branch, wait_s=wait_s)
+
+
 # ---------------------------------------------------------------- grafismo (gfx.overlay)
 @server.tool()
 def list_overlay_templates() -> dict[str, Any]:
