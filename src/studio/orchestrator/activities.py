@@ -37,6 +37,7 @@ from studio.models import (
     VideoTopic,
 )
 from studio.orchestrator import dag
+from studio.orchestrator.treatments import apply_treatments, graph_problems
 from studio.platforms import choose_route, platform_spec, review
 
 
@@ -171,7 +172,8 @@ async def plan_creative(brief: Brief, silver_assets: list[AssetRef]) -> Creative
     prompt = (
         "Convierte este brief en un plan creativo. La campaña tiene VARIOS VÍDEOS, cada uno con su "
         "temática; genera entregables por vídeo y por plataforma (las del vídeo) y pon en cada "
-        "entregable el `video_id` del vídeo al que pertenece. Usa la skill `brief-to-creative-plan`.\n\n"
+        "entregable el `video_id` del vídeo al que pertenece. Cada vídeo trae `treatments`: lo marcado "
+        "es obligatorio y la `intensity` fija cuánto se transforma. Usa la skill `brief-to-creative-plan`.\n\n"
         f"VÍDEOS:\n{json.dumps([v.model_dump(mode='json') for v in videos], ensure_ascii=False, indent=2)}\n\n"
         f"BRIEF:\n{brief.model_dump_json(indent=2)}\n\n"
         f"MATERIAL DISPONIBLE (silver):\n{json.dumps([a.model_dump(mode='json') for a in silver_assets])}"
@@ -179,7 +181,7 @@ async def plan_creative(brief: Brief, silver_assets: list[AssetRef]) -> Creative
     plan, _ = await run_role(Role.CREATIVE_DIRECTOR, prompt, CreativePlan,
                              feed=FeedContext(campaign_id=activity.info().workflow_id, role=Role.CREATIVE_DIRECTOR,
                                               task_id="creative-plan"))
-    return assign_videos(plan, videos)  # type: ignore[arg-type]
+    return apply_treatments(assign_videos(plan, videos), videos)  # type: ignore[arg-type]
 
 
 @activity.defn
@@ -187,6 +189,7 @@ async def plan_production(brief: Brief, plan: CreativePlan) -> ProductionPlan:
     prompt = (
         "Descompón el plan creativo en un TaskGraph por entregable (fan-out). Maximiza el paralelismo "
         "seguro, marca human_gate en hitos creativos (picture lock, color look, versión final). "
+        "Cada entregable trae sus marcas (needs_*, edit_mode, intensity): cada marca necesita su tarea. "
         "Usa la skill `production-task-decomposition`.\n\n"
         f"Roles válidos: {[r.value for r in Role]}\n\n"
         f"BRIEF:\n{brief.model_dump_json(indent=2)}\n\nPLAN:\n{plan.model_dump_json(indent=2)}"
@@ -209,6 +212,10 @@ def check_production(plan: CreativePlan, prod: ProductionPlan) -> None:
         bad = [t.id for t in g.tasks if not SAFE_ID.match(t.id)]
         if bad:
             raise ValueError(f"Ids de tarea no válidos en {g.deliverable_id}: {bad}")
+    by_id = {d.id: d for d in plan.deliverables}
+    problems = [p for g in prod.graphs for p in graph_problems(g, by_id[g.deliverable_id])]
+    if problems:
+        raise ValueError("El grafo no cumple lo pedido en el brief: " + "; ".join(problems))
 
 
 class _AgentTaskOut(BaseModel):

@@ -6,7 +6,8 @@ description: Descompone un CreativePlan en TaskGraphs (DAG) independientes por e
 
 ## Plantilla base de un entregable de vídeo social
 ```
-genai-broll (genai-artist)          ← solo si needs_genai; ANTES del montaje si aporta planos
+genai-broll (genai-artist)          ← solo si needs_genai; ANTES del montaje si aporta planos (a partir de
+                                      fotogramas del material con extract_frame + plantilla ltx_i2v)
 voiceover (voice-artist)            ← solo si needs_voiceover; ANTES del montaje: marca el ritmo del corte
 edit-otio (story-editor)            [gate: picture lock]   → timeline.otio + preview mp4 (sin NLE)
  ├─ conform (finishing-editor)      → timeline en la NLE de acabado (capacidad timeline.conform)
@@ -53,3 +54,15 @@ Varias plataformas con la misma base: un overlay, un `render-master` por platafo
 - Si dos entregables comparten montaje base (p.ej. Reels y Shorts), duplica la tarea con la variante;
   los grafos deben seguir siendo independientes para ejecutarse en paralelo.
 - Devuelve exactamente un TaskGraph por deliverable_id del plan.
+- **Marcas del entregable = tareas obligatorias** (ADR-0009; el sistema rechaza el grafo si falta una):
+  | marca | tarea |
+  |---|---|
+  | `needs_voiceover` | `voiceover` (voice-artist) |
+  | `needs_genai` | `genai-broll` (genai-artist) |
+  | `needs_motion` / `needs_captions` | `gfx-captions` o `gfx-overlay` (motion-designer) |
+  | `needs_grade_mix` (solo full_edit) | `color-look` (colorist) + `audio-mix` (sound-designer) |
+  | `needs_thumbnail` | `thumbnail` |
+  Sin `needs_grade_mix` en full_edit, color y sonido pueden ir igualmente si el plan lo justifica.
+  `overlay_on_base` nunca lleva story-editor ni colorist.
+- `intensity`: `light` = tareas cortas (ritmo, subtítulos); `medium` = lo normal; `full` = más variantes
+  generativas, grafismo en todo el vídeo y criterios más exigentes. Cambia el alcance, no el grafo.

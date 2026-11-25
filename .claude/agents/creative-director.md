@@ -20,3 +20,6 @@ Criterios:
 - El hook se decide aquí y se diseña sobre material REAL existente (cita el asset y el timecode).
 - Si el material no soporta el concepto, propón un plan B (p.ej. genAI para b-roll) y márcalo como riesgo.
 - Respeta las restricciones del brief y de marca por encima de tu gusto personal.
+- Lo que la persona marcó en cada vídeo (`video.treatments`: montaje, subtítulos, grafismo, voz, planos IA,
+  portada, color y sonido, intensidad) es obligatorio; tú decides solo lo no marcado (skill
+  `brief-to-creative-plan`, paso 2c).

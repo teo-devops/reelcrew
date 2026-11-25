@@ -54,6 +54,28 @@ class AssetRef(BaseModel):
 
 
 # ---------------------------------------------------------------- Brief / Plan
+class VideoTreatments(BaseModel):
+    """Qué pide la persona que se haga con un vídeo (ADR-0009). Lo marcado es obligatorio para el plan;
+    lo no marcado (False / "auto") lo decide la dirección creativa."""
+
+    # auto: lo decide la IA · new_edit: montaje nuevo con cortes · keep_edit: se mantiene el montaje subido
+    # y se trabaja encima (grafismo como capa, la base no se toca)
+    edit: Literal["auto", "new_edit", "keep_edit"] = "auto"
+    captions: bool = False          # subtítulos
+    motion: bool = False            # gráficos y animaciones
+    voiceover: bool = False         # voz en off generada
+    genai: bool = False             # planos generados con IA
+    images: bool = False            # imágenes y portada
+    grade_mix: bool = False         # color y sonido
+    # Cuánto se transforma: light = pulir lo que hay · medium = equilibrio · full = rehacer a fondo
+    intensity: Literal["light", "medium", "full"] = "medium"
+
+    def requested(self) -> list[str]:
+        """Lo pedido explícitamente, para prompts y para la web."""
+        names = ("captions", "motion", "voiceover", "genai", "images", "grade_mix")
+        return ([self.edit] if self.edit != "auto" else []) + [n for n in names if getattr(self, n)]
+
+
 class VideoTopic(BaseModel):
     """Un vídeo de la campaña con su temática (p.ej. un episodio de vlog). Se publica en varias plataformas."""
 
@@ -66,6 +88,13 @@ class VideoTopic(BaseModel):
     # Idioma del vídeo (locución, copy y subtítulos) y su voz. Vacíos => los de la campaña (ADR-0008).
     language: Literal["es", "en"] | None = None
     voice_id: str = Field(default="", pattern=r"^$|^[a-z0-9][a-z0-9-]{1,47}$")
+    treatments: VideoTreatments = Field(default_factory=VideoTreatments)
+
+    @model_validator(mode="after")
+    def _keep_edit_needs_material(self) -> VideoTopic:
+        if self.treatments.edit == "keep_edit" and not any(a.kind == "video" for a in self.source_assets):
+            raise ValueError(f"«Mantener mi montaje» en el vídeo '{self.title}' necesita un vídeo subido como material")
+        return self
 
 
 class Brief(BaseModel):
@@ -130,6 +159,10 @@ class DeliverableSpec(BaseModel):
     needs_genai: bool = False
     needs_voiceover: bool = False                   # lleva voz en off generada (rol voice-artist)
     needs_motion: bool = False
+    needs_captions: bool = False                    # subtítulos (quemados o SRT según la plataforma)
+    needs_thumbnail: bool = False                   # portada / miniatura
+    needs_grade_mix: bool = False                   # color y mezcla de sonido (full_edit)
+    intensity: Literal["light", "medium", "full"] = "medium"
     # full_edit: montaje desde material (OTIO -> conform -> master). overlay_on_base: la base ya llega
     # montada (p.ej. con subtítulos quemados): grafismo como capa + master sin NLE, la base no se toca.
     edit_mode: Literal["full_edit", "overlay_on_base"] = "full_edit"

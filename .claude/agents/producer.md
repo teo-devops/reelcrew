@@ -17,3 +17,8 @@ Principios:
 - IDs estables y legibles: `edit-assembly`, `color-look`, `audio-mix`, `genai-broll`, `gfx-captions`,
   `copy-meta`, `render-master`.
 - La última tarea de cada grafo produce el master `.mp4` en silver listo para QA.
+- Las marcas del entregable mandan (las pidió la persona; el sistema rechaza el grafo si falta alguna):
+  `needs_voiceover` → tarea de voice-artist · `needs_genai` → genai-artist · `needs_motion` o
+  `needs_captions` → motion-designer · `needs_grade_mix` → colorist y sound-designer · `needs_thumbnail` →
+  tarea con id `thumbnail`. Con `edit_mode: overlay_on_base`, ni story-editor ni colorist: la base no se toca.
+- `intensity` (light / medium / full) ajusta cuánto trabajo hay en cada tarea, no qué tareas existen.

@@ -78,6 +78,16 @@ def test_submit_brief_with_videos(client):
     assert [v.topic for v in b.effective_videos()] == ["Elegir zapatilla", "Primer trail"]
 
 
+def test_submit_brief_with_treatments(client):
+    vid = {"title": "Ep 1", "topic": "t", "treatments": {"edit": "keep_edit", "captions": True, "intensity": "light"}}
+    r = client.post("/campaigns", json={"title": "x", "objective": "o", "videos": [vid]})
+    assert r.status_code == 422 and "Mantener mi montaje" in r.text           # sin vídeo subido
+    vid["source_assets"] = [{"layer": "bronze", "path": "bronze/p/2026-11-25/movil/a.mp4", "kind": "video"}]
+    assert client.post("/campaigns", json={"title": "x", "objective": "o", "videos": [vid]}).status_code == 200
+    t = client.fake.submitted[-1].videos[0].treatments
+    assert (t.edit, t.captions, t.intensity) == ("keep_edit", True, "light")
+
+
 def test_submit_validates_generation_providers(client, monkeypatch):
     from studio.config import get_settings
     monkeypatch.setattr(get_settings(), "higgsfield_enabled", False)
