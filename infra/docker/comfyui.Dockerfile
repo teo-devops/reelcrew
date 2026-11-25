@@ -18,7 +18,10 @@ RUN git clone --depth 1 --branch "${COMFYUI_VERSION}" https://github.com/comfyan
 
 RUN git clone https://github.com/wildminder/ComfyUI-Chatterbox.git ComfyUI/custom_nodes/ComfyUI-Chatterbox \
     && git -C ComfyUI/custom_nodes/ComfyUI-Chatterbox checkout "${CHATTERBOX_COMMIT}" \
-    && pip install -r ComfyUI/custom_nodes/ComfyUI-Chatterbox/requirements.txt resemble-perth
+    && pip install -r ComfyUI/custom_nodes/ComfyUI-Chatterbox/requirements.txt resemble-perth librosa
+# librosa: sin ella resemble-perth deja PerthImplicitWatermarker = None y todo job de voz falla
+# («'NoneType' object is not callable»). La marca de agua es obligatoria en las voces de la plataforma.
+RUN python -c "from perth.perth_net.perth_net_implicit.perth_watermarker import PerthImplicitWatermarker"
 
 WORKDIR /opt/ComfyUI
 EXPOSE 8188
