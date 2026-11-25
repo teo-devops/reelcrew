@@ -105,9 +105,12 @@ class Settings(BaseSettings):
     kitsu_poll_s: int = 30
 
     # --- Agentes ---
-    # anthropic (API de Anthropic) | bedrock (Amazon Bedrock) | vertex (Google Cloud Agent Platform).
-    # Con bedrock/vertex los ids de modelo son los de esa plataforma (ver docs/DEPLOYMENT.md).
+    # anthropic (API de Anthropic) | bedrock (Amazon Bedrock) | vertex (Google Cloud Agent Platform) |
+    # litellm (pasarela LiteLLM con API compatible con Anthropic). Cada uno con sus propias credenciales:
+    # cambiar de proveedor no toca las de los demás. Ids de modelo por plataforma: docs/DEPLOYMENT.md.
     llm_provider: str = "anthropic"
+    litellm_base_url: str = ""                   # litellm: URL del proxy, p.ej. https://litellm.midominio.com
+    litellm_api_key: str = ""                    # litellm: clave virtual del proxy (secreto)
     aws_region: str = ""                         # bedrock; vacío = la del perfil/rol de AWS
     vertex_project_id: str = ""                  # vertex
     vertex_region: str = "global"                # vertex: global, eu, us o una región

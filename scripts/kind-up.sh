@@ -19,7 +19,7 @@ k() { kubectl --context "$CTX" -n "$NS" "$@"; }
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
 for bin in docker kind kubectl uv; do command -v "$bin" >/dev/null || { echo "Falta $bin" >&2; exit 1; }; done
-[[ -f .env ]] || { echo "Falta .env (cp .env.example .env y pon ANTHROPIC_API_KEY)" >&2; exit 1; }
+[[ -f .env ]] || { echo "Falta .env (cp .env.example .env y pon ANTHROPIC_API_KEY o las variables de LiteLLM)" >&2; exit 1; }
 envval() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
 
 if ! kind get clusters | grep -qx "$CLUSTER"; then
@@ -65,8 +65,15 @@ say "Secreto studio-secrets (desde .env; no se imprime)"
 kubectl --context "$CTX" get ns "$NS" >/dev/null 2>&1 || kubectl --context "$CTX" create ns "$NS"
 LAKEFS_AK=$(envval STUDIO_LAKEFS_ACCESS_KEY); LAKEFS_AK=${LAKEFS_AK:-AKIAIOSFOLQUICKSTART}
 LAKEFS_SK=$(envval STUDIO_LAKEFS_SECRET_KEY); LAKEFS_SK=${LAKEFS_SK:-wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY}
+# Proveedor de Claude y sus credenciales, si .env los fija (el secreto manda sobre el ConfigMap):
+# anthropic (ANTHROPIC_API_KEY) o litellm (STUDIO_LITELLM_BASE_URL + STUDIO_LITELLM_API_KEY).
+LLM_OPTS=()
+for v in STUDIO_LLM_PROVIDER STUDIO_LITELLM_BASE_URL STUDIO_LITELLM_API_KEY STUDIO_DEFAULT_MODEL STUDIO_PLANNING_MODEL; do
+  val=$(envval "$v"); [[ -n "$val" ]] && LLM_OPTS+=(--from-literal="$v=$val")
+done
 k create secret generic studio-secrets \
   --from-literal=ANTHROPIC_API_KEY="$(envval ANTHROPIC_API_KEY)" \
+  "${LLM_OPTS[@]}" \
   --from-literal=STUDIO_LAKEFS_ACCESS_KEY="$LAKEFS_AK" \
   --from-literal=STUDIO_LAKEFS_SECRET_KEY="$LAKEFS_SK" \
   --from-literal=STUDIO_DATABASE_URL="postgresql://studio:studio@postgres:5432/studio" \

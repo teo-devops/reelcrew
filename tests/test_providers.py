@@ -400,3 +400,17 @@ def test_finishing_without_resolve_runs_in_cluster(monkeypatch):
     monkeypatch.setattr(get_settings(), "resolve_enabled", True)
     assert queue_for_role("colorist") == "resolve-edge"
     assert choose_route("timeline.conform", explicit="resolve")["queue"] == "resolve-edge"
+
+
+def test_litellm_is_its_own_provider_and_never_sends_the_anthropic_key(monkeypatch):
+    from studio import llm
+    from studio.config import Settings
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-real")
+    s = Settings(llm_provider="litellm", litellm_base_url="https://llm.example.com/", litellm_api_key="sk-proxy")
+    env = llm.llm_env(s)
+    assert env == {"ANTHROPIC_BASE_URL": "https://llm.example.com", "ANTHROPIC_AUTH_TOKEN": "sk-proxy",
+                   "ANTHROPIC_API_KEY": "sk-proxy"}
+    assert not [i for i in llm.check(s) if i.startswith("ERROR")]
+    assert any(i.startswith("ERROR") for i in llm.check(Settings(llm_provider="litellm")))
+    assert any("presupuesto" in i for i in llm.check(s.model_copy(update={"default_model": "mi-alias"})))
+    assert llm.llm_env(Settings(llm_provider="anthropic", litellm_api_key="sk-proxy")) == {}   # no se mezclan

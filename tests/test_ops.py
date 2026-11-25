@@ -219,3 +219,33 @@ def test_live_workers_ignores_dead_pods():
         "activity": {"pollers": [{"identity": "1@nuevo", "last_access": iso(2)}]},
     }
     assert live_workers(d, now) == 1
+
+
+def test_litellm_auth_checks_proxy_and_models(monkeypatch):
+    from studio.config import Settings
+    s = Settings(llm_provider="litellm", litellm_base_url="https://llm.example.com", litellm_api_key="sk-proxy",
+                 default_model="claude-sonnet-5-5", planning_model="claude-opus-5-5")
+    seen = {}
+
+    class R:
+        def __init__(self, code, ids):
+            self.status_code, self._ids = code, ids
+
+        def json(self):
+            return {"data": [{"id": i} for i in self._ids]}
+
+    def fake(code, ids):
+        async def _f(url, **kw):
+            seen.update(url=url, auth=kw["headers"]["Authorization"])
+            return R(code, ids)
+        return _f
+
+    monkeypatch.setattr(checks, "_http", fake(200, ["claude-sonnet-5-5", "claude-opus-5-5"]))
+    [c] = asyncio.run(checks.check_llm_auth(s))
+    assert c.status == "ok" and seen == {"url": "https://llm.example.com/v1/models", "auth": "Bearer sk-proxy"}
+    monkeypatch.setattr(checks, "_http", fake(200, ["claude-sonnet-5-5"]))
+    [c] = asyncio.run(checks.check_llm_auth(s))
+    assert c.status == "fail" and "claude-opus-5-5" in c.summary
+    monkeypatch.setattr(checks, "_http", fake(401, []))
+    [c] = asyncio.run(checks.check_llm_auth(s))
+    assert c.status == "fail" and "sk-proxy" not in c.model_dump_json()

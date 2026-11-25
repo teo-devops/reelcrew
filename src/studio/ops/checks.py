@@ -161,6 +161,7 @@ def check_llm(s: Settings) -> list[Check]:
             or os.environ.get("AWS_WEB_IDENTITY_TOKEN_FILE")
         ),
         "vertex": bool(os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") or s.vertex_project_id),
+        "litellm": bool(s.litellm_api_key),
     }.get(s.llm_provider, False)
     errors = [i for i in issues if i.startswith("ERROR")]
     status: Status = "fail" if errors else "warn" if (issues or not creds) else "ok"
@@ -172,6 +173,7 @@ def check_llm(s: Settings) -> list[Check]:
             "anthropic": "Define ANTHROPIC_API_KEY en los workers que ejecutan agentes",
             "bedrock": "Da credenciales de AWS al worker (rol IRSA/Pod Identity o AWS_PROFILE)",
             "vertex": "Da credenciales de GCP (Workload Identity o GOOGLE_APPLICATION_CREDENTIALS)",
+            "litellm": "Define STUDIO_LITELLM_API_KEY (clave virtual del proxy) en los workers que ejecutan agentes",
         }.get(s.llm_provider, "")
     return [
         Check(
@@ -308,9 +310,44 @@ async def check_database(s: Settings) -> list[Check]:
         ]
 
 
+async def check_litellm_auth(s: Settings) -> list[Check]:
+    """¿Acepta el proxy LiteLLM su clave y expone los modelos configurados? Lista modelos, no genera nada."""
+    base = s.litellm_base_url.rstrip("/")
+    if not base or not s.litellm_api_key:
+        return [Check(id="llm.auth", area="llm", status="skip",
+                      summary="LiteLLM no comprobado (falta STUDIO_LITELLM_BASE_URL o STUDIO_LITELLM_API_KEY)")]
+    try:
+        r = await _http(f"{base}/v1/models", headers={"Authorization": f"Bearer {s.litellm_api_key}"})
+    except Exception as e:  # noqa: BLE001
+        return [Check(id="llm.auth", area="llm", status="warn", summary="No se pudo contactar con el proxy LiteLLM",
+                      detail={"base_url": base, "error": str(e) or type(e).__name__},
+                      hint="Revisa STUDIO_LITELLM_BASE_URL y que los pods lleguen a esa dirección "
+                           "(en kind, localhost es el propio pod: usa la IP o el nombre de la máquina)")]
+    if r.status_code != 200:
+        return [Check(id="llm.auth", area="llm", status="fail",
+                      summary=f"LiteLLM rechaza la clave (HTTP {r.status_code})",
+                      detail={"http": r.status_code, "base_url": base, "key_length": len(s.litellm_api_key)},
+                      hint="Pon una clave virtual válida de tu LiteLLM en STUDIO_LITELLM_API_KEY; "
+                           "en kind: en .env y vuelve a ejecutar make kind-up")]
+    try:
+        models = {m.get("id") for m in r.json().get("data", [])}
+    except ValueError:
+        models = set()
+    missing = sorted({s.default_model, s.planning_model} - models) if models else []
+    if missing:
+        return [Check(id="llm.auth", area="llm", status="fail",
+                      summary=f"LiteLLM acepta la clave pero no expone {', '.join(missing)}",
+                      detail={"base_url": base, "missing": missing, "available": sorted(m for m in models if m)[:30]},
+                      hint="Ajusta STUDIO_DEFAULT_MODEL / STUDIO_PLANNING_MODEL a modelos que tu LiteLLM exponga")]
+    return [Check(id="llm.auth", area="llm", status="ok", summary="LiteLLM acepta la clave y expone los modelos",
+                  detail={"base_url": base})]
+
+
 async def check_llm_auth(s: Settings) -> list[Check]:
     """¿Acepta Anthropic la clave de este proceso? Una petición barata (listar modelos), sin generar nada.
-    Solo con la API de Anthropic: en Bedrock/Vertex la credencial la da la identidad de la nube."""
+    Con LiteLLM se comprueba el proxy; en Bedrock/Vertex la credencial la da la identidad de la nube."""
+    if s.llm_provider == "litellm":
+        return await check_litellm_auth(s)
     key = os.environ.get("ANTHROPIC_API_KEY", "")
     if s.llm_provider != "anthropic" or not key:
         return [
