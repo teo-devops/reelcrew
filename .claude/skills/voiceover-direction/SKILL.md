@@ -1,13 +1,15 @@
 ---
 name: voiceover-direction
-description: Oficio de la voz en off con voces de la biblioteca - consentimiento, guion para síntesis, bloques, expresividad por escena, guía grabada y QA medido. Úsala siempre que un entregable lleve locución generada.
+description: Oficio de la voz en off con voces de la biblioteca - qué voz e idioma, guion para síntesis, bloques, expresividad por escena, guía grabada y QA medido. Úsala siempre que un entregable lleve locución generada.
 ---
 # Voz en off con voz clonada (oficio)
 
-## 0. Consentimiento (bloqueante)
-Solo se usan voces de la biblioteca (`capabilities.voice_library()`): cada una tiene el consentimiento
-firmado de su dueño. Si el brief pide la voz de alguien que no está en la biblioteca, o imitar a una persona
-real, la tarea queda bloqueada: no se busca otra vía.
+## 0. Qué voz y en qué idioma (bloqueante)
+- Solo se usan voces de la biblioteca (`capabilities.voice_library()`). Si el brief pide la voz de alguien
+  que no está en la biblioteca, o imitar a una persona real, la tarea queda bloqueada: no se busca otra vía.
+  El documento de consentimiento es opcional en la biblioteca (ADR-0008); una voz revocada no se usa nunca.
+- Cada vídeo del brief tiene su `language` (es / en) y su `voice_id` (si no, los de la campaña). Locuta
+  cada vídeo en su idioma con su voz. El acento (es-ES, en-US, en-GB…) viene de la voz, no del guion.
 
 ## 1. Elegir modo por bloque
 - **Desde texto** (por defecto): variantes, A/B de hooks, producción en serie.
@@ -20,7 +22,8 @@ real, la tarea queda bloqueada: no se busca otra vía.
 2. Coma = pausa breve; punto = pausa larga y cierre. Sin puntos suspensivos ni paréntesis.
 3. Interrogaciones solo si la frase debe sonar a pregunta.
 4. Pasa el guion por `capabilities.prepare_voiceover(script, voice_id)`: convierte números, siglas y
-   símbolos a palabras, aplica el léxico de pronunciación de la voz y corta en bloques. No lo hagas a mano.
+   símbolos a palabras en el idioma de la voz (es: «tres coma cinco gigas»; en: «three point five
+   gigabytes», años como «twenty twenty-four»), aplica el léxico de la voz y corta en bloques. No lo hagas a mano.
 5. Revisa los bloques: si un término extranjero suena mal en la prueba, propón su escritura fonética para el
    léxico de la voz (lo añade una persona registrando una versión nueva); no reescribas todo el guion.
 

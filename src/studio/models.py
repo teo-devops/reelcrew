@@ -63,6 +63,9 @@ class VideoTopic(BaseModel):
     notes: str = ""
     source_assets: list[AssetRef] = Field(default_factory=list)
     platforms: list[str] = Field(default_factory=list)   # vacío => las plataformas del brief
+    # Idioma del vídeo (locución, copy y subtítulos) y su voz. Vacíos => los de la campaña (ADR-0008).
+    language: Literal["es", "en"] | None = None
+    voice_id: str = Field(default="", pattern=r"^$|^[a-z0-9][a-z0-9-]{1,47}$")
 
 
 class Brief(BaseModel):
@@ -85,6 +88,8 @@ class Brief(BaseModel):
     generation_providers: dict[str, str] = Field(default_factory=dict)
     # Voz de la biblioteca para las locuciones de la campaña (bronze/_voices/<voice_id>/); vacío = sin voz.
     voice_id: str = Field(default="", pattern=r"^$|^[a-z0-9][a-z0-9-]{1,47}$")
+    # Idioma por defecto de los vídeos (cada vídeo puede fijar el suyo).
+    language: Literal["es", "en"] = "es"
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @model_validator(mode="after")
@@ -97,10 +102,13 @@ class Brief(BaseModel):
     def effective_videos(self) -> list[VideoTopic]:
         """Vídeos de la campaña. Un brief sin vídeos (formato anterior) equivale a un único vídeo."""
         if self.videos:
-            return [v if v.platforms else v.model_copy(update={"platforms": list(self.platforms)})
+            return [v.model_copy(update={"platforms": v.platforms or list(self.platforms),
+                                         "language": v.language or self.language,
+                                         "voice_id": v.voice_id or self.voice_id})
                     for v in self.videos]
         return [VideoTopic(id=f"vid_{self.id.removeprefix('brf_')}", title=self.title, topic=self.objective,
-                           source_assets=list(self.source_assets), platforms=list(self.platforms))]
+                           source_assets=list(self.source_assets), platforms=list(self.platforms),
+                           language=self.language, voice_id=self.voice_id)]
 
     def all_source_assets(self) -> list[AssetRef]:
         """Material de la campaña y de todos sus vídeos, sin duplicados (por ruta)."""

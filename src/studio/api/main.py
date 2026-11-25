@@ -96,6 +96,10 @@ async def list_assets(prefix: str = Query("bronze/", description="prefijo: bronz
         paths = await asyncio.to_thread(MediaStore().list, prefix, ref, limit)
     except Exception as e:  # noqa: BLE001 - lakeFS caído o rama inexistente
         raise HTTPException(503, f"No se pudo listar el lago ({ref}): {e}") from e
+    # Sin los sidecars (.probe.json) ni las bibliotecas internas (_voices, _brand…) salvo que se pidan
+    internal = prefix.split("/")[1:2] and prefix.split("/")[1].startswith("_")
+    paths = [p for p in paths if not p.endswith(".probe.json")
+             and (internal or not (p.count("/") >= 2 and p.split("/")[1].startswith("_")))]
     return [{"path": p, "kind": _kind(p), "layer": p.split("/", 1)[0], "branch": ref} for p in paths]
 
 
@@ -152,7 +156,7 @@ async def agents() -> list[dict]:
 
 @app.get("/voices")
 async def voices() -> list[dict]:
-    """Biblioteca de voces (con consentimiento). Necesita lakeFS."""
+    """Biblioteca de voces: idioma, acento y si tienen documento de consentimiento. Necesita lakeFS."""
     from studio.medallion.store import MediaStore
     from studio.voice.library import list_voices, load_voice
 
@@ -163,10 +167,12 @@ async def voices() -> list[dict]:
             try:
                 v = load_voice(vid, store)
                 rows.append({"id": vid, "version": v.version, "display_name": v.display_name, "accent": v.accent,
-                             "owner": v.owner, "lexicon_terms": len(v.lexicon), "error": ""})
+                             "language": v.language, "owner": v.owner, "lexicon_terms": len(v.lexicon),
+                             "consent": bool(v.consent_file) and store.exists(v.consent_path(), "main"),
+                             "error": ""})
             except (PermissionError, KeyError, ValueError) as e:
-                rows.append({"id": vid, "version": 0, "display_name": vid, "accent": "", "owner": "",
-                             "lexicon_terms": 0, "error": str(e)})
+                rows.append({"id": vid, "version": 0, "display_name": vid, "accent": "", "language": "",
+                             "owner": "", "lexicon_terms": 0, "consent": False, "error": str(e)})
         return rows
     try:
         return await asyncio.to_thread(load)

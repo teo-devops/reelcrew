@@ -51,7 +51,7 @@ export default function VoicePage({ params }: { params: Promise<{ id: string }> 
               ) : latest.consent ? (
                 <StatusBadge status="done">Con consentimiento</StatusBadge>
               ) : (
-                <StatusBadge status="failed">Sin consentimiento</StatusBadge>
+                <StatusBadge status="pending">Sin documento</StatusBadge>
               )
             }
           />

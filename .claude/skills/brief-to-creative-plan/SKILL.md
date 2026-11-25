@@ -8,6 +8,8 @@ description: Convierte un brief de marketing/creativo en un CreativePlan con con
 1. **Destila el objetivo**: ¿qué debe pensar/sentir/hacer la audiencia tras verlo? Una frase.
 2. **Inventario de material**: revisa `silver/*/contact.jpg`, `transcript.json`, `scenes.json`.
    Anota los 5-10 momentos más fuertes con asset + timecode. El concepto se apoya en ellos.
+2b. **Idioma por vídeo**: cada vídeo del brief tiene su `language` (es / en) y su `voice_id`. Piensa hook,
+   mensaje y copy en ese idioma (no traduzcas el del otro vídeo palabra a palabra).
 3. **Concepto**: una idea, no tres. Formato "X que Y" (p.ej. "El backstage que explica el producto").
 4. **Por plataforma** (lee `config/platforms.yaml`):
    - TikTok: nativo, crudo, persona a cámara, tendencia sonora si encaja. 15-45 s.

@@ -20,6 +20,7 @@ sin coste por uso y dentro de la misma plataforma que ya genera imagen y vídeo.
 3. **Biblioteca de voces en bronze** (`bronze/_voices/<voice_id>/v<n>/`): referencia, consentimiento
    firmado y `voice.yaml` (acento, léxico de pronunciación, presets). Inmutable y versionada; sin
    consentimiento no se genera. Se registra con `studio-voice register`.
+   *Modificado por ADR-0008: el documento de consentimiento pasa a ser opcional.*
 4. **Lo mecánico, con código** (`studio.voice.script`): números/siglas a palabras, léxico y bloques de
    ≤ 30 s cortados en final de frase. El agente solo decide lo que exige criterio.
 5. **Rol `voice-artist`** con skills `voiceover-direction` (oficio, neutral) y `tool-chatterbox`.

@@ -133,17 +133,19 @@ def api(tmp_path, monkeypatch):
 
 
 def _create(c, **over):
-    data = {"voice_id": "ana", "owner": "Ana", "consent_confirmed": "true", "display_name": "Ana", **over}
-    files = {"reference": ("ref.wav", WAV, "audio/wav"), "consent": ("c.pdf", PDF, "application/pdf")}
+    consent = over.pop("consent", True)
+    data = {"voice_id": "ana", "owner": "Ana", "display_name": "Ana", **over}
+    files = {"reference": ("ref.wav", WAV, "audio/wav")}
+    if consent:
+        files["consent"] = ("c.pdf", PDF, "application/pdf")
     return c.post("/voices", data=data, files=files, headers={"x-studio-user": "Luis"})
 
 
-def test_create_voice_needs_user_and_consent(api):
-    files = {"reference": ("ref.wav", WAV, "audio/wav"), "consent": ("c.pdf", PDF, "application/pdf")}
-    assert api.post("/voices", data={"voice_id": "ana", "owner": "Ana", "consent_confirmed": "true"},
-                    files=files).status_code == 401
-    assert _create(api, consent_confirmed="false").status_code == 422
-    r = _create(api)
+def test_create_voice_needs_user_but_not_consent(api):
+    files = {"reference": ("ref.wav", WAV, "audio/wav")}
+    assert api.post("/voices", data={"voice_id": "ana"}, files=files).status_code == 401
+    assert _create(api, accent="xx-YY").status_code == 422
+    r = _create(api, consent=False)                                   # ADR-0008: documento opcional
     assert r.status_code == 200, r.text
     assert r.json()["version"] == 1 and r.json()["warnings"]          # WAV de prueba: avisa, no bloquea
     assert _create(api).status_code == 409                            # ya existe: versión nueva desde la ficha

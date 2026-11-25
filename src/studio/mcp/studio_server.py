@@ -49,20 +49,25 @@ async def submit_brief(title: str, objective: str, platforms: list[str], audienc
                        tone: str = "", source_asset_paths: list[str] | None = None,
                        constraints: list[str] | None = None, require_human_gates: bool = True,
                        videos: list[dict] | None = None,
-                       generation_providers: dict[str, str] | None = None) -> dict:
+                       generation_providers: dict[str, str] | None = None,
+                       language: str = "es", voice_id: str = "") -> dict:
     """Crea un brief y lanza la campaña. source_asset_paths: rutas bronze/... ya ingestadas.
 
     videos: una campaña puede tener varios vídeos, cada uno con su temática, p.ej.
     [{"title": "Ep. 1", "topic": "Cómo elegir zapatilla", "source_asset_paths": ["bronze/..."],
-      "platforms": ["tiktok"]}]. Sin videos, la campaña es un único vídeo con el objetivo como temática.
+      "platforms": ["tiktok"], "language": "en", "voice_id": "john-uk"}].
+    Sin videos, la campaña es un único vídeo con el objetivo como temática.
+    language ("es" | "en") y voice_id son los de la campaña; cada vídeo puede fijar los suyos.
     """
     vids = [VideoTopic(title=v["title"], topic=v["topic"], notes=v.get("notes", ""),
-                       platforms=v.get("platforms") or [],
+                       platforms=v.get("platforms") or [], language=v.get("language") or None,
+                       voice_id=v.get("voice_id", ""),
                        source_assets=[AssetRef(layer="bronze", path=p)  # type: ignore[arg-type]
                                       for p in v.get("source_asset_paths", [])]) for v in (videos or [])]
     brief = Brief(title=title, objective=objective, platforms=platforms, audience=audience, tone=tone,
                   constraints=constraints or [], require_human_gates=require_human_gates, videos=vids,
-                  generation_providers=generation_providers or {},
+                  generation_providers=generation_providers or {}, language=language,  # type: ignore[arg-type]
+                  voice_id=voice_id,
                   source_assets=[AssetRef(layer="bronze", path=p) for p in (source_asset_paths or [])])  # type: ignore[arg-type]
     return {"campaign_id": await (await _studio()).submit(brief), "brief_id": brief.id}
 

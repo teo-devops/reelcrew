@@ -9,9 +9,8 @@ import { AudioPlayer, type AudioAnalysis } from "@/components/studio/audio-playe
 import { ErrorState } from "@/components/studio/states";
 import { useWho, WhoField } from "@/components/studio/who-field";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
-import { Field, Input, Label, Textarea } from "@/components/ui/field";
+import { Field, Input, Textarea } from "@/components/ui/field";
 import { FileDrop } from "@/components/ui/file-drop";
 import { Select } from "@/components/ui/select";
 import { api } from "@/lib/api";
@@ -21,21 +20,21 @@ const ACCENTS = [
   { value: "es-ES", label: "Español de España (es-ES)" },
   { value: "es-LATAM", label: "Español latinoamericano (es-LATAM)" },
   { value: "es-MX", label: "Español de México (es-MX)" },
+  { value: "en-US", label: "Inglés de EE. UU. (en-US)" },
+  { value: "en-GB", label: "Inglés británico (en-GB)" },
   { value: "pt-BR", label: "Portugués de Brasil (pt-BR)" },
   { value: "pt-PT", label: "Portugués de Portugal (pt-PT)" },
-  { value: "en", label: "Otro idioma (modelo multilingüe general)" },
 ];
 const MB = 1024 * 1024;
 
 const schema = z.object({
   voice_id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,47}$/, "Minúsculas, números y guiones (2-48), p. ej. ana-garcia"),
   display_name: z.string().trim().min(1, "Pon un nombre visible"),
-  owner: z.string().trim().min(1, "Indica quién es el dueño de la voz"),
+  owner: z.string(),
   accent: z.string().min(1),
   notes: z.string(),
   reference: z.array(z.instanceof(File)).length(1, "Sube la grabación de referencia"),
-  consent: z.array(z.instanceof(File)).length(1, "Sube el consentimiento firmado"),
-  consent_confirmed: z.literal(true, { error: "Confírmalo para poder clonar la voz" }),
+  consent: z.array(z.instanceof(File)).max(1),
 });
 type Values = z.infer<typeof schema>;
 
@@ -78,12 +77,10 @@ export function NewVoiceDialog() {
     fd.set("voice_id", v.voice_id);
     fd.set("display_name", v.display_name.trim());
     fd.set("owner", v.owner.trim());
-    fd.set("accent", v.accent);
-    fd.set("language", v.accent.split("-")[0]);
+    fd.set("accent", v.accent); // el idioma lo deduce la API del acento
     fd.set("notes", v.notes);
-    fd.set("consent_confirmed", "true");
     fd.set("reference", v.reference[0]);
-    fd.set("consent", v.consent[0]);
+    if (v.consent[0]) fd.set("consent", v.consent[0]);
     try {
       const res = await api.createVoice(fd, setProgress);
       invalidate("voices");
@@ -106,7 +103,7 @@ export function NewVoiceDialog() {
       </DialogTrigger>
       <DialogContent
         title="Nueva voz"
-        description="Clonar una voz exige el consentimiento firmado de su dueño. La referencia y el consentimiento quedan en bronze (inmutable) como versión 1."
+        description="La referencia queda en bronze (inmutable) como versión 1, con el documento de consentimiento si lo subes."
       >
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
           <fieldset className="flex flex-col gap-4">
@@ -155,12 +152,16 @@ export function NewVoiceDialog() {
           </fieldset>
 
           <fieldset className="flex flex-col gap-4">
-            <legend className="mb-2 text-lead font-medium">2. Consentimiento</legend>
+            <legend className="mb-2 text-lead font-medium">2. Consentimiento (opcional)</legend>
             <Controller
               control={control}
               name="consent"
               render={({ field }) => (
-                <Field label="Consentimiento firmado" hint="PDF o foto del documento (máx. 10 MB)." error={err.consent?.message}>
+                <Field
+                  label="Documento de consentimiento"
+                  hint="Opcional: si lo tienes, queda guardado con la voz (PDF o foto, máx. 10 MB)."
+                  error={err.consent?.message}
+                >
                   {(a) => (
                     <FileDrop
                       {...a}
@@ -168,34 +169,10 @@ export function NewVoiceDialog() {
                       onChange={field.onChange}
                       accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg"
                       maxBytes={10 * MB}
-                      prompt="Arrastra el consentimiento o elígelo"
+                      prompt="Arrastra el documento o elígelo"
                     />
                   )}
                 </Field>
-              )}
-            />
-            <Controller
-              control={control}
-              name="consent_confirmed"
-              render={({ field }) => (
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-start gap-3">
-                    <Checkbox
-                      id="consent-ok"
-                      checked={field.value === true}
-                      onCheckedChange={(on) => field.onChange(on === true ? true : undefined)}
-                      aria-invalid={Boolean(err.consent_confirmed)}
-                    />
-                    <Label htmlFor="consent-ok" className="font-normal">
-                      El dueño de esta voz ha firmado que se clone y se use en producciones de este estudio.
-                    </Label>
-                  </div>
-                  {err.consent_confirmed && (
-                    <p role="alert" className="text-caption text-danger">
-                      {err.consent_confirmed.message}
-                    </p>
-                  )}
-                </div>
               )}
             />
           </fieldset>
@@ -209,14 +186,14 @@ export function NewVoiceDialog() {
               <Field label="Nombre visible" error={err.display_name?.message}>
                 {(a) => <Input {...a} {...register("display_name")} />}
               </Field>
-              <Field label="Dueño de la voz" hint="Quien firma el consentimiento." error={err.owner?.message}>
+              <Field label="Dueño de la voz (opcional)" error={err.owner?.message}>
                 {(a) => <Input {...a} {...register("owner")} />}
               </Field>
               <Controller
                 control={control}
                 name="accent"
                 render={({ field }) => (
-                  <Field label="Acento" hint="Decide el modelo de Chatterbox.">
+                  <Field label="Acento" hint="Decide el idioma y el modelo. El acento real lo pone la grabación.">
                     {(a) => <Select {...a} value={field.value} onValueChange={field.onChange} options={ACCENTS} />}
                   </Field>
                 )}
@@ -236,7 +213,16 @@ export function NewVoiceDialog() {
             <Button variant="secondary" onClick={() => setOpen(false)}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={!formState.isValid || formState.isSubmitting}>
+            {!formState.isValid && progress === undefined && (
+              <p id="voice-submit-hint" className="mr-auto text-caption text-text-muted">
+                Sube la grabación de referencia y pon id y nombre.
+              </p>
+            )}
+            <Button
+              type="submit"
+              disabled={!formState.isValid || formState.isSubmitting}
+              aria-describedby={!formState.isValid ? "voice-submit-hint" : undefined}
+            >
               {formState.isSubmitting ? "Registrando…" : "Registrar voz"}
             </Button>
           </DialogFooter>

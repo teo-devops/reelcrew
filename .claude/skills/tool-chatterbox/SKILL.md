@@ -13,8 +13,12 @@ No llamas a ComfyUI: pides `capabilities.voiceover(...)` y el job va a la cola `
 |---|---|
 | es-ES | `chatterbox-multilingual-es-es` (finetune de castellano peninsular) |
 | es-LATAM / es-MX | `chatterbox-multilingual-es-mx-latam` |
+| en-US / en-GB | `chatterbox` multilingüe general v3 con `language=en` |
 | otros | `chatterbox` multilingüe general v3 (23 idiomas) |
-Turbo es solo inglés: no se usa para español. Los finetunes de un idioma necesitan siempre referencia.
+El acento (US/UK, peninsular/latino) lo pone la **grabación de referencia**, no el modelo: una voz en-GB es
+una grabación con acento británico. Turbo es solo inglés y no está instalado en la GPU: sería una mejora para
+voces en-US/en-GB (descargar el modelo en `infra/gpu-box` y comprobar que el nodo lo admite). Los finetunes
+de un idioma necesitan siempre referencia.
 
 ## Parámetros (presets por función; se afinan por voz en `voice.yaml`)
 | | exaggeration | cfg_weight | temperature |
@@ -28,8 +32,8 @@ Turbo es solo inglés: no se usa para español. Los finetunes de un idioma neces
 - Referencia en otro idioma que el texto: baja `cfg_weight` hacia 0 para no arrastrar el acento.
 
 ## Estudio de voz (web → Voces) y laboratorio
-- **Alta**: referencia + consentimiento firmado → v1 en `bronze/_voices/<id>/v1/`. Sin consentimiento no se
-  registra; una voz revocada (`revoked.yaml`) deja de generar en todas sus versiones.
+- **Alta**: referencia y acento (+ documento de consentimiento opcional, ADR-0008) → v1 en
+  `bronze/_voices/<id>/v1/`. Una voz revocada (`revoked.yaml`) deja de generar en todas sus versiones.
 - **Optimizar referencia** (`voice.prepare`, ffmpeg en `studio-media`): mono 44.1 kHz, 10-30 s, silencios
   recortados, loudnorm −23 LUFS y `afftdn` opcional. Sale en silver del playground; publicarla = versión nueva.
 - **Lote A/B** (`VoiceBatchWorkflow`): por take, `gen.voice` en la GPU y `qa.voice` medido. Rejilla de

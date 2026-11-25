@@ -15,6 +15,7 @@ import type {
   JobDetail,
   JobRow,
   LakeAsset,
+  MaterialUpload,
   Links,
   MockupSpec,
   Platform,
@@ -159,6 +160,9 @@ export const api = {
   brandCssUrl: (id: string, version?: number) =>
     `/api/brand-kits/${encodeURIComponent(id)}/brand.css${version !== undefined ? `?version=${version}` : ""}`,
   agents: () => call<Agent[]>("/agents"),
+  uploadMaterial: (form: FormData, onProgress?: (f: number) => void) =>
+    upload<MaterialUpload>("/assets/upload", form, onProgress),
+  materialProjects: () => call<string[]>("/assets/projects"),
   voices: () => call<Voice[]>("/voices"),
   voice: (id: string) => call<VoiceDetail>(v(id)),
   createVoice: (form: FormData, onProgress?: (f: number) => void) =>

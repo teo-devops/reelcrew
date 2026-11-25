@@ -66,6 +66,8 @@ Un solo servidor sin Kubernetes también vale para empezar: `infra/compose` (tod
 2. Expón lakeFS por HTTPS (ingress) para que las GPUs suban sus resultados. Pon esa URL en
    `STUDIO_LAKEFS_PUBLIC_ENDPOINT`: con ella se firman las URLs con las que la web reproduce audio, vídeo
    e imágenes. El endpoint interno (`http://lakefs...svc`) no resuelve desde el navegador.
+   Si pones un ingress delante de la web/API, sube su tope de cuerpo para la subida de material (vídeos de
+   hasta `STUDIO_UPLOAD_MAX_MB`, 4 GB por defecto), p. ej. `nginx.ingress.kubernetes.io/proxy-body-size: 4g`.
 3. En cada máquina GPU de la oficina: `infra/gpu-box` con esas variables (ver su README).
 4. Desborde: si la GPU de la oficina está ocupada o apagada, los jobs pasan a la nube tras unos minutos.
    Configúralo con `overflow` en `config/capabilities.yaml` y `STUDIO_RUNPOD_*`.

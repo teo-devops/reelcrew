@@ -132,9 +132,11 @@ Si usas Claude Desktop o Claude Code con este proyecto, puedes pedirlo con palab
 ### Tu voz clonada para las locuciones
 
 1. Graba 10-30 s hablando con naturalidad, en una habitación sin eco ni ruido (WAV, mono, 48 kHz).
-2. Pide al equipo técnico que la registre con tu consentimiento firmado:
-   `studio-voice register mi-voz grabacion.wav consentimiento.pdf --owner "Tu Nombre" --accent es-ES`
-3. En el brief, pon `"voice_id": "mi-voz"`. Los entregables con locución la usarán.
+2. Regístrala en la web (Biblioteca → Voces → Nueva voz) o con
+   `studio-voice register mi-voz grabacion.wav --accent es-ES` (`en-US` o `en-GB` si es en inglés; el
+   documento de consentimiento, `--consent`, es opcional).
+3. En el brief, pon `"voice_id": "mi-voz"` (o una voz por vídeo, con su idioma). Los entregables con
+   locución la usarán.
 
 La voz se genera por bloques de 30 s como máximo; si un bloque suena raro, se regenera solo ese.
 Para un hook donde la entonación lo es todo, graba tú la frase y se cambia solo el timbre.

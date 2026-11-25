@@ -18,8 +18,16 @@ MODEL_BY_ACCENT = {
     "es-MX": "chatterbox-multilingual-es-mx-latam",
     "pt-BR": "chatterbox-multilingual-pt-br",
     "pt-PT": "chatterbox-multilingual-pt-pt",
+    # Inglés: el multilingüe general (instalado en la GPU). El acento US/UK lo pone la grabación de
+    # referencia, no el modelo. Turbo (solo inglés) sería una mejora: ver tool-chatterbox.
+    "en-US": "chatterbox",
+    "en-GB": "chatterbox",
 }
 GENERAL_MODEL = "chatterbox"     # multilingüe general (23 idiomas)
+
+# Acentos que admite el alta de voces -> idioma del texto y de la transcripción (Whisper)
+ACCENTS: dict[str, str] = {"es-ES": "es", "es-LATAM": "es", "es-MX": "es", "en-US": "en", "en-GB": "en",
+                           "pt-BR": "pt", "pt-PT": "pt"}
 
 
 def seed_for(video_id: str) -> int:

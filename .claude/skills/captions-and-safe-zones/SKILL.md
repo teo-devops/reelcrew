@@ -4,6 +4,8 @@ description: Subtítulos (quemados y SRT/VTT) y grafismo respetando las safe zon
 ---
 # Subtítulos y safe zones
 
+Los subtítulos van en el idioma del vídeo (`video.language`), el mismo de su locución.
+
 ## Safe zones
 Lee `platform_spec.safe_zone` (px desde el borde en 1080x1920): `top_px`, `bottom_px`, `right_px`.
 Ningún texto ni elemento crítico dentro de esas franjas (UI de la app: botones, descripción, avatar).

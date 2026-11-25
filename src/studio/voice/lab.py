@@ -25,7 +25,7 @@ def build_batch(store: Any, req: BatchRequest, user: str) -> BatchInput:
     batch_id = f"b{secrets.token_hex(4)}"
     p = load_voice(req.voice_id, store, req.version or None)
     branch = ensure_playground(store, user)
-    spoken = normalize(req.text, p.lexicon)
+    spoken = normalize(req.text, p.lexicon, p.language)
     takes = []
     for i, (seed, ov) in enumerate(combos, 1):
         tid = f"t{i:02d}"

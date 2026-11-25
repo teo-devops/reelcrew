@@ -185,3 +185,19 @@ def test_gate_actions_only_on_failure_gates(client):
 def test_campaign_control_needs_a_user_and_a_known_action(client):
     assert client.post("/campaigns/cmp-1/pause", json={}).status_code == 401
     assert client.post("/campaigns/cmp-1/bailar", json={}, headers={"X-Studio-User": "ana"}).status_code == 404
+
+
+def test_assets_hide_sidecars_and_internal_libraries(client, monkeypatch):
+    from studio.medallion import store as store_mod
+
+    paths = ["bronze/x/2026-11-20/movil/a.mp4", "bronze/x/2026-11-20/movil/a.mp4.probe.json",
+             "bronze/_voices/ana/v1/reference.wav", "bronze/_brand/k/v1/brand.yaml"]
+
+    class Lake:
+        def list(self, prefix, branch, limit=1000):
+            return [p for p in paths if p.startswith(prefix)]
+
+    monkeypatch.setattr(store_mod, "MediaStore", Lake)
+    assert [a["path"] for a in client.get("/assets").json()] == ["bronze/x/2026-11-20/movil/a.mp4"]
+    assert [a["path"] for a in client.get("/assets", params={"prefix": "bronze/_voices/"}).json()] == [
+        "bronze/_voices/ana/v1/reference.wav"]

@@ -15,6 +15,7 @@ import { Select } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { platformLabel } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
+import { UploadMaterialDialog } from "@/components/studio/upload-material-dialog";
 
 /** Esquema del formulario (espejo de Brief / VideoTopic en studio/models.py). */
 const video = z.object({
@@ -23,6 +24,8 @@ const video = z.object({
   notes: z.string(),
   platforms: z.array(z.string()).min(1, "Elige al menos una plataforma"),
   assets: z.array(z.string()),
+  language: z.enum(["es", "en"]),
+  voice_id: z.string(), // "" = la voz de la campaña
 });
 const schema = z.object({
   title: z.string().trim().min(1, "Pon un título a la campaña"),
@@ -38,7 +41,20 @@ const schema = z.object({
 });
 type FormValues = z.infer<typeof schema>;
 
-const emptyVideo = (): FormValues["videos"][number] => ({ title: "", topic: "", notes: "", platforms: [], assets: [] });
+const emptyVideo = (): FormValues["videos"][number] => ({
+  title: "",
+  topic: "",
+  notes: "",
+  platforms: [],
+  assets: [],
+  language: "es",
+  voice_id: "",
+});
+const LANGUAGES = [
+  { value: "es", label: "Español" },
+  { value: "en", label: "English" },
+];
+const INHERIT = "inherit";
 
 function toBrief(v: FormValues, kinds: Record<string, string>) {
   const platforms = [...new Set(v.videos.flatMap((x) => x.platforms))];
@@ -58,6 +74,8 @@ function toBrief(v: FormValues, kinds: Record<string, string>) {
       topic: x.topic.trim(),
       notes: x.notes.trim(),
       platforms: x.platforms,
+      language: x.language,
+      voice_id: x.voice_id,
       source_assets: x.assets.map((path) => ({ layer: "bronze", path, kind: kinds[path] ?? "other" })),
     })),
   };
@@ -91,7 +109,7 @@ export default function NewCampaignPage() {
       videos: [emptyVideo()],
     },
   });
-  const { register, control, handleSubmit, formState } = form;
+  const { register, control, handleSubmit, formState, setValue, watch } = form;
   const videos = useFieldArray({ control, name: "videos" });
   const err = formState.errors;
 
@@ -157,7 +175,7 @@ export default function NewCampaignPage() {
               render={({ field }) => (
                 <Field
                   label="Voz de la locución"
-                  hint={voices.error ? "No se pudo leer la biblioteca de voces." : "Voz de la biblioteca (con consentimiento) para la voz en off generada."}
+                  hint={voices.error ? "No se pudo leer la biblioteca de voces." : "Voz de la biblioteca para la voz en off generada. Cada vídeo puede elegir otra (p. ej. una en inglés)."}
                 >
                   {(a) => (
                     <Select
@@ -237,6 +255,57 @@ export default function NewCampaignPage() {
                   </div>
                   <Field label="Notas">{(a) => <Textarea {...a} {...register(`videos.${i}.notes`)} rows={2} />}</Field>
 
+                  <div className="grid gap-6 md:grid-cols-2">
+                    <Controller
+                      control={control}
+                      name={`videos.${i}.language`}
+                      render={({ field }) => (
+                        <Field label="Idioma" hint="Locución, copy y subtítulos de este vídeo.">
+                          {(a) => (
+                            <Select
+                              {...a}
+                              value={field.value}
+                              onValueChange={(v) => {
+                                field.onChange(v);
+                                setValue(`videos.${i}.voice_id`, ""); // la voz elegida era de otro idioma
+                              }}
+                              options={LANGUAGES}
+                            />
+                          )}
+                        </Field>
+                      )}
+                    />
+                    <Controller
+                      control={control}
+                      name={`videos.${i}.voice_id`}
+                      render={({ field }) => (
+                        <Field
+                          label="Voz de este vídeo"
+                          hint={
+                            voices.error
+                              ? "No se pudo leer la biblioteca de voces."
+                              : "Las voces de su idioma. Por defecto, la de la campaña."
+                          }
+                        >
+                          {(a) => (
+                            <Select
+                              {...a}
+                              value={field.value || INHERIT}
+                              onValueChange={(v) => field.onChange(v === INHERIT ? "" : v)}
+                              disabled={voices.loading && !voices.data}
+                              options={[
+                                { value: INHERIT, label: "La de la campaña" },
+                                ...(voices.data ?? [])
+                                  .filter((x) => !x.error && x.language === watch(`videos.${i}.language`))
+                                  .map((x) => ({ value: x.id, label: `${x.display_name} (${x.accent})` })),
+                              ]}
+                            />
+                          )}
+                        </Field>
+                      )}
+                    />
+                  </div>
+
                   <Controller
                     control={control}
                     name={`videos.${i}.platforms`}
@@ -283,8 +352,18 @@ export default function NewCampaignPage() {
                     render={({ field }) => (
                       <fieldset className="flex flex-col gap-2">
                         <legend className="text-body font-medium">Material (bronze)</legend>
+                        <div>
+                          <UploadMaterialDialog
+                            size="sm"
+                            variant="secondary"
+                            onUploaded={(up) => {
+                              void assets.retry();
+                              field.onChange([...new Set([...field.value, ...up.map((x) => x.path)])]);
+                            }}
+                          />
+                        </div>
                         {!assets.data ? null : !assets.data.length ? (
-                          <p className="text-text-muted">No hay material ingestado en bronze todavía.</p>
+                          <p className="text-text-muted">No hay material en bronze todavía. Súbelo con «Subir material».</p>
                         ) : (
                           <ul className="flex max-h-48 flex-col gap-2 overflow-y-auto rounded-md border border-border p-3">
                             {assets.data.map((a) => {

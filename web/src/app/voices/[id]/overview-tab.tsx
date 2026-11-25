@@ -274,9 +274,18 @@ export function OverviewTab({ voice, warnOnReference }: { voice: VoiceDetail; wa
         </Table>
       </Section>
 
-      <Section id="consent" title="Consentimiento" description={`Dueño: ${latest.owner}.`} action={<RevokeDialog voice={voice} />}>
+      <Section
+        id="consent"
+        title="Consentimiento"
+        description={latest.owner ? `Dueño: ${latest.owner}.` : "Sin dueño indicado."}
+        action={<RevokeDialog voice={voice} />}
+      >
         <Card className="p-4">
-          <MediaPreview asset={latest.consent_file} />
+          {latest.consent_file ? (
+            <MediaPreview asset={latest.consent_file} />
+          ) : (
+            <p className="text-text-muted">Esta versión no tiene documento de consentimiento (es opcional).</p>
+          )}
         </Card>
       </Section>
     </>
