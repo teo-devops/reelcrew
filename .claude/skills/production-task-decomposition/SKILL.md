@@ -57,7 +57,7 @@ Varias plataformas con la misma base: un overlay, un `render-master` por platafo
   - "timeline.otio válido; duración 30 s ± 0.5 s; hook marcado en el primer clip"
   - "Loudness integrado -14 LUFS ± 1; true peak ≤ -1 dBTP"
   - "Subtítulos dentro de safe zone de tiktok; ≤ 2 líneas"
-  - "Master 1080x1920 en silver/{campaign}/{deliverable}/master_v1.mp4"
+  - "Master 1080x1920 en silver/{campaign}/{video_id}/{deliverable}/master_v1.mp4"
   - "Voz en off en bloques ≤ 30 s; error de palabras ≤ 5 % por bloque; duración total 30 s ± 2 s"
 - `human_gate` en: picture lock, look de color (solo el primero si comparten look) y render final.
   Con voz en off generada, añade gate en `voiceover` del primer entregable (aprueba voz y tono una vez).

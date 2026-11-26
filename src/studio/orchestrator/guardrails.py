@@ -48,7 +48,16 @@ def _otio(outputs: list[AssetRef], branch: str, store: Store) -> list[str]:
             with tempfile.TemporaryDirectory() as tmp:
                 f = store.get_file(AssetRef(layer=Layer.SILVER, path=o.path, branch=branch, kind="json"),
                                    Path(tmp) / "t.otio")
-                summarize(loads(f.read_text(encoding="utf-8")))
+                tl = loads(f.read_text(encoding="utf-8"))
+                summarize(tl)
+                bad = sorted({u for c in tl.find_clips()
+                              if (u := str(getattr(c.media_reference, "target_url", "") or ""))
+                              and not u.startswith(("bronze/", "silver/", "gold/"))})
+                if bad:
+                    problems.append(
+                        f"{o.path}: referencia media fuera del lago ({', '.join(bad[:4])}). El conform solo lee "
+                        "bronze/silver/gold: sube esos ficheros a silver (medallion.upload_local_file) o "
+                        "referencia el stem ya mezclado.")
         except (ValueError, KeyError, json.JSONDecodeError, OSError) as e:
             problems.append(f"{o.path}: el timeline OTIO no es válido ({e}).")
         except Exception as e:  # noqa: BLE001 - el parser de OTIO lanza sus propios tipos
@@ -59,6 +68,8 @@ def _otio(outputs: list[AssetRef], branch: str, store: Store) -> list[str]:
 # Guardrails propios de cada rol, además de los comunes
 BY_ROLE: dict[str, Callable[[list[AssetRef], str, Store], list[str]]] = {
     "story-editor": _otio,
+    "sound-designer": _otio,
+    "finishing-editor": _otio,
 }
 
 

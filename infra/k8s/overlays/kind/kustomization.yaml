@@ -54,6 +54,40 @@ patches:
   - target: {kind: Deployment, name: "worker-.*"}
     patch: |-
       - {op: replace, path: /spec/template/spec/containers/0/resources/requests, value: {cpu: 100m, memory: 256Mi}}
+  # CA de confianza (ConfigMap studio-ca, lo crea kind-up.sh): CA públicas + la corporativa si la red
+  # inspecciona TLS (WARP). Python (httpx/requests) y el CLI de Claude (Node) del Agent SDK la usan.
+  - target: {kind: Deployment, name: "worker-.*"}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: any}
+      spec:
+        template:
+          spec:
+            volumes: [{name: studio-ca, configMap: {name: studio-ca}}]
+            containers:
+              - name: worker
+                volumeMounts: [{name: studio-ca, mountPath: /etc/studio-ca, readOnly: true}]
+                env:
+                  - {name: SSL_CERT_FILE, value: /etc/studio-ca/ca-bundle.pem}
+                  - {name: REQUESTS_CA_BUNDLE, value: /etc/studio-ca/ca-bundle.pem}
+                  - {name: NODE_EXTRA_CA_CERTS, value: /etc/studio-ca/ca-bundle.pem}
+  - target: {kind: Deployment, name: studio-api}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: studio-api}
+      spec:
+        template:
+          spec:
+            volumes: [{name: studio-ca, configMap: {name: studio-ca}}]
+            containers:
+              - name: api
+                volumeMounts: [{name: studio-ca, mountPath: /etc/studio-ca, readOnly: true}]
+                env:
+                  - {name: SSL_CERT_FILE, value: /etc/studio-ca/ca-bundle.pem}
+                  - {name: REQUESTS_CA_BUNDLE, value: /etc/studio-ca/ca-bundle.pem}
+                  - {name: NODE_EXTRA_CA_CERTS, value: /etc/studio-ca/ca-bundle.pem}
   # Web y API accesibles desde el portátil (cluster.yaml las publica en 127.0.0.1:3001 y :8080)
   - target: {kind: Service, name: studio-web}
     patch: |-

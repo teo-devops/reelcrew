@@ -18,7 +18,7 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 # pycairo no publica wheels: se compila contra libcairo y se retiran las cabeceras/compilador después
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev pkg-config libcairo2-dev \
-    && uv sync --no-dev --extra kitsu --extra gfx \
+    && uv sync --no-dev --extra kitsu --extra gfx --extra enrich \
     && apt-get purge -y gcc libc6-dev pkg-config libcairo2-dev && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 

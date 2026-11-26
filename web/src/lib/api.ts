@@ -6,6 +6,7 @@ import type {
   BrandImport,
   BrandKit,
   BrandKitDetail,
+  CampaignResult,
   CampaignRow,
   CampaignStatus,
   Capability,
@@ -127,6 +128,8 @@ export const api = {
   submit: (brief: unknown) =>
     call<{ campaign_id: string }>("/campaigns", { method: "POST", body: JSON.stringify(brief) }),
   gate: (id: string) => call<Gate>(`/gates/${encodeURIComponent(id)}`),
+  campaignResults: (id: string) =>
+    call<{ results: CampaignResult[] }>(`/campaigns/${encodeURIComponent(id)}/results`),
   campaignGates: (id: string) => call<{ gates: Gate[] }>(`/campaigns/${encodeURIComponent(id)}/gates?all=true`),
   decide: (id: string, approved: boolean, notes: string, action = "") =>
     call<{ ok: boolean }>(`/gates/${encodeURIComponent(id)}`, {

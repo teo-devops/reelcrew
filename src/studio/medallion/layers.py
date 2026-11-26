@@ -60,6 +60,7 @@ WRITE_POLICY: dict[Layer, set[str]] = {
     Layer.SILVER: {
         "data-wrangler", "story-editor", "colorist", "sound-designer",
         "genai-artist", "voice-artist", "motion-designer", "social-strategist",
+        "finishing-editor",   # OTIO de conform/versiones intermedias del acabado (los renders van por jobs)
     },
     Layer.GOLD: {"qa-supervisor"},   # solo se llega a gold pasando QA (+ gate humano)
 }

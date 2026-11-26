@@ -230,7 +230,12 @@ class Studio:
             res: CapabilityResult = await asyncio.wait_for(h.result(), timeout=max(wait_s, 0.1))
             return {"job": job_wid, "status": "COMPLETED", "result": res.model_dump(mode="json")}
         except WorkflowFailureError as e:
-            return {"job": job_wid, "status": "FAILED", "error": str(e.cause or e)}
+            # WorkflowFailure -> ActivityError ("Activity task failed") -> la causa real del adaptador
+            chain, err = [], e.cause or e
+            while err is not None and len(chain) < 6:
+                chain.append(str(err))
+                err = getattr(err, "cause", None)
+            return {"job": job_wid, "status": "FAILED", "error": chain[-1], "error_chain": chain}
         except TimeoutError:
             desc = await h.describe()
             return {"job": job_wid, "status": WorkflowExecutionStatus(desc.status).name,

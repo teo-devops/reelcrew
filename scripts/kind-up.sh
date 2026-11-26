@@ -31,10 +31,29 @@ envval() { { grep -E "^$1=" .env || true; } | tail -1 | cut -d= -f2- | sed -e 's
 source scripts/lib/build-cache.sh
 NODE="${CLUSTER}-control-plane"
 
+say "CA de confianza (redes con inspección TLS: WARP / proxy corporativo)"
+# Bundle = CA públicas (certifi) + la CA corporativa, si hay. Va al ConfigMap studio-ca que montan la API y
+# los workers (SSL_CERT_FILE para Python, NODE_EXTRA_CA_CERTS para el CLI de Claude que lanza el Agent SDK).
+EXTRA_CA="${STUDIO_EXTRA_CA_FILE:-$(envval STUDIO_EXTRA_CA_FILE)}"
+WARP_CA=/var/lib/cloudflare-warp/installed_cert.pem
+[[ -z "$EXTRA_CA" && -r "$WARP_CA" ]] && EXTRA_CA="$WARP_CA"
+CA_BUNDLE="${TMPDIR:-/tmp}/studio-ca.$$.pem"
+trap 'rm -f "$CA_BUNDLE"' EXIT
+cat "$(uv run python -c 'import certifi; print(certifi.where())')" > "$CA_BUNDLE"
+if [[ -n "$EXTRA_CA" ]]; then
+  [[ -r "$EXTRA_CA" ]] || { echo "STUDIO_EXTRA_CA_FILE=$EXTRA_CA no se puede leer" >&2; exit 1; }
+  { echo; cat "$EXTRA_CA"; } >> "$CA_BUNDLE"
+  echo "  añadida: $EXTRA_CA ($(openssl x509 -in "$EXTRA_CA" -noout -subject 2>/dev/null | sed 's/.*CN *= *//'))"
+else
+  echo "  solo CA públicas (sin STUDIO_EXTRA_CA_FILE ni WARP)"
+fi
+CA_HASH=$(sha256sum "$CA_BUNDLE" | cut -c1-12)
+
 say "Credencial de Claude (antes de construir nada)"
 LLM_PROBLEM=""
 llm_rc=0
-llm_out=$(ANTHROPIC_API_KEY="$(envval ANTHROPIC_API_KEY)" uv run studio-doctor --source local --area llm 2>&1) || llm_rc=$?
+llm_out=$(SSL_CERT_FILE="$CA_BUNDLE" ANTHROPIC_API_KEY="$(envval ANTHROPIC_API_KEY)" \
+  uv run studio-doctor --source local --area llm 2>&1) || llm_rc=$?
 if [[ $llm_rc != 0 ]]; then
   LLM_PROBLEM=$(grep -vE "^\s*$" <<<"$llm_out" | tail -4)
   printf '\033[1;33m%s\033[0m\n%s\n' "AVISO: con la credencial de .env los agentes no podrán trabajar." "$LLM_PROBLEM"
@@ -106,10 +125,13 @@ k create secret generic studio-secrets \
   --from-literal=STUDIO_LAKEFS_SECRET_KEY="$LAKEFS_SK" \
   --from-literal=STUDIO_DATABASE_URL="postgresql://studio:studio@postgres:5432/studio" \
   --dry-run=client -o yaml > "${TMPDIR:-/tmp}/studio-secrets.$$.yaml"
-# Los pods leen el secreto al arrancar: si cambia (clave, proveedor de Claude…) hay que reiniciarlos
-SECRETS_HASH=$(grep -A100 '^data:' "${TMPDIR:-/tmp}/studio-secrets.$$.yaml" | sha256sum | cut -c1-12)
+# Los pods leen el secreto y la CA al arrancar: si cambian (clave, proveedor de Claude, CA…) hay que reiniciarlos
+SECRETS_HASH=$({ grep -A100 '^data:' "${TMPDIR:-/tmp}/studio-secrets.$$.yaml"; echo "ca=$CA_HASH"; } \
+  | sha256sum | cut -c1-12)
 kubectl --context "$CTX" apply -f "${TMPDIR:-/tmp}/studio-secrets.$$.yaml" >/dev/null
 rm -f "${TMPDIR:-/tmp}/studio-secrets.$$.yaml"
+k create configmap studio-ca --from-file=ca-bundle.pem="$CA_BUNDLE" --dry-run=client -o yaml \
+  | kubectl --context "$CTX" -n "$NS" apply -f - >/dev/null
 
 # Imágenes del despliegue anterior (vacío en un clúster nuevo): deciden qué se reinicia
 prev_agents=$(k get cm studio-build -o jsonpath='{.data.agents}' 2>/dev/null || true)
@@ -141,7 +163,7 @@ deploys_with() {
 }
 restart=()
 if [[ "$prev_agents" != "$AGENTS_HASH" || "$prev_secrets" != "$SECRETS_HASH" ]]; then
-  [[ "$prev_secrets" != "$SECRETS_HASH" && -n "$prev_secrets" ]] && echo "  el secreto cambió (credenciales o proveedor de Claude)"
+  [[ "$prev_secrets" != "$SECRETS_HASH" && -n "$prev_secrets" ]] && echo "  el secreto o la CA cambiaron (credenciales, proveedor de Claude o red)"
   mapfile -t -O "${#restart[@]}" restart < <(deploys_with studio-agents)
 fi
 [[ "$prev_web" != "$WEB_HASH" ]] && mapfile -t -O "${#restart[@]}" restart < <(deploys_with studio-web)

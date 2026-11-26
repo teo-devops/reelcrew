@@ -7,6 +7,7 @@ arriba (sobre la pared), escalada OV_K, sin tocar el vídeo base. Colores y fuen
 """
 # ruff: noqa: E701, E702, E741, E501, F405, B007, B023, B905   (código de dibujo portado del prototipo)
 import math
+import re
 
 import cairo
 
@@ -14,6 +15,11 @@ W, H = 1080, 1920
 OVERLAY = True     # modo overlay: gráficos sobre el video original sin moverlo (se fija desde project.json)
 OV_K, OV_TOP = 0.62, 182           # escala y borde superior de la tarjeta (sobrescribibles por proyecto)
 SPLIT_Y = 760                      # costura panel / video en modo split
+CAPTIONS = False                   # subtítulos quemados (plantilla: captions.burn); off = la base ya los trae
+SUB_BAND = (1380, 1560)            # franja de subtítulos del kit (overlay.subtitle_band)
+SUB_SIZE, SUB_SIDE = 64, 120       # cuerpo de letra (px) y margen lateral (≥ safe zone derecha)
+SUB_MIN_TOP = 1345                 # nada por encima de aquí (borde inferior de face_zone del kit)
+_CAP_TAG = re.compile(r"\[(k|c):([^\]]+)\]")
 
 
 
@@ -264,8 +270,81 @@ class Scene:
             self.seam(c, sp)
             self.counter(c, t)
             self.panels(c, t)
+        if CAPTIONS:
+            self.captions(c, t)
         surf.flush()
         return surf
+
+    # ------------------------------------------------------------ subtítulos quemados
+    def captions(self, c, t):
+        """Golpe de subtítulo activo en la franja del kit (SUB_BAND). `[k:..]` = término técnico (CYAN),
+        `[c:..]` = expresión local (YELLOW). Contorno INK para leerse sobre cualquier fondo. Solo si la base
+        no trae subtítulos quemados (la plantilla lo activa con `captions: {burn: true}`)."""
+        ch = next((x for x in self.tl.get("chunks", []) if x["show"] <= t < x["hide"]), None)
+        if ch is None:
+            return
+        a = ease_out(prog(t, ch["show"], 0.12)) * (1 - ease_out(prog(t, ch["hide"] - 0.08, 0.08)))
+        if a <= 0:
+            return
+        # carácter a carácter con su color; una "palabra" puede mezclar colores ("[k:HARNESS]." -> HARNESS + ".")
+        chars: list[tuple[str, tuple]] = []
+        pos = 0
+        for m in _CAP_TAG.finditer(ch["text"]):
+            chars += [(x, WHITE) for x in ch["text"][pos:m.start()]]
+            col = CYAN if m.group(1) == "k" else YELLOW
+            chars += [(x, col) for x in m.group(2)]
+            pos = m.end()
+        chars += [(x, WHITE) for x in ch["text"][pos:]]
+        words: list[list[tuple[str, tuple]]] = [[]]
+        for x, col in chars:
+            if x.isspace():
+                if words[-1]:
+                    words.append([])
+            elif words[-1] and words[-1][-1][1] == col:
+                words[-1][-1] = (words[-1][-1][0] + x, col)
+            else:
+                words[-1].append((x, col))
+        words = [w for w in words if w]
+        size, max_w = SUB_SIZE, W - 2 * SUB_SIDE
+        while True:   # ≤ 2 líneas: si no cabe, baja el cuerpo
+            lines, cur, cur_w = [], [], 0.0
+            space = text_w(c, " ", F_BLACK, size)
+            for parts in words:
+                ww = sum(text_w(c, s, F_BLACK, size) for s, _ in parts)
+                if cur and cur_w + space + ww > max_w:
+                    lines.append((cur, cur_w)); cur, cur_w = [], 0.0
+                cur_w += (space if cur else 0) + ww
+                cur.append((parts, ww))
+            if cur:
+                lines.append((cur, cur_w))
+            lh = size * 1.18
+            block = (len(lines) - 1) * lh + size * 1.1        # alto del bloque, contorno incluido
+            room = SUB_BAND[1] - max(SUB_MIN_TOP, 0)           # del borde inferior de la banda a la cara
+            if (len(lines) <= 2 and block <= room) or size <= 40:
+                break
+            size -= 4
+        lh = size * 1.18
+        block = (len(lines) - 1) * lh + size * 1.1
+        if block <= SUB_BAND[1] - SUB_BAND[0]:                 # cabe en la banda: centrado
+            y0 = (SUB_BAND[0] + SUB_BAND[1]) / 2 - lh * (len(lines) - 1) / 2
+        else:                                                  # no cabe: apoyado en el borde inferior, crece hacia arriba
+            y0 = SUB_BAND[1] - block + size * 0.55
+        sc_ = 0.92 + 0.08 * back_out(prog(t, ch["show"], 0.18))
+        c.save(); c.translate(W / 2, y0); c.scale(sc_, sc_); c.translate(-W / 2, -y0)
+        font(c, F_BLACK, size)
+        fe = c.font_extents()
+        for i, (ln, lw) in enumerate(lines):
+            x, yb = W / 2 - lw / 2, y0 + i * lh + (fe[0] - fe[1]) / 2
+            for parts, ww in ln:
+                xx = x
+                for s, col in parts:
+                    font(c, F_BLACK, size)
+                    c.move_to(xx, yb); c.text_path(s)
+                    rgba(c, INK, 0.9 * a); c.set_line_width(size * 0.16); c.set_line_join(cairo.LINE_JOIN_ROUND)
+                    c.stroke_preserve(); rgba(c, col, a); c.fill()
+                    xx += text_w(c, s, F_BLACK, size)
+                x += ww + text_w(c, " ", F_BLACK, size)
+        c.restore()
 
     def panels(self, c, t):
         if True:

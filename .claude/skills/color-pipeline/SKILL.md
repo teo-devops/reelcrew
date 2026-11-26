@@ -19,10 +19,16 @@ El look creativo se aplica de forma COMPARTIDA (a nivel de timeline o grupo), no
 2. Iguala el resto contra esa referencia.
 3. Aplica el look global; revisa scopes: sin clipping en pieles ni altas de producto; negros no
    aplastados salvo intención.
-4. Exporta stills de referencia a `silver/{campaign}/{deliverable}/color/*.png` para la aprobación.
+4. Exporta stills de referencia a `silver/{campaign}/{video_id}/{deliverable}/color/*.png` para la aprobación.
 5. `summary`: decisiones de look, LUTs usadas (con licencia), planos problemáticos.
 
 ## Pantallas móviles
 Evita sombras muy densas (se pierden con brillo bajo). Revisa también en sRGB.
+
+## Medir (capacidad `media.color`)
+Los scopes se leen con datos, no a ojo: la capacidad `media.color` devuelve por plano luma (p0.5/p99.5),
+% de altas quemadas y negros aplastados, saturación global y de la zona magenta, tono de piel en grados y,
+entre planos consecutivos, ΔE (CIE76) y diferencia de exposición en stops, antes y después del look.
+Referencias: piel estable si se desplaza ≤ 5°; continuidad ΔE ≤ 3 y ≤ 0.1 stop.
 
 La ejecución concreta en la herramienta está en su skill `tool-*`.

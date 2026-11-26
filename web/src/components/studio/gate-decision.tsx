@@ -98,7 +98,7 @@ export function GateDecision({
         label="Notas"
         hint={
           kind === "task-failed"
-            ? "Obligatorias al abortar; opcionales al reintentar o saltar. Quedan en el historial."
+            ? "Obligatorias al abortar. Al reintentar, el agente las recibe como indicaciones (p. ej. «sin música»). Quedan en el historial."
             : kind === "budget"
               ? "Obligatorias al parar: quedan en el historial."
               : "Obligatorias al rechazar: el agente rehará el trabajo con ellas."

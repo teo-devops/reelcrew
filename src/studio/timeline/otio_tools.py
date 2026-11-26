@@ -14,15 +14,44 @@ Los proxies conservan la temporización del original, así que los source_range 
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import opentimelineio as otio
 
+_SCHEMA_KEY = "OTIO_SCHEMA"
+# Variantes que un LLM escribe a mano con frecuencia en lugar de "OTIO_SCHEMA".
+_SCHEMA_KEY_ALIASES = ("OTIO_SchemaVersion", "OTIO_SCHEMA_VERSION", "otio_schema", "OTIO_Schema")
+
+
+def _normalize_schema_keys(node: Any) -> Any:
+    if isinstance(node, dict):
+        out = {}
+        for k, v in node.items():
+            if k in _SCHEMA_KEY_ALIASES and _SCHEMA_KEY not in node:
+                k = _SCHEMA_KEY
+            out[k] = _normalize_schema_keys(v)
+        return out
+    if isinstance(node, list):
+        return [_normalize_schema_keys(v) for v in node]
+    return node
+
 
 def loads(text: str) -> otio.schema.Timeline:
-    tl = otio.adapters.read_from_string(text, "otio_json")
+    """Lee un timeline otio_json. Tolera la clave de esquema mal escrita (OTIO_SchemaVersion...)."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"El fichero OTIO no es JSON válido: {e}") from e
+    data = _normalize_schema_keys(data)
+    if not isinstance(data, dict) or not str(data.get(_SCHEMA_KEY, "")).startswith("Timeline."):
+        found = data.get(_SCHEMA_KEY) if isinstance(data, dict) else type(data).__name__
+        raise ValueError(
+            "El fichero OTIO no contiene un Timeline: la raíz debe llevar "
+            f'"{_SCHEMA_KEY}": "Timeline.1" (encontrado: {found!r})')
+    tl = otio.adapters.read_from_string(json.dumps(data), "otio_json")
     if not isinstance(tl, otio.schema.Timeline):
         raise ValueError("El fichero OTIO no contiene un Timeline")
     return tl

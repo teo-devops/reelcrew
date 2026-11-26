@@ -55,6 +55,7 @@ MAX_QA_LOOPS = 2
 # Comportamiento de ADR-0007 (planificador por tareas listas, gates de fallo y presupuesto, pausa y
 # cancelación, QA dirigido). Las campañas que empezaron antes siguen su camino original en el replay.
 V2 = "orchestration-v2"
+RETRY_NOTES = "failure-retry-notes"   # reintentar un gate de fallo pasa las notas de la persona al agente
 CANCELLED_BY = "system:cancel"
 
 # Search attributes (filtros en Temporal UI). Se usan solo si la campaña arrancó con `CampaignId`
@@ -203,6 +204,7 @@ class DeliverableWorkflow(_Gates):
     def __init__(self) -> None:
         self._init_gates()
         self._gate_seq: dict[str, int] = {}
+        self._retry_notes: dict[str, str] = {}
         self._status = StatusView(stage="init")
 
     @workflow.signal
@@ -252,6 +254,8 @@ class DeliverableWorkflow(_Gates):
             payload={**res.model_dump(mode="json"), "can_skip": not dependents, "dependents": dependents},
             acceptance_criteria=list(task.acceptance_criteria)))
         action = ap.action or ("retry" if ap.approved else "abort")
+        if action == "retry" and ap.notes.strip():
+            self._retry_notes[task.id] = ap.notes.strip()
         if action == "skip" and dependents:
             action = "abort"        # saltarla dejaría sin entrada a las que dependen de ella
         return action
@@ -297,7 +301,16 @@ class DeliverableWorkflow(_Gates):
                     res = failed.pop(0)
                     action = await self._failure_gate(inp, res)
                     if action == "retry":
-                        running[res.task_id] = asyncio.create_task(self._exec_safe(inp, res.task_id, results))
+                        feedback = ""
+                        notes = self._retry_notes.pop(res.task_id, "")
+                        if notes and workflow.patched(RETRY_NOTES):
+                            # el agente retoma su conversación (session_id del intento fallido) con la decisión
+                            feedback = (f"Feedback humano al reintentar (tu intento anterior terminó así: "
+                                        f"{res.summary[:1500]}): {notes}")
+                            if res.session_id:
+                                results[res.task_id] = res
+                        running[res.task_id] = asyncio.create_task(
+                            self._exec_safe(inp, res.task_id, results, feedback))
                         continue
                     if action == "skip":
                         res.status = TaskStatus.SKIPPED
@@ -585,6 +598,11 @@ class CampaignWorkflow(_Gates):
             return self._stopped()
         approved = [o for o in outcomes if o.qa and o.qa.passed]
         failed = [o.deliverable_id for o in outcomes if o not in approved]
+        if not approved:
+            # Ningún entregable llegó a QA aprobado (fallo, aborto o rechazo): la campaña no está "done".
+            # Sin comandos nuevos respecto al camino anterior (no había nada que promover): replay seguro.
+            self._set_stage("failed")
+            return {"campaign": cid, "promoted": False, "delivered": [], "failed": failed}
         if brief.require_human_gates and approved:
             self._set_stage("final_review")
             ap = await self._wait_gate(GateInfo(

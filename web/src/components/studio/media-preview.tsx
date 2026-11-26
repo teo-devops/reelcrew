@@ -40,11 +40,22 @@ export function MediaPreview({
         </div>
       )}
       {asset.url && asset.kind === "video" && (
-        <video controls preload="metadata" src={asset.url} className="max-h-96 w-auto rounded-md border border-border" />
+        <video
+          controls
+          preload="metadata"
+          src={asset.url}
+          className="h-auto max-h-96 w-auto max-w-full self-start rounded-md border border-border object-contain"
+        />
       )}
       {asset.url && asset.kind === "image" && (
+        // Proporción natural: en una columna flex el hijo se estira a lo ancho (align-items: stretch) y, con la
+        // altura acotada a max-h-96, la imagen se deformaba. self-start + h-auto/max-w-full la escalan entera.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={asset.url} alt={`Vista previa de ${asset.path}`} className="max-h-96 w-auto rounded-md border border-border" />
+        <img
+          src={asset.url}
+          alt={`Vista previa de ${asset.path}`}
+          className="h-auto max-h-96 w-auto max-w-full self-start rounded-md border border-border object-contain"
+        />
       )}
       {asset.url && asset.kind === "audio" && <AudioPlayer src={asset.url} label={name} />}
       {asset.url && !["video", "image", "audio"].includes(asset.kind) && (

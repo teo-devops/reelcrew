@@ -12,11 +12,11 @@ Dos caminos, según la instalación (ADR-0009). Mira el proveedor que devuelve e
 1. Espera a `audio-mix`: el sound-designer deja el OTIO final `timeline_mix_v{n}.otio` (voz, música y
    ganancias en las pistas de audio). Si no hay audio-mix, usa el OTIO aprobado del montaje.
 2. `capabilities.conform_timeline(otio_path, branch, platform,
-   out_path=silver/{campaign}/{deliverable_id}/conform_v{n}.mp4)` → intermedio desde los ORIGINALES con el
+   out_path=silver/{campaign}/{video_id}/{deliverable_id}/conform_v{n}.mp4)` → intermedio desde los ORIGINALES con el
    audio mezclado. Comprueba duración = la del OTIO (± 0.1 s).
 3. `capabilities.render_master_overlay(base_path=<conform>, overlays=<overlays del motion-designer>,
-   platform, out_path=silver/{campaign}/{deliverable_id}/master_v{n}.mp4, branch,
-   look_path=silver/{campaign}/{deliverable_id}/look_v{n}.json)` → color, grafismo y loudness en una sola
+   platform, out_path=silver/{campaign}/{video_id}/{deliverable_id}/master_v{n}.mp4, branch,
+   look_path=silver/{campaign}/{video_id}/{deliverable_id}/look_v{n}.json)` → color, grafismo y loudness en una sola
    compresión. Sin look del colorist, omite `look_path`.
 4. Mide con `medallion.check_against_platform`. Cada render es una versión nueva.
 
@@ -33,7 +33,7 @@ Tú verificas que sus resultados están aplicados antes de renderizar.
 
 ## 3. Master (capacidad `render.master`)
 `capabilities.render_master(nle_project, timeline_name, platform,
-out_path=silver/{campaign}/{deliverable_id}/master_v{n}.mp4, branch)`
+out_path=silver/{campaign}/{video_id}/{deliverable_id}/master_v{n}.mp4, branch)`
 - Mide el resultado con `medallion.check_against_platform` (descárgalo si hace falta).
 - Si algo no cumple, corrige y renderiza `v{n+1}`. Nunca subas a gold: eso lo hace el pipeline tras QA.
 

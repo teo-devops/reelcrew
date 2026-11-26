@@ -28,16 +28,42 @@ def _fps(stream: dict[str, Any]) -> float:
 
 
 EQ_LIMITS = {"contrast": (0.5, 2.0), "saturation": (0.0, 3.0), "gamma": (0.5, 2.0), "brightness": (-0.3, 0.3)}
+# colorbalance: r/g/b × s(sombras)/m(medios)/h(altas), en [-1, 1]; aquí acotado a correcciones suaves
+BALANCE_KEYS = {f"{c}{z}" for c in "rgb" for z in "smh"}
+BALANCE_LIMIT = 0.3
+# huesaturation: ajuste SELECTIVO por familia de color (r y g c b m = rojo, amarillo, verde, cian, azul, magenta)
+SELECTIVE_COLORS = set("rygcbm")
+SELECTIVE_LIMITS = {"saturation": (-1.0, 0.5), "hue": (-30.0, 30.0), "lightness": (-0.3, 0.3)}
+
+
+def _clamp(v: Any, lo: float, hi: float) -> float:
+    return min(max(float(v), lo), hi)
 
 
 def look_filter(look: dict[str, Any] | None) -> str:
-    """Filtro de color del look. `lut` es un fichero local ya descargado; `eq` se acota a rangos sensatos."""
+    """Filtro de color del look, en este orden: `lut` (fichero local ya descargado), `selective` (huesaturation
+    solo sobre unas familias de color: p. ej. bajar el neón magenta sin tocar la piel), `balance` (colorbalance
+    por sombras/medios/altas, conserva luminancia) y `eq` (global). Todo acotado a rangos sensatos.
+    `selective` va ANTES que `balance`: al revés, el balance empuja colores vecinos (una gorra burdeos) a la
+    familia elegida y el selectivo los desatura a manchas grises."""
     if not look:
         return ""
     parts: list[str] = []
     if look.get("lut"):
         lut = str(look["lut"]).replace("\\", "/").replace(":", "\\:").replace("'", "")
         parts.append(f"lut3d=file='{lut}'")
+    for sel in look.get("selective") or []:
+        colors = "".join(ch for ch in str(sel.get("colors", "")) if ch in SELECTIVE_COLORS)
+        if not colors:
+            continue
+        opts = {k: _clamp(sel[k], *SELECTIVE_LIMITS[k]) for k in SELECTIVE_LIMITS if k in sel}
+        if opts:
+            parts.append(f"huesaturation=colors={'+'.join(colors)}:"
+                         + ":".join(f"{k}={v:g}" for k, v in opts.items()))
+    bal = {k: _clamp(v, -BALANCE_LIMIT, BALANCE_LIMIT) for k, v in (look.get("balance") or {}).items()
+           if k in BALANCE_KEYS}
+    if bal:
+        parts.append("colorbalance=" + ":".join(f"{k}={v:g}" for k, v in sorted(bal.items())) + ":pl=1")
     eq = {k: float(v) for k, v in (look.get("eq") or {}).items() if k in EQ_LIMITS}
     if eq:
         clamped = {k: min(max(v, EQ_LIMITS[k][0]), EQ_LIMITS[k][1]) for k, v in eq.items()}

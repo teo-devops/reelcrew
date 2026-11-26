@@ -53,14 +53,16 @@ def test_only_finishing_roles_get_native_nle_mcp():
 
 def test_capability_activities_are_implemented():
     from studio.edge.cloud_gen_worker import higgsfield_generate, runpod_comfy_generate
+    from studio.edge.color_worker import color_check_ffmpeg
     from studio.edge.comfy_worker import comfy_generate
     from studio.edge.frame_worker import extract_frame_ffmpeg
     from studio.edge.gfx_worker import render_master_ffmpeg, render_overlay_hyperframes, render_overlay_reelkit
     from studio.edge.resolve_adapter import conform_otio_resolve, render_resolve
+    from studio.edge.transcribe_worker import transcribe_whisper
     from studio.edge.voice_worker import prepare_reference_ffmpeg, qa_voice_whisper
     from studio.timeline.ffmpeg_conform import conform_master_ffmpeg, conform_otio_ffmpeg
     impl = {f.__name__ for f in (comfy_generate, conform_otio_resolve, render_resolve, conform_otio_ffmpeg,
-                                 conform_master_ffmpeg, extract_frame_ffmpeg,
+                                 conform_master_ffmpeg, extract_frame_ffmpeg, color_check_ffmpeg, transcribe_whisper,
                                  higgsfield_generate, runpod_comfy_generate, render_overlay_reelkit,
                                  render_overlay_hyperframes, render_master_ffmpeg, qa_voice_whisper,
                                  prepare_reference_ffmpeg)}
@@ -218,3 +220,99 @@ def test_agents_accept_large_messages():
     from studio.agents.registry import get_role
     from studio.agents.runtime import build_options
     assert build_options(get_role("creative-director"), None).max_buffer_size >= 16 * 1024 * 1024
+
+
+def test_otio_loads_tolerates_misspelled_schema_key():
+    """Los agentes escriben a veces OTIO_SchemaVersion en vez de OTIO_SCHEMA: se acepta igual."""
+    import json
+
+    import pytest
+
+    from studio.timeline.otio_tools import build, dumps, loads
+
+    good = dumps(build("t", 24, [{"path": "silver/p/a/proxy.mp4", "in_s": 1, "dur_s": 2, "marker": "hook"}]))
+    bad = good.replace('"OTIO_SCHEMA"', '"OTIO_SchemaVersion"')
+    tl = loads(bad)
+    assert abs(tl.duration().to_seconds() - 2.0) < 1e-6
+    assert [m.name for c in tl.find_clips() for m in c.markers] == ["hook"]
+    with pytest.raises(ValueError, match="Timeline.1"):
+        loads(json.dumps({"name": "sin esquema"}))
+
+
+def test_color_measure_detects_desaturation_and_keeps_skin(tmp_path: Path):
+    """media.color: bajar saturación se mide en global y en la zona magenta; el tono de piel no se mueve."""
+    import pytest
+
+    np = pytest.importorskip("numpy")
+    Image = pytest.importorskip("PIL.Image")
+
+    from studio.edge.color_worker import _frame, _rgb, compare, masks, measure
+    from studio.gfx.composite import look_filter
+
+    img = np.zeros((200, 200, 3), np.uint8)
+    img[:, :100] = (210, 40, 160)      # pared magenta
+    img[:, 100:] = (224, 172, 140)     # piel
+    Image.fromarray(img).save(tmp_path / "src.png")
+    subprocess.run(["ffmpeg", "-v", "error", "-loop", "1", "-i", str(tmp_path / "src.png"), "-t", "1",
+                    "-pix_fmt", "yuv444p", "-c:v", "libx264", "-qp", "0", str(tmp_path / "v.mp4")], check=True)
+    before = _rgb(_frame(tmp_path / "v.mp4", 0.5, tmp_path / "b.png"))
+    m = masks(before)
+    assert m["magenta"].mean() > 0.3 and m["skin"].mean() > 0.3
+    after = _rgb(_frame(tmp_path / "v.mp4", 0.5, tmp_path / "a.png", look_filter({"eq": {"saturation": 0.8}})))
+    s = compare([{"shot": "v@0.5s", "before": measure(before, m), "after": measure(after, m)},
+                 {"shot": "v@0.6s", "before": measure(before, m), "after": measure(after, m)}])
+    shot = s["per_shot"][0]
+    assert shot["sat_change_pct"] < -10 and shot["magenta_sat_change_pct"] < -10
+    assert shot["skin_hue_shift_deg"] <= 5
+    assert shot["skin_line_offset_deg"] is not None and shot["skin_line_offset_deg"] < 20   # piel cerca de 123°
+    assert s["continuity"][0]["delta_e"] == 0 and s["continuity"][0]["exposure_stops"] == 0
+
+
+def test_look_filter_applies_selective_before_balance():
+    """Balance antes del selectivo empujaba la gorra burdeos al magenta y salían manchas grises."""
+    from studio.gfx.composite import look_filter
+
+    f = look_filter({"balance": {"bm": 0.08}, "selective": [{"colors": "m", "saturation": -1}],
+                     "eq": {"contrast": 0.9}})
+    assert f.index("huesaturation") < f.index("colorbalance") < f.index("eq=")
+
+
+def test_conform_dialogue_bus_replaces_camera_audio_and_keeps_timeline_fps(tmp_path: Path):
+    """Pista bus DIA = diálogo ya procesado: sustituye al audio de cámara (si se sumaran, la voz saldría
+    duplicada y +6 dB). Y el conform respeta el ritmo del timeline (24) si la plataforma lo admite."""
+    import json as _json
+
+    import opentimelineio as otio
+
+    from studio.timeline.ffmpeg_conform import conform_local, mix_audio_tracks, timeline_fps
+    from studio.timeline.otio_tools import build
+
+    def mk(name: str, args: list[str]) -> Path:
+        out = tmp_path / name
+        subprocess.run(["ffmpeg", "-loglevel", "error", *args, str(out)], check=True)
+        return out
+
+    cam = mk("cam.mp4", ["-f", "lavfi", "-i", "testsrc=size=640x360:rate=30:duration=3", "-f", "lavfi",
+                         "-i", "sine=frequency=300:duration=3", "-shortest", "-c:v", "libx264"])
+    dia = mk("dia.wav", ["-f", "lavfi", "-i", "sine=frequency=300:duration=2"])
+
+    def lufs(p: Path) -> float:
+        err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(p), "-af",
+                              "loudnorm=print_format=json", "-f", "null", "-"], capture_output=True, text=True).stderr
+        return float(_json.loads(err[err.rindex("{"):err.rindex("}") + 1])["input_i"])
+
+    tl = build("t", 24, [{"path": "silver/p/a/proxy.mp4", "in_s": 0.5, "dur_s": 2}])
+    assert timeline_fps(tl, [24, 25, 30]) == 24 and timeline_fps(tl, [25, 30]) == 25
+    media = {"silver/p/a/proxy.mp4": cam, "silver/p/v/dia.wav": dia}
+    video = conform_local(tl, lambda p: media[p], tmp_path / "v.mp4", 360, 640, 24, tmp_path)
+    fr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+                         "-of", "csv=p=0", str(video)], capture_output=True, text=True).stdout.strip()
+    assert fr == "24/1"
+
+    track = otio.schema.Track(name="A1 DIA", kind=otio.schema.TrackKind.Audio, metadata={"studio": {"bus": "DIA"}})
+    track.append(otio.schema.Clip(name="dia", media_reference=otio.schema.ExternalReference(
+        target_url="silver/p/v/dia.wav"), source_range=otio.opentime.TimeRange(
+        otio.opentime.from_seconds(0, 24), otio.opentime.from_seconds(2, 24))))
+    tl.tracks.append(track)
+    out = mix_audio_tracks(tl, lambda p: media[p], video, tmp_path / "mix.mp4")
+    assert abs(lufs(out) - lufs(dia)) < 1.0          # suena como el diálogo, no diálogo + cámara (+6 dB)

@@ -211,3 +211,18 @@ def test_assets_hide_sidecars_and_internal_libraries(client, monkeypatch):
     assert [a["path"] for a in client.get("/assets").json()] == ["bronze/x/2026-11-20/movil/a.mp4"]
     assert [a["path"] for a in client.get("/assets", params={"prefix": "bronze/_voices/"}).json()] == [
         "bronze/_voices/ana/v1/reference.wav"]
+
+
+def test_final_pieces_pick_latest_master_captions_and_copy():
+    """La página de campaña enseña lo que se publica: el master más reciente, sus subtítulos y el copy."""
+    from studio.api.main import _final_pieces
+
+    base = "silver/c/v/d/"
+    outs = [{"path": base + p, "layer": "silver", "kind": "video"} for p in (
+        "master_v1.mp4", "master_v3.mp4", "master_v2.mp4", "gfx/overlay_v3.mov", "gfx/captions_v1.srt",
+        "gfx/captions_v2.srt", "copy_v1.json", "color/look_v3.json", "finish/conform_v2.mp4")]
+    f = _final_pieces(outs)
+    assert f["master"]["path"].endswith("master_v3.mp4")
+    assert f["captions"]["path"].endswith("captions_v2.srt")
+    assert f["copy"]["path"].endswith("copy_v1.json")
+    assert _final_pieces([])["master"] is None

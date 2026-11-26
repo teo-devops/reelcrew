@@ -19,7 +19,7 @@ desde un job: rellena parámetros.
 1. **Plan** — `capabilities.plan_overlay(template, params, transcript_path, branch, out_path)`
    - `transcript_path`: `silver/{project}/{asset_id}/transcript.json` del vídeo base.
    - `params`: los del manifest (`hook`, `blocks[].start.word`, `close_card`, `cues`, `glossary`…).
-   - `out_path`: `silver/{campaign}/{deliverable}/gfx/plan_v{n}.json`.
+   - `out_path`: `silver/{campaign}/{video_id}/{deliverable}/gfx/plan_v{n}.json`.
    - Devuelve segmentos y cues con su segundo; un cue sin palabra falla con «no encuentro la palabra X».
 2. **Hoja de contacto** — `capabilities.overlay_stills(plan_path, base_path, times, branch, out_path)`
    → PNG con un fotograma por tiempo sobre el vídeo base. Es lo que se revisa en el gate de storyboard.
@@ -32,5 +32,13 @@ desde un job: rellena parámetros.
 ## Ajustes por plantilla
 - `overlay.k` (escala de la tarjeta, 0,62) y `overlay.top` (182 px): súbelos/bájalos si cambia el
   encuadre; compruébalo en la hoja de contacto.
-- `glossary`: correcciones de la transcripción (`fixes`, `seq_fixes`, `cond_fixes`) — nombres propios.
+- `glossary`: correcciones de la transcripción (`fixes`, `seq_fixes`, `cond_fixes`) — nombres propios
+  y errores de Whisper (p. ej. «una gente» → «un agente»): corrigen a la vez paneles, subtítulos y SRT.
+- `cuts`: los segundos de cada corte del montaje (inicio de cada clip del OTIO salvo el primero). Pásalos
+  siempre en un montaje nuevo: sin ellos un subtítulo puede juntar la última palabra de un plano con la
+  primera del siguiente («para Sígueme»).
+- `captions: {burn: true}`: quema los subtítulos (los golpes del plan, con `[k:]` en el acento técnico y
+  `[c:]` en el local) en la franja `subtitle_band` del kit. Actívalo cuando el vídeo pide subtítulos
+  (`needs_captions`) y la base NO los trae quemados (montaje nuevo). Con `overlay_on_base` y subtítulos
+  del talento, déjalo apagado. Compruébalo en la hoja de contacto: deben verse en la franja.
 - Colores, fuentes y tiempos: del brand kit `config/brand/<marca>.yaml` (`params.brand`).

@@ -13,6 +13,18 @@ export interface AssetRef {
   url?: string; // presignada (1 h), la añade la API para reproducir o descargar
 }
 
+/** Entregable promovido a gold: su manifiesto y las piezas que se publican (GET /campaigns/{id}/results). */
+export interface CampaignResult {
+  deliverable_id: string;
+  video_id: string;
+  platform: string;
+  version: number;
+  manifest_path: string;
+  qa: QAReport | null;
+  outputs: AssetRef[];
+  final: { master: AssetRef | null; captions: AssetRef | null; copy: AssetRef | null };
+}
+
 export interface VideoTopic {
   id: string;
   title: string;

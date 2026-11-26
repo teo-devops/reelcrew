@@ -1,10 +1,12 @@
 "use client";
+import { Download } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { use, useCallback, useEffect, useRef } from "react";
 import { AgentActivity } from "@/components/studio/agent-activity";
 import { AppShell } from "@/components/studio/app-shell";
 import { PageHeader } from "@/components/studio/page-header";
+import { MediaPreview } from "@/components/studio/media-preview";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
 import { StageTrack } from "@/components/studio/stage-track";
 import { TaskDag } from "@/components/studio/task-dag";
@@ -12,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
 import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, stageLabel, treatmentsLine, usd } from "@/lib/format";
-import type { CampaignStatus, Gate, StatusView } from "@/lib/types";
+import type { AssetRef, CampaignResult, CampaignStatus, Gate, StatusView } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { CampaignControl } from "./campaign-control";
 
@@ -30,11 +32,52 @@ function isView(s: StatusView | { error: string }): s is StatusView {
   return !("error" in s);
 }
 
+/** Lo que se publica de un entregable aprobado (gold): el master para ver y descargar, subtítulos y copy. */
+function DeliverableResult({ result }: { result: CampaignResult | null }) {
+  if (!result) return null;
+  const { master, captions, copy } = result.final;
+  const files = [captions, copy].filter((a): a is AssetRef => Boolean(a));
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="font-medium">Resultado aprobado</p>
+      {master ? (
+        <div className="flex flex-col gap-2">
+          <MediaPreview asset={master} />
+          {master.url && (
+            <a
+              href={master.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex w-fit items-center gap-2 text-caption text-primary hover:underline"
+            >
+              <Download className="size-4" aria-hidden />
+              Abrir el master para descargarlo
+              <span className="sr-only"> (se abre en otra pestaña)</span>
+            </a>
+          )}
+        </div>
+      ) : (
+        <p className="text-caption text-text-muted">El entregable está aprobado, pero entre sus ficheros no hay un master.</p>
+      )}
+      {files.length > 0 && (
+        <ul className="flex flex-col gap-4">
+          {files.map((a) => (
+            <li key={a.path}>
+              <MediaPreview asset={a} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const decision = useSearchParams().get("decision"); // confirmación al volver de un gate
   const status = useApi(() => api.campaign(id), [id]);
   const gates = useApi(() => api.campaignGates(id), [id]);
+  const results = useApi(() => api.campaignResults(id), [id]); // entregables en gold: master, subtítulos y copy
   const voices = useApi(api.voices, [], { key: "voices", refetchOnFocus: false }); // nombre de la voz de cada vídeo (sin lakeFS se queda el id)
   const lastSnapshot = useRef(0);
   const voiceName = (vid: string) => voices.data?.find((x) => x.id === vid && !x.error)?.display_name || vid;
@@ -60,6 +103,15 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
       void gates.retry();
     }
   }, [key, data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Los resultados se promueven al final de la campaña: se vuelven a pedir solo cuando la etapa CAMBIA a "done"
+  // (al abrir una campaña ya terminada basta la petición inicial).
+  const stage = data?.stage;
+  const prevStage = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (stage === "done" && prevStage.current !== undefined && prevStage.current !== "done") void results.retry();
+    prevStage.current = stage;
+  }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -96,6 +148,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   const brokenChildren = childEntries.filter(([, c]) => !isView(c)).map(([cid]) => cid);
   const kitsuProject = kitsuProjectUrl((gates.data?.gates ?? []).map((g) => g.kitsu_url).filter(Boolean));
   const deliverableOf = (dlvId: string) => children.find((c) => c.deliverable?.id === dlvId)?.deliverable ?? null;
+  const resultOf = (dlvId: string) => results.data?.results.find((r) => r.deliverable_id === dlvId) ?? null;
 
   return (
     <AppShell aside={<AgentActivity campaignId={id} onSnapshot={onSnapshot} />}>
@@ -216,6 +269,14 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
         </Card>
       )}
 
+      {data.stage === "done" && results.error && (
+        <ErrorState
+          title="No se pudieron cargar los resultados aprobados"
+          message={results.error.message}
+          onRetry={results.retry}
+        />
+      )}
+
       {data.videos.map((v) => {
         const mine = children.filter((c) => c.video_id === v.id);
         const headingId = `video-${v.id}`;
@@ -283,6 +344,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
                         )}
                       </div>
                     )}
+                    <DeliverableResult result={resultOf(c.deliverable.id)} />
                   </Card>
                 ) : null,
               )

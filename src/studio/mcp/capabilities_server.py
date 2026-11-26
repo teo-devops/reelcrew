@@ -165,7 +165,7 @@ def _store():  # noqa: ANN202 - import diferido: el servidor arranca sin lakeFS 
 async def preview_timeline(otio_path: str, branch: str, platform: str, out_path: str,
                            wait_s: float = 300) -> dict:
     """Renderiza un borrador mp4 de un timeline OTIO a partir de proxies (sin NLE).
-    out_path: ruta silver destino, p.ej. silver/{campaign}/{deliverable}/preview_v1.mp4"""
+    out_path: ruta silver destino, p.ej. silver/{campaign}/{video_id}/{deliverable}/preview_v1.mp4"""
     return await _run("timeline.preview", {"otio_path": otio_path, "platform": platform, "out_path": out_path},
                       branch, wait_s=wait_s)
 
@@ -177,7 +177,7 @@ async def conform_timeline(otio_path: str, branch: str, platform: str, out_path:
     """Materializa un timeline OTIO para el acabado.
     Sin NLE (por defecto, proveedor ffmpeg): intermedio desde los ORIGINALES con las pistas de audio del OTIO
     mezcladas (voz, música; ganancia en metadata studio.gain_db) en out_path, p.ej.
-    silver/{campaign}/{deliverable}/conform_v1.mp4. Ese fichero es la base de render_master_overlay.
+    silver/{campaign}/{video_id}/{deliverable}/conform_v1.mp4. Ese fichero es la base de render_master_overlay.
     Con Resolve habilitado: nle_project + timeline_name (proyecto y timeline en la NLE)."""
     params = {"otio_path": otio_path, "platform": platform, "out_path": out_path,
               "nle_project": nle_project, "timeline_name": timeline_name}
@@ -198,10 +198,39 @@ async def render_master(nle_project: str, timeline_name: str, platform: str, out
 async def extract_frame(asset_path: str, times_s: list[float], out_dir: str, branch: str,
                         wait_s: float = 120) -> dict:
     """Fotogramas (PNG, tamaño original) de un vídeo del material en los segundos pedidos (máx. 12).
-    out_dir: carpeta silver, p.ej. silver/{campaign}/{deliverable}/frames. Úsalos como input_image de una
+    out_dir: carpeta silver, p.ej. silver/{campaign}/{video_id}/{deliverable}/frames. Úsalos como input_image de una
     plantilla imagen -> vídeo (ltx_i2v) para rehacer o animar ese plano, o como base de la portada."""
     return await _run("media.frame", {"asset_path": asset_path, "times_s": times_s, "out_dir": out_dir},
                       branch, wait_s=wait_s)
+
+
+@server.tool()
+async def transcribe(asset_path: str, out_dir: str, branch: str, language: str = "es", scenes: bool = True,
+                     wait_s: float = 600) -> dict:
+    """Transcribe un vídeo/audio del material (faster-whisper, timestamps por palabra) y detecta sus cortes de
+    plano. out_dir: carpeta silver del asset, p.ej. silver/{campaign}/{video_id}/{asset_id}; ahí deja
+    transcript.json y scenes.json. Puede tardar minutos: si devuelve un job id, consúltalo con get_job."""
+    return await _run("media.transcribe", {"asset_path": asset_path, "out_dir": out_dir, "language": language,
+                                           "scenes": scenes}, branch, wait_s=wait_s)
+
+
+@server.tool()
+async def color_check(shots: list[dict[str, Any]], out_dir: str, branch: str, look_path: str = "",
+                      look: dict[str, Any] | None = None, wait_s: float = 180) -> dict:
+    """Mide el color de planos antes/después de aplicar un look, con el MISMO filtro que el master.
+    shots: [{asset_path, t_s}] en el orden del montaje (máx. 12). Usa el ORIGINAL de bronze de cada clip
+    (metadata.studio.source del OTIO): el proxy está reducido y comprimido y falsea la medida y los stills.
+    look_path: tu look_v{n}.json en silver (o look inline {"lut", "eq"}); sin look mide solo el original.
+    out_dir: p.ej. silver/{campaign}/{video_id}/{deliverable}/color — ahí quedan los stills before_/after_.
+    Devuelve por plano: luma (p0.5/p99.5/media), % altas quemadas / negros aplastados, saturación global y
+    del magenta, tono de piel (grados de matiz) y, en summary, el cambio % de saturación y magenta, el
+    desplazamiento del tono de piel y la continuidad entre planos consecutivos (delta_e CIE76, exposure_stops)."""
+    params: dict[str, Any] = {"shots": shots, "out_dir": out_dir}
+    if look_path:
+        params["look_path"] = look_path
+    if look:
+        params["look"] = look
+    return await _run("media.color", params, branch, wait_s=wait_s)
 
 
 # ---------------------------------------------------------------- grafismo (gfx.overlay)
@@ -217,7 +246,7 @@ def list_overlay_templates() -> dict[str, Any]:
 def plan_overlay(template: str, params: dict[str, Any], transcript_path: str, base_path: str, branch: str,
                  out_path: str, duration_s: float | None = None) -> dict[str, Any]:
     """Crea el plan de un overlay (segmentos 1/3-3/3, cues por palabra, golpes de subtítulo) desde la
-    transcripción de silver y lo guarda en out_path (silver/{campaign}/{deliverable}/gfx/plan_v{n}.json),
+    transcripción de silver y lo guarda en out_path (silver/{campaign}/{video_id}/{deliverable}/gfx/plan_v{n}.json),
     con su .srt al lado. Determinista y rápido: no renderiza. Un cue sin palabra falla con el motivo.
     duration_s: duración de la base si la transcripción no la trae."""
     from studio.gfx.plan import make_plan, srt, summary

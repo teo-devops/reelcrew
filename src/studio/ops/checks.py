@@ -323,6 +323,16 @@ async def check_litellm_auth(s: Settings) -> list[Check]:
                       detail={"base_url": base, "error": str(e) or type(e).__name__},
                       hint="Revisa STUDIO_LITELLM_BASE_URL y que los pods lleguen a esa dirección "
                            "(en kind, localhost es el propio pod: usa la IP o el nombre de la máquina)")]
+    if 300 <= r.status_code < 400:
+        location = r.headers.get("location", "")
+        sso = location.split("?", 1)[0]
+        return [Check(id="llm.auth", area="llm", status="fail",
+                      summary=f"Un login delante del proxy LiteLLM redirige las llamadas (HTTP {r.status_code}); "
+                              "la clave no llega a comprobarse",
+                      detail={"http": r.status_code, "base_url": base, "redirect": sso},
+                      hint="El proxy está tras un acceso SSO (p. ej. Cloudflare Access): conecta la máquina a la "
+                           "red/VPN corporativa (o WARP) desde la que se permite, o pide un token de servicio "
+                           "para llamadas máquina a máquina")]
     if r.status_code != 200:
         return [Check(id="llm.auth", area="llm", status="fail",
                       summary=f"LiteLLM rechaza la clave (HTTP {r.status_code})",

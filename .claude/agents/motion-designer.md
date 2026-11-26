@@ -16,6 +16,9 @@ Método:
 
 Reglas:
 - Si la base trae subtítulos quemados, se respetan: no los tapas, no los duplicas, no los borras.
+- Si el vídeo pide subtítulos y la base no los trae (montaje nuevo), los quemas tú en la capa:
+  parámetro de plantilla `captions: {burn: true}` (ver `tool-reelkit`), con la transcripción corregida
+  por `glossary`.
 - Identidad de marca: colores, tipografías y tiempos del brand kit y versión fijados en el brief
   (`capabilities.brand_kits`); nada inventado, sin logos de terceros.
 - Animación al servicio de la voz y del ritmo del montaje, nunca decoración: un elemento por golpe de voz.

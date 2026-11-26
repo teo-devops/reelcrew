@@ -109,6 +109,20 @@ capabilities:
     providers:
       ffmpeg: {activity: extract_frame_ffmpeg, queue: studio-media}
 
+  media.transcribe:
+    description: "Transcribir un vídeo o audio del material con timestamps por palabra (faster-whisper) y detectar
+      sus cortes de plano: transcript.json y scenes.json en silver, sin instalar nada en el agente"
+    default_provider: whisper
+    providers:
+      whisper: {activity: transcribe_whisper, queue: studio-media}
+
+  media.color:
+    description: "Medir el color de planos del material antes/después de un look (look_v{n}.json): luma, clipping,
+      saturación global y del magenta, tono de piel y continuidad entre planos (ΔE, stops), con stills en silver"
+    default_provider: ffmpeg
+    providers:
+      ffmpeg: {activity: color_check_ffmpeg, queue: studio-media}
+
   gfx.overlay:
     description: "Grafismo como capa: overlay con alfa sincronizado a la voz (o su hoja de contacto)
       desde un plan de cues en silver. reelkit = motor vectorial determinista; hyperframes = HTML/GSAP"

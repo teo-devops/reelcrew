@@ -111,8 +111,10 @@ async def run_worker(queue: str, activities: Sequence[Callable], with_workflows:
 
 
 def main() -> None:
+    from studio.edge.color_worker import color_check_ffmpeg
     from studio.edge.frame_worker import extract_frame_ffmpeg
     from studio.edge.gfx_worker import MEDIA_ACTIVITIES
+    from studio.edge.transcribe_worker import transcribe_whisper
     from studio.edge.voice_worker import VOICE_MEDIA_ACTIVITIES
     from studio.orchestrator.activities import ALL_ACTIVITIES
     from studio.timeline.ffmpeg_conform import conform_master_ffmpeg, conform_otio_ffmpeg
@@ -120,7 +122,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
     s = get_settings()
     queue = os.environ.get("STUDIO_WORKER_QUEUE", s.queue_agents)
-    media = [conform_otio_ffmpeg, conform_master_ffmpeg, extract_frame_ffmpeg,
+    media = [conform_otio_ffmpeg, conform_master_ffmpeg, extract_frame_ffmpeg, color_check_ffmpeg, transcribe_whisper,
              *MEDIA_ACTIVITIES, *VOICE_MEDIA_ACTIVITIES]
     acts = list(ALL_ACTIVITIES) + (media if queue == s.queue_media else [])
     asyncio.run(run_worker(queue, acts, with_workflows=(queue == s.queue_agents),

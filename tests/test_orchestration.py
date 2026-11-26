@@ -401,6 +401,26 @@ def test_guardrails_validate_otio_for_the_story_editor():
     assert len(bad) == 1 and "OTIO" in bad[0]
 
 
+def test_guardrails_reject_otio_media_outside_the_lake():
+    """Un OTIO de mezcla con SFX en library:// no lo puede conformar nadie: se detecta al entregar."""
+    from studio.orchestrator import guardrails
+    from studio.timeline.otio_tools import build, dumps
+
+    tl = build("mix", 24, [{"path": "silver/p/v1/a/proxy.mp4", "in_s": 0, "dur_s": 1},
+                           {"path": "library://pixabay/pop.mp3", "in_s": 0, "dur_s": 0.3}])
+    store = _Store({"silver/p/v1/mix.otio": dumps(tl)})
+    task = TaskSpec(id="t", role=Role.SOUND_DESIGNER, objective="o")
+    bad = guardrails.check(task, _res("silver/p/v1/mix.otio"), branch="b", video_id="v1", store=store)
+    assert len(bad) == 1 and "library://pixabay/pop.mp3" in bad[0]
+
+
+def test_finishing_editor_can_write_silver_but_not_gold():
+    from studio.medallion.layers import can_write
+
+    assert can_write("finishing-editor", "silver/p/v1/d/finish/mix_fix.otio")
+    assert not can_write("finishing-editor", "gold/p/v1/master.mp4")
+
+
 def test_session_roundtrip_through_the_lake(tmp_path, monkeypatch):
     from studio.agents import sessions
 

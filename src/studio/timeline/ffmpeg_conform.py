@@ -33,6 +33,12 @@ def _has_audio(path: Path) -> bool:
     return bool(json.loads(out).get("streams"))
 
 
+def _duration(path: Path) -> float:
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True).stdout.strip()
+    return float(out or 0)
+
+
 def _vf(w: int, h: int, fps: float) -> str:
     # Rellena el encuadre destino (reencuadre centrado); el reencuadre fino es trabajo de la NLE.
     return f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps},setsar=1,format=yuv420p"
@@ -48,10 +54,34 @@ def _gain(obj: otio.core.SerializableObject) -> float:
     return float((obj.metadata.get("studio") or {}).get("gain_db", 0) or 0)
 
 
+DIALOGUE_BUSES = {"dia", "dx", "dialogue", "dialogo", "diálogo"}
+
+
+def replaces_base_audio(tl: otio.schema.Timeline) -> bool:
+    """¿Alguna pista de audio es el diálogo ya procesado (bus DIA) que SUSTITUYE al audio de cámara de los clips?
+    Si no, las pistas se suman al directo (p. ej. una voz en off sobre el sonido de cámara)."""
+    for track in tl.audio_tracks():
+        st = track.metadata.get("studio") or {}
+        if st.get("replaces_base") or str(st.get("bus", "")).strip().lower() in DIALOGUE_BUSES:
+            return True
+    return False
+
+
+def timeline_fps(tl: otio.schema.Timeline, allowed: list[float]) -> float:
+    """El ritmo del montaje si la plataforma lo admite; si no, el admitido más cercano (30 si no hay clips)."""
+    rate = next((c.source_range.duration.rate for c in tl.find_clips() if c.source_range), None)
+    if not rate:
+        return 30 if 30 in allowed else allowed[0]
+    return min(allowed, key=lambda f: (abs(f - rate), -f))
+
+
 def mix_audio_tracks(tl: otio.schema.Timeline, resolver: Callable[[str], Path], base: Path, out: Path,
                      prefer_source: bool = False) -> Path:
-    """Mezcla las pistas de audio del OTIO sobre el audio de `base` (el de los clips). Sin pistas, devuelve base."""
-    inputs, chain, labels = ["-i", str(base)], [], ["[0:a]"]
+    """Mezcla las pistas de audio del OTIO sobre el audio de `base` (el de los clips). Sin pistas, devuelve base.
+    Si una pista es el bus de diálogo (`replaces_base_audio`), el audio de cámara no entra: si no, la voz
+    saldría duplicada (directo + procesada) y la mezcla subiría de nivel."""
+    keep_base = not replaces_base_audio(tl)
+    inputs, chain, labels = ["-i", str(base)], [], (["[0:a]"] if keep_base else [])
     for track in tl.audio_tracks():
         for item in track:
             if not isinstance(item, otio.schema.Clip) or not (p := clip_path(item, prefer_source)):
@@ -60,13 +90,18 @@ def mix_audio_tracks(tl: otio.schema.Timeline, resolver: Callable[[str], Path], 
             sr = item.source_range
             inputs += ["-ss", f"{sr.start_time.to_seconds()}", "-t", f"{sr.duration.to_seconds()}",
                        "-i", str(resolver(p))]
-            n = len(labels)
+            n = inputs.count("-i") - 1          # índice ffmpeg de la entrada recién añadida (0 = base)
             chain.append(f"[{n}:a]aresample=48000,aformat=channel_layouts=stereo,"
                          f"volume={_gain(track) + _gain(item)}dB,adelay={at_ms}|{at_ms}[a{n}]")
             labels.append(f"[a{n}]")
-    if len(labels) == 1:
+    if keep_base and len(labels) == 1:
         return base
-    chain.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0[aout]")
+    if not labels:
+        return base
+    # duración = la del vídeo base: sin el audio de cámara en la mezcla, se recorta/rellena a esa duración
+    dur = _duration(base)
+    chain.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,"
+                 f"apad,atrim=0:{dur}[aout]")
     subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(chain),
                     "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "320k",
                     "-movflags", "+faststart", str(out)], check=True, capture_output=True)
@@ -116,7 +151,6 @@ def _conform_job(job: CapabilityJob, *, final: bool) -> CapabilityResult:
     p = job.params
     spec = platform_spec(p["platform"])
     w, h = spec["resolution"]
-    fps = 30 if 30 in spec["fps"] else spec["fps"][0]
     store = MediaStore()
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -129,6 +163,7 @@ def _conform_job(job: CapabilityJob, *, final: bool) -> CapabilityResult:
             return dst
 
         tl = loads(resolver(p["otio_path"]).read_text(encoding="utf-8"))
+        fps = timeline_fps(tl, list(spec["fps"]))     # los cortes del OTIO caen en fotogramas exactos
         if final:   # originales de bronze, calidad intermedia y pistas de audio mezcladas
             video = conform_local(tl, resolver, work / "video.mp4", w, h, fps, work, prefer_source=True, enc=_MEZZ)
             out = mix_audio_tracks(tl, resolver, video, work / "conform.mp4", prefer_source=True)

@@ -15,11 +15,11 @@ Ruta: `silver/{project}/{asset_id}/` (asset_id = primeros 16 hex del sha256 del 
 | contact.jpg      | ffmpeg fps=1/2 tile 6x6              | que un agente "vea" el clip en 1 imagen |
 | tags.json        | modelo visión (opcional)             | búsqueda: lugar, sujeto, plano, emoción |
 
-## Comandos de referencia
-```bash
-scenedetect -i proxy.mp4 detect-content list-scenes -f scenes.csv
-python -c "from faster_whisper import WhisperModel as W; ..."   # ver scripts/transcribe.py
-```
+## Transcripción y escenas: capacidad `media.transcribe`
+`capabilities.transcribe(asset_path, out_dir=silver/{campaign}/{video_id}/{asset_id}, branch, language)`
+deja `transcript.json` (palabras con tiempos) y `scenes.json` en silver, ejecutado en `studio-media`.
+No instales faster-whisper ni opencv en tu entorno: usa la capacidad (un job por toma; tarda minutos,
+consulta `get_job` si devuelve un id). Referencia del formato: `scripts/transcribe.py`.
 Lo básico (probe, proxy, audio, contact) lo hace la activity `enrich_to_silver` automáticamente.
 Transcripción y escenas se ejecutan en la cola `studio-media` (GPU recomendable para whisper).
 

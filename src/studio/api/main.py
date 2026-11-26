@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Any
 
 import uvicorn
@@ -279,6 +281,44 @@ async def status(campaign_id: str) -> dict:
         if _not_found(e):
             raise HTTPException(404, f"Campaña no encontrada: {campaign_id}") from e
         raise HTTPException(503, f"No se pudo consultar la campaña: {e}") from e
+
+
+def _final_pieces(outputs: list[dict]) -> dict:
+    """De todas las salidas de un entregable, las que se publican: el master (vídeo master_*), los subtítulos
+    (.srt) y el copy (copy*.json). Si hay varias versiones, la más alta (v3 > v2 > v1)."""
+    def last(pred: Any) -> dict | None:
+        hits = [o for o in outputs if pred(o["path"].rsplit("/", 1)[-1].lower())]
+        return sorted(hits, key=lambda o: o["path"])[-1] if hits else None
+    return {"master": last(lambda n: n.startswith("master") and n.endswith((".mp4", ".mov"))),
+            "captions": last(lambda n: n.endswith((".srt", ".vtt"))),
+            "copy": last(lambda n: n.startswith("copy") and n.endswith(".json"))}
+
+
+@app.get("/campaigns/{campaign_id}/results")
+async def campaign_results(campaign_id: str) -> dict:
+    """Entregables promovidos a gold: manifiesto (QA y salidas) y las piezas finales con URL para ver o descargar."""
+    from studio.medallion.layers import Layer, slug
+
+    def read() -> list[dict]:
+        from studio.api.deps import store
+        s = store()
+        main = get_settings().lakefs_main_branch
+        out = []
+        for p in sorted(s.list(f"{Layer.GOLD}/{slug(campaign_id)}/", main, 500)):
+            if not p.endswith("/manifest.json"):
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                from studio.models import AssetRef
+                f = s.get_file(AssetRef(layer=Layer.GOLD, path=p, branch=main), Path(tmp) / "m.json")
+                m = json.loads(f.read_text(encoding="utf-8"))
+            out.append({**m, "manifest_path": p, "final": _final_pieces(m.get("outputs", []))})
+        return out
+
+    try:
+        items = await asyncio.to_thread(read)
+    except Exception as e:  # noqa: BLE001 - lakeFS caído: la página sigue sin resultados
+        raise HTTPException(503, f"No se pudieron leer los resultados aprobados de la campaña: {e}") from e
+    return {"results": await asyncio.to_thread(_with_preview_urls, items)}
 
 
 @app.get("/campaigns/{campaign_id}/gates")

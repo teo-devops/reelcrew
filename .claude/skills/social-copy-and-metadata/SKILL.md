@@ -4,7 +4,7 @@ description: Copy y metadatos de publicación por plataforma - títulos, caption
 ---
 # Copy y metadatos
 
-## Salida: `silver/{campaign}/{deliverable}/copy.json`
+## Salida: `silver/{campaign}/{video_id}/{deliverable}/copy.json`
 ```json
 {"platform": "tiktok", "title": "", "caption": "", "hashtags": [], "cta": "",
  "alt_text": "", "first_comment": "", "best_slot_local": "", "language": "es-ES"}

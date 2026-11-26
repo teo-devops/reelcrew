@@ -112,3 +112,50 @@ def test_render_overlay_and_master_keep_base(tmp_path: Path):
     assert (m["width"], m["height"], m["codec"], m["pix_fmt"]) == (1080, 1920, "h264", "yuv420p")
     assert abs(m["duration_s"] - m["base_duration_s"]) < 0.15
     assert abs(m["loudness_lufs"] - (-14)) <= 1.5
+
+
+def test_burned_captions_stay_in_subtitle_band(ref_plan):
+    """captions.burn: los golpes del plan se quedan en la franja de subtítulos y nunca pisan la cara."""
+    zones = load_brand("colombianizando")["overlay"]
+    face, subs = zones["face_zone"], zones["subtitle_band"]
+    plan = {**ref_plan, "params": {**ref_plan["params"], "captions": {"burn": True}}}
+    try:
+        scene = build_scene(plan)
+        hits = 0
+        for c in plan["timeline"]["chunks"][:40:4]:
+            alpha = frame_rgba(scene, (c["show"] + c["hide"]) / 2)[..., 3]
+            assert alpha[face[0]:face[1]].max() <= 8, f"subtítulo sobre la cara: «{c['text']}»"
+            hits += int(alpha[subs[0]:subs[1]].max() > 200)
+            assert alpha[subs[1] + 40:].max() <= 8, "subtítulo por debajo de la franja"
+        assert hits >= 8, "no se ven los subtítulos en la franja"
+    finally:
+        build_scene(ref_plan)          # el módulo de escena es global: deja el estado sin subtítulos
+
+
+def test_subtitle_chunks_never_cross_an_edit_cut():
+    """«...model para | Sígueme para...»: sin el corte, el golpe juntaba palabras de dos planos."""
+    from studio.gfx.cues import chunk
+
+    ws = [{"w": w, "s": s, "e": s + 0.25} for w, s in
+          [("al", 27.6), ("modelo", 27.9), ("para", 28.86), ("Sígueme", 29.2), ("para", 29.6), ("más", 29.9)]]
+    joined = [" ".join(x["w"] for x in g) for g in chunk(ws, {})]
+    assert any("para Sígueme" in j for j in joined)          # el fallo, sin cortes
+    split = [" ".join(x["w"] for x in g) for g in chunk(ws, {"cuts": [29.17]})]
+    assert not any("para Sígueme" in j for j in split) and any(j.startswith("Sígueme") for j in split)
+
+
+def test_two_line_captions_stay_inside_the_band_bottom_and_off_the_face(ref_plan):
+    """Un golpe de dos líneas en una banda baja (1380-1470) no puede bajar de 1470 (UI de Reels) ni subir a la cara."""
+    plan = {**ref_plan, "params": {**ref_plan["params"], "captions": {"burn": True, "band": [1380, 1470]}},
+            "timeline": {**ref_plan["timeline"], "chunks": [
+                {"seg": "close", "text": "Sígueme para [c:desenredar más la pita].", "start": 1.0, "end": 3.0,
+                 "show": 1.0, "hide": 3.0}]}}
+    try:
+        scene = build_scene(plan)
+        alpha = frame_rgba(scene, 2.0)[..., 3]
+        rows = np.where(alpha[1200:1700].max(axis=1) > 40)[0] + 1200
+        assert rows.size, "no se ve el subtítulo"
+        assert rows.max() <= 1470 + 4, f"baja hasta {rows.max()}"
+        assert rows.min() >= 1345 - 4, f"sube hasta {rows.min()} (cara)"
+    finally:
+        build_scene(ref_plan)

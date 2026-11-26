@@ -11,7 +11,7 @@ import json
 import re
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 from temporalio import activity
@@ -219,7 +219,9 @@ def check_production(plan: CreativePlan, prod: ProductionPlan) -> None:
 
 
 class _AgentTaskOut(BaseModel):
-    status: TaskStatus
+    # El agente solo decide si cumple o no: los demás estados (pending, awaiting_approval…) son del workflow.
+    # Con el enum completo inventaba "blocked"/"partial" y la salida no validaba (la tarea se perdía).
+    status: Literal["done", "failed"]
     summary: str
     outputs: list[AssetRef] = []
 
@@ -228,15 +230,17 @@ def _criteria(i: TaskInput) -> str:
     return "## Criterios de aceptación\n" + "\n".join(f"- {c}" for c in i.task.acceptance_criteria)
 
 
+_STATUS_RULE = ('status: "done" solo si cumples TODOS los criterios; si no (bloqueada, parcial, falta algo), '
+                '"failed" y explica en summary qué falta y qué haría falta. outputs = assets escritos.')
+
+
 def _task_prompt(i: TaskInput, resumed: bool) -> str:
     if resumed:   # la conversación ya tiene el contexto: solo lo nuevo
-        return (f"# Revisión de la tarea {i.task.id}\n{i.feedback}\n\n{_criteria(i)}\n\n"
-                "Devuelve status=done solo si cumples TODOS los criterios; outputs = assets escritos.")
+        return (f"# Revisión de la tarea {i.task.id}\n{i.feedback}\n\n{_criteria(i)}\n\n" + _STATUS_RULE)
     return (
         f"# Tarea {i.task.id} ({i.task.role})\n{i.task.objective}\n\n" + _criteria(i)
         + (f"\n\n## Feedback a resolver (revisión)\n{i.feedback}" if i.feedback else "")
-        + f"\n\n## Contexto\n```json\n{_ctx(i)}\n```\n"
-        "Devuelve status=done solo si cumples TODOS los criterios; outputs = assets escritos."
+        + f"\n\n## Contexto\n```json\n{_ctx(i)}\n```\n" + _STATUS_RULE
     )
 
 
@@ -273,7 +277,7 @@ async def run_task(i: TaskInput) -> TaskResult:
         resume = None   # la sesión no se pudo retomar: de cero, con el contexto completo
         out, res = await attempt(_task_prompt(i, resumed=False), None)
     cost = res.total_cost_usd or 0.0
-    result = TaskResult(task_id=i.task.id, role=i.task.role, status=out.status, summary=out.summary,
+    result = TaskResult(task_id=i.task.id, role=i.task.role, status=TaskStatus(out.status), summary=out.summary,
                         outputs=out.outputs, cost_usd=cost, session_id=res.session_id)
 
     problems = await asyncio.to_thread(guardrails.check, i.task, result, branch=i.branch,
@@ -281,7 +285,7 @@ async def run_task(i: TaskInput) -> TaskResult:
     if problems:
         out, res = await attempt(guardrails.feedback(problems) + "\n\n" + _criteria(i), res.session_id or None)
         cost += res.total_cost_usd or 0.0
-        result = TaskResult(task_id=i.task.id, role=i.task.role, status=out.status, summary=out.summary,
+        result = TaskResult(task_id=i.task.id, role=i.task.role, status=TaskStatus(out.status), summary=out.summary,
                             outputs=out.outputs, cost_usd=cost, session_id=res.session_id)
         problems = await asyncio.to_thread(guardrails.check, i.task, result, branch=i.branch,
                                            video_id=i.deliverable.video_id, store=store)
