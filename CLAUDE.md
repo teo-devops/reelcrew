@@ -40,7 +40,7 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
 5. Ni roles ni skills de oficio nombran aplicaciones: piden capacidades. Lo específico vive en `tool-*`
    (y la operación de la plataforma, en `ops-*`).
 6. El montaje se entrega como OTIO; la NLE solo entra en el acabado.
-7. Idioma de trabajo: español; copy en el idioma que pida el brief.
+7. Idioma de trabajo: español. Locución, copy y subtítulos van en el idioma de cada vídeo del brief (es / en).
 8. Una campaña puede tener varios vídeos (`Brief.videos`, cada uno con su temática): todo entregable
    lleva el `video_id` de su vídeo.
 9. Por defecto se genera en la GPU propia. Higgsfield solo se usa si la campaña, el rol o la persona lo

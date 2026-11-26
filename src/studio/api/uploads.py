@@ -36,6 +36,19 @@ RULES: dict[str, Rule] = {
     "zip":     Rule(50 * MB, ("zip",)),
     "video":   Rule(500 * MB, ("mp4", "mov", "webm")),
 }
+
+
+def media_rule() -> Rule:
+    """Material para bronze (vídeo, foto, audio). El tope global es el del vídeo; luego, el de su tipo."""
+    from studio.config import get_settings
+
+    return Rule(get_settings().upload_max_mb * MB, MEDIA_VIDEO + MEDIA_IMAGE + MEDIA_AUDIO)
+
+
+MEDIA_VIDEO = ("mp4", "mov", "webm")
+MEDIA_IMAGE = ("jpg", "png", "webp", "heic")
+MEDIA_AUDIO = ("wav", "mp3", "m4a", "flac", "ogg")
+MEDIA_LIMIT_MB = {"image": 50, "audio": 500}       # el vídeo usa settings.upload_max_mb
 ZIP_MAX_ENTRIES = 200
 _SVG_FORBIDDEN = re.compile(rb"<script|<foreignObject|\son[a-z]+\s*=|javascript:"
                             rb"|(?:href|src)\s*=\s*[\"']\s*(?:https?:|//|data:text)",
@@ -56,6 +69,8 @@ def sniff(head: bytes) -> str:
         return "mp3"
     if head[4:8] == b"ftyp":
         brand = head[8:12]
+        if brand in (b"heic", b"heix", b"mif1", b"msf1", b"heim", b"heis"):
+            return "heic"
         if brand in (b"M4A ", b"M4B "):
             return "m4a"
         return "mov" if brand == b"qt  " else "mp4"
@@ -124,7 +139,7 @@ class Received:
 @contextmanager
 def received(file: UploadFile, kind: str) -> Iterator[Received]:
     """Guarda la subida en un temporal validado; lo borra al salir del bloque."""
-    rule = RULES[kind]
+    rule = media_rule() if kind == "media" else RULES[kind]
     tmp = Path(tempfile.mkdtemp(prefix="studio-up-"))
     try:
         raw = tmp / "upload"
@@ -142,6 +157,11 @@ def received(file: UploadFile, kind: str) -> Iterator[Received]:
         if typ not in rule.types:
             raise HTTPException(415, f"'{safe_name(file.filename or '')}' no es {kind} admitido "
                                      f"({', '.join(rule.types)}); su contenido parece '{typ or 'desconocido'}'")
+        if kind == "media":
+            family = "image" if typ in MEDIA_IMAGE else "audio" if typ in MEDIA_AUDIO else "video"
+            limit = MEDIA_LIMIT_MB.get(family)
+            if limit and size > limit * MB:
+                raise HTTPException(413, f"'{safe_name(file.filename or '')}' supera {limit} MB ({family})")
         final = raw.rename(tmp / f"upload.{typ}")
         _check_content(final, typ)
         yield Received(path=final, name=safe_name(file.filename or "", f"fichero.{typ}"), type=typ, size=size)

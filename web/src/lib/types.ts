@@ -20,6 +20,8 @@ export interface VideoTopic {
   notes: string;
   source_assets: AssetRef[];
   platforms: string[];
+  language?: "es" | "en" | null; // el estado la trae ya heredada de la campaña
+  voice_id?: string; // "" = sin voz
 }
 
 export interface DeliverableSpec {
@@ -265,8 +267,12 @@ export interface Voice {
   version: number;
   display_name: string;
   accent: string;
+  /** es | en | pt (sale del acento) */
+  language: string;
   owner: string;
   lexicon_terms: number;
+  /** Tiene documento de consentimiento (opcional, ADR-0008). */
+  consent: boolean;
   error: string;
 }
 
@@ -289,7 +295,7 @@ export interface VoiceVersion {
   model: string;
   consent: boolean;
   reference: AssetRef;
-  consent_file: AssetRef;
+  consent_file: AssetRef | null;
 }
 
 export interface VoiceDetail {
@@ -497,4 +503,12 @@ export interface AgentNow {
 export interface AgentsState {
   roles: Record<string, { type: string; role: string; name?: string; task_id?: string; campaign_id?: string;
     deliverable_id?: string; video_id?: string; run_id?: string; at: string }>;
+}
+
+/** Resultado de subir un fichero de material a bronze (POST /assets/upload). */
+export interface MaterialUpload {
+  asset: AssetRef;
+  /** Ya existía en esa ruta: bronze es inmutable, no se reemplazó. */
+  skipped: boolean;
+  probe: { duration_s?: number; width?: number; height?: number };
 }

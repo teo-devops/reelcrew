@@ -9,6 +9,9 @@ description: Copy y metadatos de publicación por plataforma - títulos, caption
 {"platform": "tiktok", "title": "", "caption": "", "hashtags": [], "cta": "",
  "alt_text": "", "first_comment": "", "best_slot_local": "", "language": "es-ES"}
 ```
+El copy va en el idioma del vídeo (`video.language`: es o en; `language` del JSON = es-ES / en-US / en-GB
+según el acento de su voz). Un vídeo en inglés lleva copy, hashtags y CTA en inglés, no traducidos palabra a
+palabra del español.
 
 ## Por plataforma
 - **TikTok**: caption corto, conversacional, 3-5 hashtags específicos.

@@ -1,11 +1,12 @@
 """Biblioteca de voces en bronze (inmutable, versionada en lakeFS `main`).
 
     bronze/_voices/<voice_id>/v<n>/reference.wav   10-30 s de voz limpia (mono, sin reverb ni ruido)
-    bronze/_voices/<voice_id>/v<n>/consent.pdf     consentimiento escrito del dueño de la voz
+    bronze/_voices/<voice_id>/v<n>/consent.pdf     documento de consentimiento del dueño (OPCIONAL)
     bronze/_voices/<voice_id>/v<n>/voice.yaml      idioma, modelo, léxico de pronunciación y presets
 
-Sin consentimiento registrado no se genera con esa voz. Una referencia nueva es una versión nueva:
-lo ya generado sigue apuntando a la versión con la que se hizo.
+El documento de consentimiento es opcional (ADR-0008): si se sube, se guarda con la versión y la web lo
+muestra; si no, la voz se registra igual. Una referencia nueva es una versión nueva: lo ya generado sigue
+apuntando a la versión con la que se hizo.
 
 Revocar una voz no borra nada (bronze es inmutable): añade `bronze/_voices/<voice_id>/revoked.yaml` y desde
 ese momento no se genera con ninguna de sus versiones.
@@ -43,8 +44,8 @@ class VoiceProfile(BaseModel):
     display_name: str = ""
     language: str = "es"                     # código del modelo (es, en, pt...)
     accent: str = "es-ES"                    # decide el modelo de la plantilla (es-ES, es-LATAM...)
-    owner: str                               # dueño de la voz (quien firmó el consentimiento)
-    consent_file: str = "consent.pdf"
+    owner: str = ""                          # dueño de la voz (opcional)
+    consent_file: str = ""                   # documento de consentimiento en la versión; vacío = sin documento
     lexicon: dict[str, str] = Field(default_factory=dict)          # término -> cómo se pronuncia
     presets: dict[str, dict[str, float]] = Field(default_factory=dict)
     notes: str = ""
@@ -53,7 +54,8 @@ class VoiceProfile(BaseModel):
         return voice_path(self.voice_id, self.version, "reference.wav")
 
     def consent_path(self) -> str:
-        return voice_path(self.voice_id, self.version, self.consent_file)
+        """Ruta del documento de consentimiento ("" si la versión no tiene)."""
+        return voice_path(self.voice_id, self.version, self.consent_file) if self.consent_file else ""
 
     def preset(self, function: str) -> dict[str, float]:
         if function not in DEFAULT_PRESETS:
@@ -78,7 +80,7 @@ def list_voices(store: MediaStore) -> list[str]:
 
 
 def load_voice(voice_id: str, store: MediaStore | None = None, version: int | None = None) -> VoiceProfile:
-    """Perfil de una voz (la última versión si no se indica). Falla si no hay consentimiento."""
+    """Perfil de una voz (la última versión si no se indica). Falla si la voz está revocada."""
     if not VOICE_ID.match(voice_id):
         raise ValueError(f"voice_id inválido '{voice_id}' (minúsculas, números y guiones)")
     store = store or MediaStore()
@@ -90,8 +92,6 @@ def load_voice(voice_id: str, store: MediaStore | None = None, version: int | No
         ref = AssetRef(layer=Layer.BRONZE, path=voice_path(voice_id, v, "voice.yaml"), branch=_main(), kind="other")
         data: dict[str, Any] = yaml.safe_load(store.get_file(ref, Path(tmp) / "voice.yaml").read_text("utf-8")) or {}
     profile = VoiceProfile(**{**data, "voice_id": voice_id, "version": v})
-    if not store.exists(profile.consent_path(), _main()):
-        raise PermissionError(f"La voz '{voice_id}' v{v} no tiene consentimiento registrado: no se genera")
     if (rev := revocation(voice_id, store)) is not None:
         raise PermissionError(f"La voz '{voice_id}' está revocada desde {rev.get('at', '?')} "
                               f"por {rev.get('by', '?')}: {rev.get('reason', '')}")
@@ -115,7 +115,7 @@ def revocation(voice_id: str, store: MediaStore) -> dict[str, Any] | None:
 
 
 def read_profile(voice_id: str, version: int, store: MediaStore) -> VoiceProfile:
-    """Perfil tal cual está guardado, sin comprobar consentimiento ni revocación (para mostrarlo)."""
+    """Perfil tal cual está guardado, sin comprobar la revocación (para mostrarlo)."""
     data = _read_yaml(store, voice_path(voice_id, version, "voice.yaml"))
     return VoiceProfile(**{**data, "voice_id": voice_id, "version": version})
 
@@ -144,9 +144,9 @@ def new_version(voice_id: str, *, by: str, reference: Path | None = None, lexico
                 presets: dict[str, dict[str, float]] | None = None, notes: str | None = None,
                 store: MediaStore | None = None) -> VoiceProfile:
     """Versión nueva a partir de la última: cambia lo que se pase y copia el resto (referencia y
-    consentimiento incluidos). El consentimiento sigue siendo el firmado por el dueño."""
+    documento de consentimiento incluidos, si lo hay)."""
     store = store or MediaStore()
-    current = load_voice(voice_id, store)     # falla si está revocada o sin consentimiento
+    current = load_voice(voice_id, store)     # falla si está revocada
     for fn, values in (presets or {}).items():
         if fn not in DEFAULT_PRESETS:
             raise ValueError(f"Preset de función desconocida '{fn}'. Usa una de {list(FUNCTIONS)}")
@@ -166,13 +166,15 @@ def new_version(voice_id: str, *, by: str, reference: Path | None = None, lexico
         ref = reference or store.get_file(
             AssetRef(layer=Layer.BRONZE, path=current.reference_path(), branch=_main(), kind="audio"),
             work / "reference.wav")
-        consent = store.get_file(
-            AssetRef(layer=Layer.BRONZE, path=current.consent_path(), branch=_main(), kind="other"),
-            work / current.consent_file)
+        consent = None
+        if current.consent_file and store.exists(current.consent_path(), _main()):
+            consent = store.get_file(
+                AssetRef(layer=Layer.BRONZE, path=current.consent_path(), branch=_main(), kind="other"),
+                work / current.consent_file)
         return register_voice(profile, ref, consent, store, by=by)
 
 
-def register_voice(profile: VoiceProfile, reference: Path, consent: Path,
+def register_voice(profile: VoiceProfile, reference: Path, consent: Path | None = None,
                    store: MediaStore | None = None, by: str = "") -> VoiceProfile:
     """Sube una versión nueva de la voz a bronze (rama main) y la confirma en lakeFS."""
     if not VOICE_ID.match(profile.voice_id):
@@ -182,15 +184,17 @@ def register_voice(profile: VoiceProfile, reference: Path, consent: Path,
     store = store or MediaStore()
     vs = versions(store, profile.voice_id)
     profile = profile.model_copy(update={"version": (vs[-1] + 1) if vs else 1,
-                                         "consent_file": f"consent{consent.suffix.lower()}"})
+                                         "consent_file": f"consent{consent.suffix.lower()}" if consent else ""})
     main = _main()
     store.put_file(reference, profile.reference_path(), main, "audio")
-    store.put_file(consent, profile.consent_path(), main, "other")
+    if consent is not None:
+        store.put_file(consent, profile.consent_path(), main, "other")
     with tempfile.TemporaryDirectory() as tmp:
         y = Path(tmp) / "voice.yaml"
         y.write_text(yaml.safe_dump(profile.model_dump(exclude={"voice_id", "version"}), allow_unicode=True,
                                     sort_keys=False), encoding="utf-8")
         store.put_file(y, voice_path(profile.voice_id, profile.version, "voice.yaml"), main, "other")
-    store.commit(main, f"voz {profile.voice_id} v{profile.version} (dueño: {profile.owner})",
-                 {"voice_id": profile.voice_id, "version": str(profile.version), "by": by or profile.owner})
+    owner = f" (dueño: {profile.owner})" if profile.owner else ""
+    store.commit(main, f"voz {profile.voice_id} v{profile.version}{owner}",
+                 {"voice_id": profile.voice_id, "version": str(profile.version), "by": by or profile.owner or "?"})
     return profile

@@ -245,7 +245,7 @@ async def start_run(sid: str, body: RunRequest, user: User) -> dict:
             from studio.voice.script import normalize
 
             profile = load_voice(body.voice_id, s)
-            text = normalize(str(body.params["text"]), profile.lexicon)
+            text = normalize(str(body.params["text"]), profile.lexicon, profile.language)
             for i, seed in enumerate(seeds, 1):
                 spec = tts_job(profile, text, video_id=run_id, index=i, function=body.function, seed=seed,
                                filename_prefix=f"{run_id}_v{i:02d}")

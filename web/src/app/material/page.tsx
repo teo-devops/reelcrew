@@ -5,6 +5,7 @@ import { AppShell } from "@/components/studio/app-shell";
 import { FilterTabs } from "@/components/studio/filter-tabs";
 import { LayerBadge } from "@/components/studio/layer-badge";
 import { PageHeader } from "@/components/studio/page-header";
+import { UploadMaterialDialog } from "@/components/studio/upload-material-dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
@@ -52,7 +53,8 @@ export default function MediaPage() {
       <PageHeader
         eyebrow="Biblioteca"
         title="Material"
-        description="El lago de media por capas. Se cita siempre por ruta de lakeFS; aquí solo se consulta."
+        description="El lago de media por capas. Se cita siempre por ruta de lakeFS. Sube aquí el material original (vídeos, fotos, audio): entra en bronze."
+        actions={<UploadMaterialDialog />}
       />
       <div className="flex flex-col gap-3">
         <FilterTabs

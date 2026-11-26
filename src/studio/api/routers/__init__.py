@@ -7,8 +7,9 @@ from fastapi import FastAPI
 
 
 def register_routers(app: FastAPI) -> None:
-    from studio.api.routers import brand, playground, voices
+    from studio.api.routers import brand, material, playground, voices
 
     app.include_router(voices.router)
     app.include_router(brand.router)
     app.include_router(playground.router)
+    app.include_router(material.router)

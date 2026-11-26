@@ -40,7 +40,10 @@ Si trabajas en el servidor del estudio, cambia `localhost` por la dirección que
 3. **Vídeos.** Añade uno por pieza; en un vlog, uno por episodio. Para cada vídeo:
    - **Título** y **temática**, que es de qué trata ese vídeo.
    - **Plataformas**: en qué redes se publica (TikTok, Reels, Shorts…). Elige al menos una.
-   - **Material**: los clips que ya están subidos.
+   - **Material**: los clips que ya están en bronze. Si aún no lo están, pulsa **Subir material** ahí mismo
+     (o en **Biblioteca → Material**): vídeo, foto o audio, desde el móvil o el ordenador.
+   - **Idioma** y **voz**: en qué idioma va la locución, el copy y los subtítulos de ese vídeo (español o
+     inglés) y con qué voz de la biblioteca. Si no eliges, se usan los de la campaña.
 4. Pulsa **Lanzar campaña**. Si el botón está gris, la nota de al lado te dice qué falta.
 
 > 🎨 **¿Quieres que los vídeos generados con IA salgan de Higgsfield?** Por defecto se generan en la GPU
@@ -132,9 +135,11 @@ Si usas Claude Desktop o Claude Code con este proyecto, puedes pedirlo con palab
 ### Tu voz clonada para las locuciones
 
 1. Graba 10-30 s hablando con naturalidad, en una habitación sin eco ni ruido (WAV, mono, 48 kHz).
-2. Pide al equipo técnico que la registre con tu consentimiento firmado:
-   `studio-voice register mi-voz grabacion.wav consentimiento.pdf --owner "Tu Nombre" --accent es-ES`
-3. En el brief, pon `"voice_id": "mi-voz"`. Los entregables con locución la usarán.
+2. Regístrala en la web (Biblioteca → Voces → Nueva voz) o con
+   `studio-voice register mi-voz grabacion.wav --accent es-ES` (`en-US` o `en-GB` si es en inglés; el
+   documento de consentimiento, `--consent`, es opcional).
+3. En el brief, pon `"voice_id": "mi-voz"` (o una voz por vídeo, con su idioma). Los entregables con
+   locución la usarán.
 
 La voz se genera por bloques de 30 s como máximo; si un bloque suena raro, se regenera solo ese.
 Para un hook donde la entonación lo es todo, graba tú la frase y se cambia solo el timbre.

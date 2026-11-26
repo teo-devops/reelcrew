@@ -161,15 +161,29 @@ def test_register_and_load_voice_with_versions(tmp_path):
     assert ("main", "bronze/_voices/mi-voz/v2/reference.wav") in store.objs
 
 
-def test_voice_without_consent_is_refused(tmp_path):
+def test_voice_without_consent_document_is_usable(tmp_path):
+    """ADR-0008: el documento de consentimiento es opcional; la voz se carga igual."""
     store = _MemStore()
     y = tmp_path / "voice.yaml"
-    y.write_text(yaml.safe_dump({"owner": "X"}))
+    y.write_text(yaml.safe_dump({"accent": "en-GB", "language": "en"}))
     store.put_file(y, "bronze/_voices/otra/v1/voice.yaml", "main", "other")
-    with pytest.raises(PermissionError):
-        load_voice("otra", store)
+    p = load_voice("otra", store)
+    assert p.consent_file == "" and p.consent_path() == "" and p.language == "en"
     with pytest.raises(KeyError):
         load_voice("no-existe", store)
+
+
+def test_register_and_new_version_without_consent(tmp_path):
+    from studio.voice.library import VoiceProfile, new_version, register_voice
+
+    store = _MemStore()
+    ref = tmp_path / "ref.wav"
+    ref.write_bytes(b"RIFF0000WAVE")
+    p = register_voice(VoiceProfile(voice_id="sin-doc", accent="en-US", language="en"), ref, None, store, by="Ana")
+    assert p.version == 1 and p.consent_file == ""
+    assert not any(path.endswith("consent.pdf") for _, path in store.objs)
+    v2 = new_version("sin-doc", by="Ana", lexicon={"GPU": "G P U"}, store=store)
+    assert v2.version == 2 and v2.consent_file == "" and v2.lexicon == {"GPU": "G P U"}
 
 
 def test_prepare_uses_voice_lexicon():
@@ -286,3 +300,39 @@ def test_qa_word_error_rate():
     path = get_settings().repo_root / ".claude/skills/voiceover-direction/scripts/check_voiceover.py"
     assert "from studio.voice.qa import measure_take" in path.read_text()   # el script envuelve la medida
     json.dumps({"ok": True})
+
+
+# ------------------------------------------------------------------ inglés (ADR-0008)
+def test_english_script_normalization():
+    from studio.voice.script import normalize
+
+    assert normalize("There are 1,200 people; 50% use 3.5 GB on a GPU.", language="en") == (
+        "There are one thousand two hundred people; fifty percent use three point five gigabytes on a G P U.")
+    assert normalize("Launched in 2024 for $5 and £20.", language="en-GB") == (
+        "Launched in twenty twenty-four for five dollars and twenty pounds.")
+    # el español no cambia
+    assert normalize("Hay 1.200 personas y el 50% usa 3,5 GB.") == (
+        "Hay mil doscientos personas y el cincuenta por ciento usa tres coma cinco gigas.")
+    with pytest.raises(ValueError):
+        normalize("hola", language="fr")
+
+
+def test_english_accents_use_the_general_model_and_english():
+    from studio.voice.jobs import ACCENTS, MODEL_BY_ACCENT, tts_job
+    from studio.voice.library import VoiceProfile
+
+    assert ACCENTS["en-US"] == ACCENTS["en-GB"] == "en"
+    p = VoiceProfile(voice_id="john-uk", accent="en-GB", language="en")
+    job = tts_job(p, "Hello there, this is a test of the voice.", video_id="v1", index=1, function="hook")
+    assert job["params"]["model"] == MODEL_BY_ACCENT["en-GB"] == "chatterbox"
+    assert job["params"]["language"] == "en"
+
+
+def test_videos_inherit_language_and_voice():
+    from studio.models import Brief, VideoTopic
+
+    b = Brief(title="t", objective="o", voice_id="ana", videos=[
+        VideoTopic(title="a", topic="x"), VideoTopic(title="b", topic="y", language="en", voice_id="john-uk")])
+    assert [(v.language, v.voice_id) for v in b.effective_videos()] == [("es", "ana"), ("en", "john-uk")]
+    with pytest.raises(ValueError):
+        VideoTopic(title="c", topic="z", language="fr")

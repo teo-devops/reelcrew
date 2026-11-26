@@ -87,11 +87,13 @@ def voice_library() -> dict[str, Any]:
 
 
 @server.tool()
-def prepare_voiceover(script: str, voice_id: str = "", max_seconds: float = 30) -> dict[str, Any]:
-    """Prepara un guion para locución SIN generar nada: números/siglas a palabras, léxico de la voz y
-    bloques de <= max_seconds cortados en final de frase. Revisa el resultado antes de `voiceover`."""
-    lexicon = load_voice(voice_id, _store()).lexicon if voice_id else {}
-    blocks = prepare(script, lexicon, max_seconds)
+def prepare_voiceover(script: str, voice_id: str = "", max_seconds: float = 30, language: str = "") -> dict[str, Any]:
+    """Prepara un guion para locución SIN generar nada: números/siglas a palabras en el idioma de la voz
+    (es / en; `language` lo fuerza si no hay voz), léxico de la voz y bloques de <= max_seconds cortados en
+    final de frase. Revisa el resultado antes de `voiceover`."""
+    voice = load_voice(voice_id, _store()) if voice_id else None
+    blocks = prepare(script, voice.lexicon if voice else {}, max_seconds,
+                     language=language or (voice.language if voice else "es"))
     return {"blocks": [b.model_dump() for b in blocks],
             "total_est_seconds": round(sum(b.est_seconds for b in blocks), 1)}
 

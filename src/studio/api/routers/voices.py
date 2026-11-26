@@ -1,11 +1,12 @@
-"""Estudio de voz: alta con consentimiento, versiones, optimización de la referencia, lotes A/B, borrador de
-léxico y presets, y revocación. Lo que genera se queda en la rama playground-<usuario>; lo que se publica
-es una versión nueva en bronze (main) por la librería de voz.
+"""Estudio de voz: alta (consentimiento opcional, ADR-0008), versiones, optimización de la referencia,
+lotes A/B, borrador de léxico y presets, y revocación. Lo que genera se queda en la rama
+playground-<usuario>; lo que se publica es una versión nueva en bronze (main) por la librería de voz.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import secrets
 import subprocess
@@ -74,11 +75,11 @@ async def voice_detail(voice_id: str) -> dict:
                          "presets": {f: p.preset(f) for f in DEFAULT_PRESETS},
                          "custom_presets": p.presets,
                          "model": MODEL_BY_ACCENT.get(p.accent, GENERAL_MODEL),
-                         "consent": s.exists(p.consent_path(), _main()),
+                         "consent": bool(p.consent_file) and s.exists(p.consent_path(), _main()),
                          "reference": {"layer": "bronze", "path": p.reference_path(), "branch": _main(),
                                        "kind": "audio"},
                          "consent_file": {"layer": "bronze", "path": p.consent_path(), "branch": _main(),
-                                          "kind": "document"}})
+                                          "kind": "document"} if p.consent_file else None})
         return with_preview_urls({"id": voice_id, "latest": vs[-1], "versions": rows[::-1],
                                   "revoked": revocation(voice_id, s)})
     return await _run(load)
@@ -96,29 +97,32 @@ def _to_wav(src: Path, dst: Path) -> Path:
 
 @router.post("")
 async def create_voice(user: User,
-                       voice_id: Annotated[str, Form()], owner: Annotated[str, Form()],
-                       consent_confirmed: Annotated[bool, Form()],
-                       reference: Annotated[UploadFile, File()], consent: Annotated[UploadFile, File()],
+                       voice_id: Annotated[str, Form()],
+                       reference: Annotated[UploadFile, File()],
+                       consent: Annotated[UploadFile | None, File()] = None,
+                       owner: Annotated[str, Form()] = "",
                        display_name: Annotated[str, Form()] = "", accent: Annotated[str, Form()] = "es-ES",
-                       language: Annotated[str, Form()] = "es", notes: Annotated[str, Form()] = "",
+                       notes: Annotated[str, Form()] = "",
                        lexicon: Annotated[str, Form(description="JSON {término: pronunciación}")] = "{}") -> dict:
-    """Registra una voz nueva (v1) con su referencia y el consentimiento firmado del dueño."""
+    """Registra una voz nueva (v1) con su referencia. El documento de consentimiento es opcional (ADR-0008).
+    El idioma sale del acento (es-ES -> es, en-GB -> en)."""
+    from studio.voice.jobs import ACCENTS
     from studio.voice.library import VOICE_ID, VoiceProfile, register_voice, versions
     from studio.voice.qa import check_reference
 
-    if not consent_confirmed:
-        raise HTTPException(422, "Confirma que el dueño de la voz firmó el consentimiento para clonarla")
     if not VOICE_ID.match(voice_id):
         raise HTTPException(422, "Id inválido: minúsculas, números y guiones (2-48)")
-    if not owner.strip():
-        raise HTTPException(422, "Indica el dueño de la voz (quien firma el consentimiento)")
+    if accent not in ACCENTS:
+        raise HTTPException(422, f"Acento desconocido '{accent}': {sorted(ACCENTS)}")
     try:
         lex = {str(k): str(v) for k, v in (json.loads(lexicon or "{}") or {}).items()}
     except (json.JSONDecodeError, AttributeError) as e:
         raise HTTPException(422, "El léxico debe ser un objeto JSON {término: pronunciación}") from e
     profile = VoiceProfile(voice_id=voice_id, owner=owner.strip(), display_name=display_name.strip() or voice_id,
-                           accent=accent, language=language, notes=notes, lexicon=lex)
-    with received(reference, "audio") as ref, received(consent, "consent") as cons:
+                           accent=accent, language=ACCENTS[accent], notes=notes, lexicon=lex)
+    has_consent = consent is not None and bool(consent.filename)
+    with received(reference, "audio") as ref, \
+            (received(consent, "consent") if has_consent else contextlib.nullcontext()) as cons:
         def register() -> tuple[VoiceProfile, list[str]]:
             s = store()
             if versions(s, voice_id):
@@ -126,8 +130,10 @@ async def create_voice(user: User,
             with tempfile.TemporaryDirectory() as tmp:
                 wav = ref.path if ref.type == "wav" else _to_wav(ref.path, Path(tmp) / "reference.wav")
                 warnings = check_reference(wav)
-                consent_file = Path(tmp) / f"consent.{cons.type}"
-                consent_file.write_bytes(cons.path.read_bytes())
+                consent_file = None
+                if cons is not None:
+                    consent_file = Path(tmp) / f"consent.{cons.type}"
+                    consent_file.write_bytes(cons.path.read_bytes())
                 return register_voice(profile, wav, consent_file, s, by=user), warnings
         out, warnings = await _run(register)
     return {"id": out.voice_id, "version": out.version, "warnings": warnings}

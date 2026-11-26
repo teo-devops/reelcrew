@@ -16,6 +16,8 @@ import type { CampaignStatus, Gate, StatusView } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { CampaignControl } from "./campaign-control";
 
+const LANGUAGE_LABEL: Record<string, string> = { es: "Español", en: "English" };
+
 const POLL_MS = 10_000; // si el stream cae, se sondea
 
 const TOOL_LINKS: { key: keyof CampaignStatus["links"]; label: string }[] = [
@@ -33,7 +35,9 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   const decision = useSearchParams().get("decision"); // confirmación al volver de un gate
   const status = useApi(() => api.campaign(id), [id]);
   const gates = useApi(() => api.campaignGates(id), [id]);
+  const voices = useApi(api.voices, [], { key: "voices", refetchOnFocus: false }); // nombre de la voz de cada vídeo (sin lakeFS se queda el id)
   const lastSnapshot = useRef(0);
+  const voiceName = (vid: string) => voices.data?.find((x) => x.id === vid && !x.error)?.display_name || vid;
   const pendingKey = useRef("");
 
   // El stream entrega snapshots de estado: refresca sin recargar y vuelve a pedir los gates si cambian.
@@ -221,7 +225,22 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
               <h2 id={headingId} className="text-section font-medium">
                 {v.topic}
               </h2>
-              <p className="text-caption text-text-muted">{v.title}</p>
+              <p className="text-caption text-text-muted">
+                {v.title}
+                {v.language && <> · {LANGUAGE_LABEL[v.language] ?? v.language}</>}
+                {v.voice_id !== undefined && (
+                  <>
+                    {" · "}
+                    {v.voice_id ? (
+                      <Link href={`/voices/${encodeURIComponent(v.voice_id)}`} className="text-primary hover:underline">
+                        voz {voiceName(v.voice_id)}
+                      </Link>
+                    ) : (
+                      "sin locución generada"
+                    )}
+                  </>
+                )}
+              </p>
             </div>
             {brokenChildren.some((cid) => cid.includes(`--${v.id}--`)) && (
               <ErrorState

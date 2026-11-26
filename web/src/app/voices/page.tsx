@@ -18,7 +18,7 @@ export default function VoicesPage() {
       <PageHeader
         eyebrow="Biblioteca"
         title="Voces"
-        description="Voces clonadas con consentimiento firmado que el voice-artist usa en las locuciones (capacidad gen.voice). Regístralas aquí, pruébalas en su laboratorio A/B y publica versiones con presets y léxico afinados."
+        description="Voces en español e inglés que el voice-artist usa en las locuciones (capacidad gen.voice). Regístralas aquí, pruébalas en su laboratorio A/B y publica versiones con presets y léxico afinados."
         actions={<NewVoiceDialog />}
       />
       {loading && !data ? (
@@ -26,7 +26,7 @@ export default function VoicesPage() {
       ) : error ? (
         <ErrorState title="No se pudo leer la biblioteca de voces" message={error.message} onRetry={retry} />
       ) : !data?.length ? (
-        <EmptyState message="No hay voces registradas. Usa «Nueva voz» con una grabación de referencia y el consentimiento firmado." />
+        <EmptyState message="No hay voces registradas. Usa «Nueva voz» con una grabación de referencia de 10-30 s." />
       ) : (
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.map((v) => (
@@ -45,8 +45,10 @@ export default function VoicesPage() {
                   </div>
                   {v.error ? (
                     <StatusBadge status="failed">No usable</StatusBadge>
-                  ) : (
+                  ) : v.consent ? (
                     <StatusBadge status="done">Con consentimiento</StatusBadge>
+                  ) : (
+                    <StatusBadge status="pending">Sin documento</StatusBadge>
                   )}
                 </div>
                 {v.error ? (
