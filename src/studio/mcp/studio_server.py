@@ -14,7 +14,7 @@ from mcp.server.mcpserver import MCPServer
 
 from studio.models import AssetRef, Brief, VideoTopic
 from studio.orchestrator.client import Studio
-from studio.platforms import platforms
+from studio.platforms import target_platforms
 
 server = MCPServer("studio", instructions=(
     "Cabina de control de la plataforma de producción. Lanza campañas desde briefs, consulta su "
@@ -41,7 +41,7 @@ async def gate_detail(gate_id: str) -> dict[str, Any] | None:
 @server.tool()
 def list_platforms() -> list[str]:
     """Plataformas configuradas (claves válidas para Brief.platforms)."""
-    return sorted(platforms())
+    return target_platforms()
 
 
 @server.tool()

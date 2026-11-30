@@ -30,6 +30,7 @@ const STAGE_LABEL: Record<string, string> = {
   failed: "Fallida",
   qa_passed: "QA superado",
   qa_failed: "QA fallido",
+  packaging: "Preparando la publicación",
   cancelled: "Cancelada",
   budget: "Presupuesto agotado",
 };

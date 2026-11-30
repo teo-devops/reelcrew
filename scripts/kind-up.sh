@@ -74,7 +74,7 @@ if ! kind get clusters | grep -qx "$CLUSTER"; then
 fi
 # El nodo kind descarga imágenes por su cuenta (containerd): con inspección TLS (WARP) también tiene que confiar en
 # la CA corporativa, o un clúster nuevo se queda en ImagePullBackOff. Idempotente: solo reinicia si cambia.
-if [[ -n "$EXTRA_CA" ]] && ! docker exec "$NODE" cmp -s /usr/local/share/ca-certificates/studio-extra.crt - < "$EXTRA_CA" 2>/dev/null; then
+if [[ -n "$EXTRA_CA" ]] && ! docker exec -i "$NODE" cmp -s /usr/local/share/ca-certificates/studio-extra.crt - < "$EXTRA_CA" 2>/dev/null; then
   echo "  CA corporativa → nodo $NODE (containerd)"
   docker cp "$EXTRA_CA" "$NODE:/usr/local/share/ca-certificates/studio-extra.crt"
   docker exec "$NODE" sh -c 'update-ca-certificates >/dev/null && systemctl restart containerd'

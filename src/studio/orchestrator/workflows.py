@@ -37,7 +37,9 @@ with workflow.unsafe.imports_passed_through():
         GateInfo,
         GateKind,
         KitsuRef,
+        PackageInput,
         QAReport,
+        Role,
         TaskGraph,
         TaskResult,
         TaskStatus,
@@ -56,6 +58,8 @@ MAX_QA_LOOPS = 2
 # cancelación, QA dirigido). Las campañas que empezaron antes siguen su camino original en el replay.
 V2 = "orchestration-v2"
 RETRY_NOTES = "failure-retry-notes"   # reintentar un gate de fallo pasa las notas de la persona al agente
+PUBLISH_PACKAGE = "publish-package"   # tras QA: variantes por red + publish.json (fase 5)
+MEDIA_QUEUE = "studio-media"
 CANCELLED_BY = "system:cancel"
 
 # Search attributes (filtros en Temporal UI). Se usan solo si la campaña arrancó con `CampaignId`
@@ -450,6 +454,23 @@ class DeliverableWorkflow(_Gates):
             fixes = await asyncio.gather(*(self._exec(inp, t.id, results, feedback=fb) for t in targets))
             for r in fixes:
                 results[r.task_id] = r
+
+        if qa and qa.passed and workflow.patched(PUBLISH_PACKAGE):
+            # Paquete de publicación determinista: el LLM no lo puede quitar. Si falla, el entregable sigue
+            # (el master ya pasó QA) y el resumen lo dice.
+            self._set_stage("packaging")
+            try:
+                pkg = await workflow.execute_activity(
+                    "package_deliverable",
+                    PackageInput(campaign_id=inp.campaign_id, branch=inp.branch, deliverable=inp.deliverable,
+                                 results=list(results.values())),
+                    result_type=TaskResult, task_queue=MEDIA_QUEUE,
+                    schedule_to_start_timeout=timedelta(minutes=30), start_to_close_timeout=timedelta(hours=2),
+                    heartbeat_timeout=timedelta(minutes=30), retry_policy=RetryPolicy(maximum_attempts=2))
+            except ActivityError as e:
+                pkg = TaskResult(task_id="publish-package", role=Role.FINISHING_EDITOR, status=TaskStatus.FAILED,
+                                 summary=f"No se pudo preparar el paquete de publicación: {e.cause or e}")
+            results[pkg.task_id] = pkg
 
         self._set_stage("qa_passed" if qa and qa.passed else "qa_failed")
         return outcome(qa)

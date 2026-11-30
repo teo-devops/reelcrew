@@ -133,8 +133,9 @@ async def services() -> dict:
 
 @app.get("/platforms")
 async def list_platforms() -> list[dict]:
-    return [{"id": k, "aspect": v.get("aspect"), "resolution": v.get("resolution"),
-             "ideal_duration_s": v.get("ideal_duration_s")} for k, v in sorted(platforms().items())]
+    from studio.platforms import target_platforms
+    return [{"id": k, "aspect": platforms()[k].get("aspect"), "resolution": platforms()[k].get("resolution"),
+             "ideal_duration_s": platforms()[k].get("ideal_duration_s")} for k in target_platforms()]
 
 
 LAYERS = ("bronze/", "silver/", "gold/")
@@ -299,7 +300,8 @@ async def list_campaigns(limit: int = Query(50, le=200)) -> list[dict]:
 @app.post("/campaigns")
 async def submit(brief: Brief) -> dict:
     for v in brief.effective_videos():
-        unknown = set(v.platforms) - set(platforms())
+        from studio.platforms import target_platforms
+        unknown = set(v.platforms) - set(target_platforms())
         if unknown:
             raise HTTPException(422, f"Vídeo '{v.title}': plataformas desconocidas {sorted(unknown)}")
     caps = capabilities()
@@ -351,6 +353,25 @@ def _final_pieces(outputs: list[dict]) -> dict:
             "copy": last(lambda n: n.startswith("copy") and n.endswith(".json"))}
 
 
+def _publish_package(s: Any, outputs: list[dict]) -> dict | None:
+    """publish.json del entregable (fase 5) con cada variante como fichero del lago (para firmar su URL)."""
+    from studio.models import AssetRef
+
+    ref = next((o for o in reversed(outputs) if o["path"].endswith("publish/publish.json")), None)
+    if not ref:
+        return None
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = json.loads(s.get_file(AssetRef.model_validate(ref), Path(tmp) / "p.json").read_text("utf-8"))
+    except Exception:  # noqa: BLE001 - sin el paquete se muestran las piezas finales de siempre
+        return None
+    for v in pkg.get("variants", []):
+        if v.get("path"):
+            v["file"] = {"layer": v["path"].split("/", 1)[0], "path": v["path"], "branch": ref.get("branch", "main"),
+                         "kind": "video"}
+    return pkg
+
+
 @app.get("/campaigns/{campaign_id}/results")
 async def campaign_results(campaign_id: str) -> dict:
     """Entregables promovidos a gold: manifiesto (QA y salidas) y las piezas finales con URL para ver o descargar."""
@@ -368,7 +389,8 @@ async def campaign_results(campaign_id: str) -> dict:
                 from studio.models import AssetRef
                 f = s.get_file(AssetRef(layer=Layer.GOLD, path=p, branch=main), Path(tmp) / "m.json")
                 m = json.loads(f.read_text(encoding="utf-8"))
-            out.append({**m, "manifest_path": p, "final": _final_pieces(m.get("outputs", []))})
+            out.append({**m, "manifest_path": p, "final": _final_pieces(m.get("outputs", [])),
+                        "publish": _publish_package(s, m.get("outputs", []))})
         return out
 
     try:

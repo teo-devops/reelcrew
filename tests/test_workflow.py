@@ -21,6 +21,7 @@ from studio.models import (
     DeliverableSpec,
     GateInfo,
     KitsuRef,
+    PackageInput,
     ProductionPlan,
     QAReport,
     Role,
@@ -110,7 +111,13 @@ async def f_runpod(job: CapabilityJob) -> CapabilityResult:
                             ok=True, detail={"queue": activity.info().task_queue})
 
 
-FAKES = [f_branch, f_enrich, f_plan, f_prod, f_run, f_qa, f_gold, f_comfy, f_kitsu, f_runpod,
+@activity.defn(name="package_deliverable")
+async def f_package(i: PackageInput) -> TaskResult:
+    calls.append("package")
+    return TaskResult(task_id="publish-package", role=Role.FINISHING_EDITOR, status=TaskStatus.DONE, summary="ok")
+
+
+FAKES = [f_branch, f_enrich, f_plan, f_prod, f_run, f_qa, f_gold, f_comfy, f_kitsu, f_runpod, f_package,
          real.resolve_review_targets, real.route_capability]
 
 

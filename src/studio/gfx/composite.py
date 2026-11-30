@@ -133,26 +133,33 @@ def compose_master(base: Path, overlays: list[dict[str, Any]], spec: dict[str, A
     for i in range(len(overlays)):
         chain.append(f"[{i + 1}:v]fps={fps},scale={w}:{h}:flags=lanczos,format=rgba[o{i}]")
         chain.append(f"[v{i}][o{i}]overlay=0:0:eof_action=pass:format=auto[v{i + 1}]")
-    chain.append(f"[v{len(overlays)}]format=yuv420p[vout]")
-    maxrate = float(spec.get("max_bitrate_mbps", 20))
-    target = target_bitrate_mbps(spec, fps)
-    rate = (["-b:v", f"{target:g}M"] if target else ["-crf", str(crf)])
-    gop = max(1, round(fps * 2))
-    venc = ["-c:v", "libx264", "-profile:v", spec.get("profile", "high"), "-preset", "slow", "-tune", "film",
-            *rate, "-maxrate", f"{maxrate:g}M", "-bufsize", f"{maxrate * 2:g}M", "-g", str(gop),
-            "-keyint_min", str(max(1, round(fps))), "-pix_fmt", "yuv420p",
-            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+    archive = spec.get("codec") == "prores"
+    pix = "yuv422p10le" if archive else "yuv420p"
+    chain.append(f"[v{len(overlays)}]format={pix}[vout]")
+    tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+    if archive:   # master de archivo: ProRes 10 bit 4:2:2, sin techo de bitrate
+        venc = ["-c:v", "prores_ks", "-profile:v", str(spec.get("prores_profile", 3)), "-vendor", "apl0",
+                "-pix_fmt", pix, *tags]
+    else:
+        maxrate = float(spec.get("max_bitrate_mbps", 20))
+        target = target_bitrate_mbps(spec, fps)
+        rate = (["-b:v", f"{target:g}M"] if target else ["-crf", str(crf)])
+        gop = max(1, round(fps * 2))
+        venc = ["-c:v", "libx264", "-profile:v", spec.get("profile", "high"), "-preset", "slow", "-tune", "film",
+                *rate, "-maxrate", f"{maxrate:g}M", "-bufsize", f"{maxrate * 2:g}M", "-g", str(gop),
+                "-keyint_min", str(max(1, round(fps))), "-pix_fmt", pix, *tags]
     amap, aenc = [], ["-an"]
     if has_audio:
         lufs, tp = spec.get("loudness_lufs", -14), spec.get("true_peak_dbtp", -1)
         # margen 0.5 dB: el AAC añade picos inter-muestra (medido: TP=-1 -> -0.8 dBTP)
         chain.append(f"[0:a]{loudnorm_filter(base, lufs, tp - 0.5)},aresample=48000[aout]")
-        amap, aenc = ["-map", "[aout]"], ["-c:a", "aac", "-b:a", f"{int(spec.get('audio_kbps', 256))}k",
-                                          "-ar", "48000"]
+        aenc = (["-c:a", spec["audio_codec"], "-ar", "48000"] if spec.get("audio_codec") else
+                ["-c:a", "aac", "-b:a", f"{int(spec.get('audio_kbps', 256))}k", "-ar", "48000"])
+        amap = ["-map", "[aout]"]
     out.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(chain),
                     "-map", "[vout]", *amap, *venc, *aenc, "-t", info["format"]["duration"],
-                    "-movflags", "+faststart", str(out)], check=True)
+                    *([] if archive else ["-movflags", "+faststart"]), str(out)], check=True)
     m = measure(out, base_duration=float(info["format"]["duration"]))
     m["source_fps"] = round(base_fps, 3)
     m["source_hdr"] = is_hdr(v)

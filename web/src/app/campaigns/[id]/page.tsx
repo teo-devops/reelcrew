@@ -9,12 +9,13 @@ import { PageHeader } from "@/components/studio/page-header";
 import { MediaPreview } from "@/components/studio/media-preview";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
 import { StageTrack } from "@/components/studio/stage-track";
+import { StatusBadge } from "@/components/studio/status-badge";
 import { TaskDag } from "@/components/studio/task-dag";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
 import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, stageLabel, treatmentsLine, usd } from "@/lib/format";
-import type { AssetRef, CampaignResult, CampaignStatus, Gate, StatusView } from "@/lib/types";
+import type { AssetRef, CampaignResult, CampaignStatus, Gate, PublishPackage, StatusView } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { CampaignControl } from "./campaign-control";
 
@@ -32,6 +33,70 @@ function isView(s: StatusView | { error: string }): s is StatusView {
   return !("error" in s);
 }
 
+/** Paquete de publicación: una fila por variante (medidas, recomendada, descarga) y la guía de subida. */
+function PublishBlock({ pkg }: { pkg: PublishPackage }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="font-medium">Publicar en {pkg.network}</p>
+      <ul className="flex flex-col gap-3">
+        {pkg.variants.map((v) => (
+          <li key={v.id} className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium">{v.label || v.id}</span>
+              {!v.path ? (
+                <StatusBadge status="skipped" />
+              ) : (v.problems?.length ?? 0) > 0 ? (
+                <StatusBadge status="failed">Con problemas</StatusBadge>
+              ) : v.id === pkg.recommended ? (
+                <StatusBadge status="done">Recomendada</StatusBadge>
+              ) : null}
+            </div>
+            {v.why && <p className="text-text-muted">{v.why}</p>}
+            {v.path ? (
+              <>
+                <p className="text-caption text-text-muted tabular-nums">
+                  {v.width}×{v.height} · {v.fps} fps · {v.codec} · {v.video_mbps} Mb/s · {v.size_mb} MB
+                </p>
+                {(v.problems?.length ?? 0) > 0 && (
+                  <ul className="list-disc pl-6 text-text-muted">
+                    {v.problems!.map((p, i) => (
+                      <li key={i}>{p}</li>
+                    ))}
+                  </ul>
+                )}
+                {v.file?.url && (
+                  <a
+                    href={v.file.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex w-fit items-center gap-2 text-caption text-primary hover:underline"
+                  >
+                    <Download className="size-4" aria-hidden />
+                    Descargar {v.label || v.id}
+                    <span className="sr-only"> (se abre en otra pestaña)</span>
+                  </a>
+                )}
+              </>
+            ) : (
+              <p className="text-caption text-text-muted">{v.skipped}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {pkg.guide.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <p className="font-medium">Cómo subirlo</p>
+          <ol className="list-decimal pl-6 text-text-muted">
+            {pkg.guide.map((g, i) => (
+              <li key={i}>{g}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Lo que se publica de un entregable aprobado (gold): el master para ver y descargar, subtítulos y copy. */
 function DeliverableResult({ result }: { result: CampaignResult | null }) {
   if (!result) return null;
@@ -43,7 +108,7 @@ function DeliverableResult({ result }: { result: CampaignResult | null }) {
       {master ? (
         <div className="flex flex-col gap-2">
           <MediaPreview asset={master} />
-          {master.url && (
+          {!result.publish?.variants.some((v) => v.file?.url) && master.url && (
             <a
               href={master.url}
               target="_blank"
@@ -59,6 +124,7 @@ function DeliverableResult({ result }: { result: CampaignResult | null }) {
       ) : (
         <p className="text-caption text-text-muted">El entregable está aprobado, pero entre sus ficheros no hay un master.</p>
       )}
+      {result.publish && <PublishBlock pkg={result.publish} />}
       {files.length > 0 && (
         <ul className="flex flex-col gap-4">
           {files.map((a) => (

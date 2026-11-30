@@ -237,3 +237,26 @@ def test_services_describe_each_service_and_where_material_lives(client):
     st = d["storage"]
     assert st["repo"] and st["bucket"] and [layer["layer"] for layer in st["layers"]] == ["bronze", "silver", "gold"]
     assert all(layer["url"].startswith(st["lakefs_url"]) for layer in st["layers"])
+
+
+def test_publish_package_exposes_each_variant_as_a_lake_file(tmp_path):
+    """La web pinta el paquete de publicación: cada variante fabricada lleva su fichero (para firmar la URL);
+    sin paquete (campañas anteriores a la fase 5) no hay nada."""
+    import json as _json
+
+    from studio.api.main import _publish_package
+
+    pkg = {"recommended": "2k", "variants": [{"id": "2k", "path": "silver/c/v/d/master_v1.mp4"},
+                                             {"id": "archivo-4k", "path": "", "skipped": "base 1080"}]}
+
+    class Lake:
+        def get_file(self, ref, dest):
+            dest.write_text(_json.dumps(pkg))
+            return dest
+
+    outs = [{"layer": "silver", "path": "silver/c/v/d/publish/publish.json", "branch": "campaign-c"}]
+    got = _publish_package(Lake(), outs)
+    assert got["variants"][0]["file"] == {"layer": "silver", "path": "silver/c/v/d/master_v1.mp4",
+                                          "branch": "campaign-c", "kind": "video"}
+    assert "file" not in got["variants"][1]
+    assert _publish_package(Lake(), []) is None

@@ -92,10 +92,12 @@ from temporalio.worker import Worker  # noqa: E402
 
 from studio.models import (  # noqa: E402
     Approval,
+    AssetRef,
     Brief,
     Control,
     CreativePlan,
     DeliverableSpec,
+    PackageInput,
     QAReport,
     Role,
     TaskGraph,
@@ -134,6 +136,17 @@ async def fake_qa(i: real.QAInput) -> QAReport:
     return QAReport(deliverable_id=i.deliverable.id, passed=True, checks=[])
 
 
+packaged: list[str] = []
+
+
+@activity.defn(name="package_deliverable")
+async def fake_package(i: PackageInput) -> TaskResult:
+    packaged.append(i.deliverable.id)
+    ref = AssetRef(layer="silver", path="silver/cmp-x/v1/d1/publish/publish.json", kind="json")
+    return TaskResult(task_id="publish-package", role=Role.FINISHING_EDITOR, status=TaskStatus.DONE,
+                      summary="paquete", outputs=[ref])
+
+
 def _inp(tasks: list[TaskSpec], *, gates: bool = True, budget: float = 0.0,
          control: Control | None = None) -> DeliverableInput:
     brief = Brief(title="t", objective="o", require_human_gates=gates)
@@ -154,7 +167,7 @@ async def _run(inp: DeliverableInput, decide=None, on_start=None):
 
     _warm_config()      # como el worker real: la config se lee fuera del sandbox del workflow
     async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
-        workers = [Worker(env.client, task_queue=q, activities=[fake_run, fake_qa],
+        workers = [Worker(env.client, task_queue=q, activities=[fake_run, fake_qa, fake_package],
                           workflows=[DeliverableWorkflow]) for q in QUEUES]
         async with workers[0], workers[1], workers[2]:
             h = await env.client.start_workflow(DeliverableWorkflow.run, inp, id=f"cmp-x--v1--{uuid.uuid4().hex[:6]}",
@@ -187,6 +200,7 @@ def _reset():
     log.clear()
     behaviour.clear()
     qa_plan.clear()
+    packaged.clear()
 
 
 async def test_ready_scheduler_does_not_wait_for_the_slow_wave():
@@ -287,7 +301,7 @@ async def test_campaigns_started_before_v2_replay_with_the_new_code():
     behaviour["b"] = ["slow"]
     inp = _inp([T("a"), T("b"), T("c", "a")], gates=False)
     async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
-        workers = [Worker(env.client, task_queue=q, activities=[fake_run, fake_qa],
+        workers = [Worker(env.client, task_queue=q, activities=[fake_run, fake_qa, fake_package],
                           workflows=[old.DeliverableWorkflow]) for q in QUEUES]
         async with workers[0], workers[1], workers[2]:
             h = await env.client.start_workflow(old.DeliverableWorkflow.run, old.DeliverableInput(**inp.model_dump()),
@@ -504,3 +518,18 @@ def test_reasoning_blocks_reach_the_feed():
     AssistantMessage = type("AssistantMessage", (), {"content": [ThinkingBlock()]})  # noqa: N806
     evs = events_from_message(FeedContext(campaign_id="c", role="producer"), AssistantMessage())
     assert evs[0]["type"] == "reasoning" and evs[0]["text"] == "pienso en el hook"
+
+
+async def test_publish_package_runs_after_qa_and_lands_in_the_outcome():
+    """Fase 5: con QA superado, el paquete de publicación se fabrica siempre (no depende del plan del LLM) y
+    sus salidas van al resultado del entregable (y de ahí al manifiesto de gold)."""
+    out, st, _ = await _run(_inp([T("a")], gates=False))
+    assert packaged == ["d1"] and st.stage == "qa_passed"
+    pkg = next(r for r in out.results if r.task_id == "publish-package")
+    assert pkg.outputs[0].path.endswith("publish/publish.json")
+
+
+async def test_no_publish_package_when_qa_fails():
+    qa_plan.extend([QAReport(deliverable_id="d1", passed=False, blocking_issues=["x"], checks=[])] * 3)
+    out, st, _ = await _run(_inp([T("a")], gates=False))
+    assert packaged == [] and st.stage == "qa_failed"

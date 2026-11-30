@@ -43,6 +43,14 @@ nuevo saldría a 1440×2560 y 24 fps a unos 24 Mb/s.
 | `instagram_1080p30.mp4` | 1080×1920 | 30 | H.264 | 138 MB |
 | original | 2160×3840 | 60 | HEVC | 546 MB |
 
+Medidas con `spec_check` (2026-11-30). Las dos versiones manuales tienen el **true peak a +0,4 dBTP**:
+recortan, y al recodificar en Instagram el AAC distorsiona. Las mismas variantes salidas de la plataforma:
+
+| Variante | Resolución | fps | Mb/s | LUFS | TP | Peso | Tiempo |
+|---|---|---|---|---|---|---|---|
+| `2k` (`instagram_reels`) | 1440×2560 | 60 | 35,9 | −14,0 | −1,2 | 348 MB | 117 s |
+| `1080p30` (`instagram_reels_1080`) | 1080×1920 | 30 | 15,8 | −14,0 | −1,2 | 155 MB | 56 s |
+
 ### Al subirlo (para quien publica)
 
 1. Desde el iPhone: exportar en 2K a los fps grabados, en HDR solo si se grabó en HDR. Mejor publicar
@@ -52,10 +60,28 @@ nuevo saldría a 1440×2560 y 24 fps a unos 24 Mb/s.
 3. Si el fichero sale de la plataforma hacia el móvil, enviarlo **como archivo** (Drive, o Telegram como
    documento). Enviado como vídeo de chat se recomprime.
 
+## Paquete de publicación
+
+Cuando un entregable pasa el QA, la plataforma prepara su paquete. Es un paso del orquestador
+(`package_deliverable`), no una tarea del plan, así que el LLM no lo puede quitar. El paquete va a
+`silver/{campaña}/{video}/{entregable}/publish/` e incluye:
+
+- una variante por perfil de `publish.variants` de la red. La del perfil principal es el master aprobado. Las
+  demás se re-componen desde la receta del master (`master_vN.recipe.json`: base, overlays y look), con una
+  sola compresión;
+- `publish.json`: la tabla con las medidas reales, la variante recomendada (nunca una con problemas) y por
+  qué, la guía de subida de la red y el copy.
+
+La web lo muestra en la campaña, bajo «Publicar en …», con un enlace de descarga por variante. El paquete
+llega a gold con el resto del entregable.
+
+**Archivo 4K** (`archive_4k_vertical`: ProRes 422 HQ 10 bit y PCM): es una variante opcional. No se fabrica
+por defecto, porque pesa ~1 GB cada 30 s, y solo se fabrica si la base mide 2160 px de ancho.
+
 ## Otras redes
 
-TikTok, YouTube Shorts, YouTube y LinkedIn mantienen sus perfiles en 1080p (4K en YouTube horizontal). Las
-variantes por red, el paquete de publicación con su guía de subida y el master de archivo 4K son la fase 5.
+TikTok, YouTube Shorts, YouTube y LinkedIn siguen con sus perfiles en 1080p (4K en YouTube horizontal), con una
+variante y la guía genérica. Les faltan variantes y guías propias con fuentes verificadas.
 
 ## Fuentes
 

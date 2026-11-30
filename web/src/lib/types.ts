@@ -23,6 +23,36 @@ export interface CampaignResult {
   qa: QAReport | null;
   outputs: AssetRef[];
   final: { master: AssetRef | null; captions: AssetRef | null; copy: AssetRef | null };
+  /** Paquete de publicación (fase 5); null en campañas anteriores. */
+  publish?: PublishPackage | null;
+}
+
+/** Una variante del paquete: fabricada (con medidas y fichero) o saltada (con motivo). */
+export interface PublishVariant {
+  id: string;
+  label?: string; // paquetes anteriores no lo traen: se muestra el id
+  profile: string;
+  recommended?: boolean;
+  optional?: boolean;
+  why: string;
+  path: string;
+  file?: AssetRef;
+  width?: number;
+  height?: number;
+  fps?: number;
+  codec?: string;
+  video_mbps?: number;
+  size_mb?: number;
+  problems?: string[];
+  skipped?: string;
+}
+
+export interface PublishPackage {
+  platform: string;
+  network: string;
+  recommended: string;
+  variants: PublishVariant[];
+  guide: string[];
 }
 
 export interface VideoTopic {

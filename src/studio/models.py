@@ -225,6 +225,15 @@ class TaskResult(BaseModel):
     session_id: str | None = None
 
 
+class PackageInput(BaseModel):
+    """Entrada del paquete de publicación (activity package_deliverable, cola studio-media)."""
+    campaign_id: str
+    branch: str
+    deliverable: DeliverableSpec
+    results: list[TaskResult]
+    include_optional: bool = False      # variantes opcionales (p. ej. el archivo 4K)
+
+
 class QACheck(BaseModel):
     name: str
     passed: bool

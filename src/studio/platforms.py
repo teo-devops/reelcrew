@@ -39,6 +39,30 @@ def review_target(kind: str, role: str = "", cfg: dict[str, Any] | None = None) 
     return cfg.get("roles", {}).get(role, cfg.get("default", "web"))
 
 
+def target_platforms() -> list[str]:
+    """Redes a las que se puede apuntar un brief: sin los perfiles que solo son variantes de otra (`variant_of`)."""
+    return sorted(k for k, v in platforms().items() if not v.get("variant_of"))
+
+
+def publish_variants(platform: str, *, include_optional: bool = False) -> list[dict[str, Any]]:
+    """Variantes que se entregan para una red (publish.variants); sin ellas, una: su propio perfil."""
+    spec = platform_spec(platform)
+    variants = (spec.get("publish") or {}).get("variants") or [
+        {"id": "main", "label": "Master", "profile": platform, "recommended": True, "why": ""}]
+    return [v for v in variants if include_optional or not v.get("optional")]
+
+
+def publish_guide(platform: str) -> list[str]:
+    return list((platform_spec(platform).get("publish") or {}).get("guide") or GENERIC_GUIDE)
+
+
+GENERIC_GUIDE = [
+    "Sube el fichero tal cual desde la app oficial de la red; evita pasarlo antes por apps que recompriman.",
+    "Para llevarlo al móvil, envíalo como archivo (Drive, o Telegram como documento), nunca como vídeo de chat.",
+    "Pega el copy y los hashtags del paquete.",
+]
+
+
 def platform_spec(platform: str) -> dict[str, Any]:
     specs = platforms()
     if platform not in specs:
