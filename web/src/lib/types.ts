@@ -164,6 +164,42 @@ export interface Links {
   lakefs: string;
   langfuse: string;
   kitsu: string;
+  api_docs: string;
+  comfyui: string;
+}
+
+/** Servicios de la plataforma y dónde vive el material (GET /services). */
+export interface ServiceInfo {
+  id: string;
+  name: string;
+  url: string;
+  purpose: string;
+  /** ids de comprobaciones de /ops/health que dicen si funciona */
+  checks: string[];
+  endpoint?: string;
+  enabled?: boolean;
+}
+
+export interface StorageLayer {
+  layer: "bronze" | "silver" | "gold";
+  branch: string;
+  pattern: string;
+  what: string;
+  url: string;
+}
+
+export interface ServicesReport {
+  services: ServiceInfo[];
+  storage: {
+    repo: string;
+    bucket: string;
+    lakefs_url: string;
+    main_branch: string;
+    campaign_branch: string;
+    persistent: boolean;
+    data_dir: string;
+    layers: StorageLayer[];
+  };
 }
 
 /** Gate en la bandeja global (GET /gates): sin payload, con el título de su campaña. */

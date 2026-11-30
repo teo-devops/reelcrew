@@ -17,11 +17,13 @@ import {
   Palette,
   Plus,
   Rocket,
+  Server,
   Workflow,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { api } from "@/lib/api";
+import type { Links } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { cn } from "@/lib/utils";
 import { ThemeSwitch } from "./theme-switch";
@@ -59,16 +61,19 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: "/capabilities", label: "Capacidades", icon: Cpu },
       { href: "/platforms", label: "Plataformas", icon: MonitorSmartphone },
       { href: "/agents", label: "Agentes", icon: Bot },
+      { href: "/services", label: "Servicios", icon: Server },
       { href: "/health", label: "Salud", icon: Activity },
     ],
   },
 ];
 
-const TOOLS: { key: "temporal" | "langfuse" | "lakefs" | "kitsu"; label: string }[] = [
+const TOOLS: { key: keyof Links; label: string }[] = [
   { key: "temporal", label: "Temporal" },
   { key: "langfuse", label: "Langfuse" },
   { key: "lakefs", label: "lakeFS" },
   { key: "kitsu", label: "Kitsu" },
+  { key: "comfyui", label: "ComfyUI" },
+  { key: "api_docs", label: "API" },
 ];
 
 const APPROVALS_POLL_MS = 30_000;
@@ -159,9 +164,9 @@ export function AppShell({ children, aside }: { children: React.ReactNode; aside
           </div>
         </nav>
         {TOOLS.some((t) => links?.[t.key]) && (
-          <nav aria-label="Herramientas" className="hidden border-t border-border p-4 lg:block">
-            <p className="pb-2 text-caption font-medium uppercase tracking-wide text-text-muted">Herramientas</p>
-            <ul className="flex flex-col gap-1">
+          <nav aria-label="Herramientas" className="border-t border-border p-4">
+            <p className="hidden pb-2 text-caption font-medium uppercase tracking-wide text-text-muted lg:block">Herramientas</p>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 lg:flex-col lg:gap-1">
               {TOOLS.filter((t) => links?.[t.key]).map((t) => (
                 <li key={t.key}>
                   <a

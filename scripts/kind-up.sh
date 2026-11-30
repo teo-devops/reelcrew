@@ -30,6 +30,7 @@ envval() { { grep -E "^$1=" .env || true; } | tail -1 | cut -d= -f2- | sed -e 's
 # shellcheck source=scripts/lib/build-cache.sh
 source scripts/lib/build-cache.sh
 NODE="${CLUSTER}-control-plane"
+DATA_DIR="${STUDIO_DATA_DIR:-$(envval STUDIO_DATA_DIR)}"; DATA_DIR="${DATA_DIR:-$HOME/.local/share/studio-agents/kind-data}"
 
 say "CA de confianza (redes con inspección TLS: WARP / proxy corporativo)"
 # Bundle = CA públicas (certifi) + la CA corporativa, si hay. Va al ConfigMap studio-ca que montan la API y
@@ -66,7 +67,25 @@ if ! kind get clusters | grep -qx "$CLUSTER"; then
   busy=$(ss -ltnH 2>/dev/null | awk '{print $4}' | grep -oE ':(3001|8080|7233|8233|8000|8333|5432)$' | tr '\n' ' ' || true)
   [[ -z "$busy" ]] || { echo "Puertos ocupados en el host:$busy (¿compose levantado? make down)" >&2; exit 1; }
   say "Creando clúster kind '$CLUSTER'"
-  kind create cluster --config "$OVERLAY/cluster.yaml" --wait 120s
+  mkdir -p "$DATA_DIR"
+  sed "s#__STUDIO_DATA_DIR__#$DATA_DIR#" "$OVERLAY/cluster.yaml" > "${TMPDIR:-/tmp}/studio-kind.$$.yaml"
+  kind create cluster --config "${TMPDIR:-/tmp}/studio-kind.$$.yaml" --wait 120s
+  rm -f "${TMPDIR:-/tmp}/studio-kind.$$.yaml"
+fi
+# El nodo kind descarga imágenes por su cuenta (containerd): con inspección TLS (WARP) también tiene que confiar en
+# la CA corporativa, o un clúster nuevo se queda en ImagePullBackOff. Idempotente: solo reinicia si cambia.
+if [[ -n "$EXTRA_CA" ]] && ! docker exec "$NODE" cmp -s /usr/local/share/ca-certificates/studio-extra.crt - < "$EXTRA_CA" 2>/dev/null; then
+  echo "  CA corporativa → nodo $NODE (containerd)"
+  docker cp "$EXTRA_CA" "$NODE:/usr/local/share/ca-certificates/studio-extra.crt"
+  docker exec "$NODE" sh -c 'update-ca-certificates >/dev/null && systemctl restart containerd'
+  docker exec "$NODE" sh -c 'until crictl info >/dev/null 2>&1; do sleep 1; done'
+fi
+# ¿Dónde vive el material? En el host si el nodo monta DATA_DIR (clústeres creados con esta versión);
+# si no, dentro del contenedor del nodo kind: sobrevive a borrar pods, pero no a kind-down.
+if docker inspect "$NODE" --format '{{range .Mounts}}{{.Destination}} {{end}}' 2>/dev/null | grep -q /var/studio-data; then
+  STORAGE_WHERE="$DATA_DIR (host)"
+else
+  STORAGE_WHERE="nodo kind $NODE:/var/studio-data (se pierde con kind-down; recrea el clúster para llevarlo al host)"
 fi
 
 if [[ -n "${KIND_DNS:-}" ]]; then
@@ -124,6 +143,7 @@ k create secret generic studio-secrets \
   --from-literal=STUDIO_LAKEFS_ACCESS_KEY="$LAKEFS_AK" \
   --from-literal=STUDIO_LAKEFS_SECRET_KEY="$LAKEFS_SK" \
   --from-literal=STUDIO_DATABASE_URL="postgresql://studio:studio@postgres:5432/studio" \
+  --from-literal=STUDIO_STORAGE_PERSISTENT=true --from-literal=STUDIO_STORAGE_DATA_DIR="$STORAGE_WHERE" \
   --dry-run=client -o yaml > "${TMPDIR:-/tmp}/studio-secrets.$$.yaml"
 # Los pods leen el secreto y la CA al arrancar: si cambian (clave, proveedor de Claude, CA…) hay que reiniciarlos
 SECRETS_HASH=$({ grep -A100 '^data:' "${TMPDIR:-/tmp}/studio-secrets.$$.yaml"; echo "ca=$CA_HASH"; } \
@@ -235,9 +255,11 @@ Listo.
   Temporal UI  http://localhost:8233
   lakeFS       http://localhost:8000
   Empezar      http://localhost:3001/start   (qué está listo y qué falta)
+  Servicios    http://localhost:3001/services   (todos los enlaces y dónde está el material)
+  Material     $STORAGE_WHERE
   Diagnóstico  uv run studio-doctor   ·   web: Sistema → Salud
   GPU          $GPU_STATE
-  Borrar       scripts/kind-down.sh   (conserva los pesos de los modelos)
+  Borrar       scripts/kind-down.sh   (conserva los pesos de los modelos y el material del host)
 EOF
 if [[ -n "$LLM_PROBLEM" ]]; then
   printf '\n\033[1;33m%s\033[0m\n%s\n' "OJO: la plataforma está arriba, pero los agentes no pueden trabajar (credencial de Claude):" "$LLM_PROBLEM"

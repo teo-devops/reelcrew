@@ -31,6 +31,7 @@ export default function MediaPage() {
   const [kind, setKind] = useState<Kind>("any");
   const [q, setQ] = useState("");
   const campaigns = useApi(api.campaigns, [], { key: "campaigns" });
+  const services = useApi(api.services, [], { key: "services", refetchOnFocus: false });
 
   const branch = layer === "silver" && applied ? `campaign-${applied}` : "";
   const needsBranch = layer === "silver" && !applied;
@@ -46,6 +47,12 @@ export default function MediaPage() {
       .filter((a) => kind === "any" || a.kind === kind)
       .filter((a) => !needle || a.path.toLowerCase().includes(needle));
   }, [assets.data, kind, q]);
+  const storage = services.data?.storage;
+  // La misma capa y rama en la interfaz de lakeFS (historial, commits, descargas)
+  const lakefsHere =
+    storage && !needsBranch
+      ? `${storage.lakefs_url}/objects?ref=${encodeURIComponent(branch || storage.main_branch)}&path=${encodeURIComponent(`${layer}/`)}`
+      : "";
   const count = (k: Kind) => (assets.data ?? []).filter((a) => k === "any" || a.kind === k).length;
 
   return (
@@ -70,6 +77,12 @@ export default function MediaPage() {
         <p className="flex items-center gap-2 text-caption text-text-muted">
           <LayerBadge layer={layer} />
           {LAYER_HELP[layer]}
+          {lakefsHere && (
+            <a href={lakefsHere} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+              Ver en lakeFS
+              <span className="sr-only"> (se abre en otra pestaña)</span>
+            </a>
+          )}
         </p>
       </div>
 

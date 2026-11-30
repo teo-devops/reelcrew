@@ -23,6 +23,7 @@ import type {
   PlaygroundRunRequest,
   PlaygroundSession,
   PlaygroundSessionRow,
+  ServicesReport,
   Templates,
   Voice,
   VoiceBatch,
@@ -204,5 +205,6 @@ export const api = {
   health: () => call<HealthReport>("/ops/health"),
   job: (id: string) => call<JobDetail>(`/jobs/${encodeURIComponent(id)}`),
   links: () => call<Links>("/links"),
+  services: () => call<ServicesReport>("/services"),
   activityUrl: (id: string) => `/api/campaigns/${encodeURIComponent(id)}/activity`,
 };

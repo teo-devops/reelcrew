@@ -6,6 +6,10 @@ apiVersion: kind.x-k8s.io/v1alpha4
 name: studio
 nodes:
   - role: control-plane
+    # Datos de Postgres, Temporal y S3 (el material): en el host, fuera del clúster. kind-up.sh sustituye
+    # __STUDIO_DATA_DIR__ por STUDIO_DATA_DIR (por defecto ~/.local/share/studio-agents/kind-data).
+    extraMounts:
+      - {hostPath: __STUDIO_DATA_DIR__, containerPath: /var/studio-data}
     extraPortMappings:
       - {containerPort: 30001, hostPort: 3001, listenAddress: 127.0.0.1}   # web
       - {containerPort: 30080, hostPort: 8080, listenAddress: 127.0.0.1}   # API

@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     lakefs_secret_key: str = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
     lakefs_repo: str = "media"
     lakefs_main_branch: str = "main"
+    lakefs_bucket: str = "lakefs-media"          # bucket S3 donde lakeFS guarda los objetos (scripts/bootstrap.py)
+    # ¿Sobrevive el material a borrar los pods? kind lo monta desde storage_data_dir del host (kind-up.sh).
+    storage_persistent: bool = False
+    storage_data_dir: str = ""
 
     # --- Catálogo ---
     database_url: str = "postgresql://studio:studio@localhost:5432/studio"
@@ -94,6 +98,8 @@ class Settings(BaseSettings):
     # Vacío = comprobar solo desde este proceso.
     ops_api_url: str = "http://localhost:8080"
     temporal_ui_url: str = "http://localhost:8233"
+    api_public_url: str = "http://localhost:8080"   # la API vista desde el navegador (su /docs)
+    comfyui_ui_url: str = "http://localhost:8188"   # ComfyUI visto desde el navegador
     lakefs_ui_url: str = "http://localhost:8000"
     web_origins: str = "http://localhost:3001"   # CORS de la API, separadas por coma
 

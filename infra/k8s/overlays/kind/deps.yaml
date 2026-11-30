@@ -1,5 +1,7 @@
 # Servicios base mínimos para kind, dentro del namespace studio (en producción van aparte con Argo CD:
-# infra/k8s/platform). Datos en emptyDir: si un pod se reinicia, pierde su estado. Solo para desarrollo.
+# infra/k8s/platform). Datos en hostPath /var/studio-data del nodo kind: sobreviven a borrar o reiniciar los pods.
+# kind-up.sh monta ahí STUDIO_DATA_DIR del host (por defecto ~/.local/share/studio-agents/kind-data) al crear
+# el clúster, así que también sobreviven a kind-down. Solo para desarrollo.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -27,6 +29,7 @@ spec:
       containers:
         - name: postgres
           image: pgvector/pgvector:pg17
+          imagePullPolicy: IfNotPresent   # sin red al registro (p. ej. WARP sin CA en el nodo) usa la copia local
           env:
             - {name: POSTGRES_USER, value: studio}
             - {name: POSTGRES_PASSWORD, value: studio}
@@ -38,7 +41,7 @@ spec:
             - {name: data, mountPath: /var/lib/postgresql/data}
             - {name: init, mountPath: /docker-entrypoint-initdb.d}
       volumes:
-        - {name: data, emptyDir: {}}
+        - {name: data, hostPath: {path: /var/studio-data/postgres, type: DirectoryOrCreate}}
         - {name: init, configMap: {name: deps-init, items: [{key: init-db.sql, path: init.sql}]}}
 ---
 apiVersion: v1
@@ -61,9 +64,18 @@ spec:
     metadata: {labels: {app: temporal}}
     spec:
       securityContext: {fsGroup: 1000}
+      initContainers:
+        # fsGroup no se aplica a hostPath: el directorio lo crea root y temporal (uid 1000) no podría escribir
+        - name: data-owner
+          image: busybox:1.37
+          imagePullPolicy: IfNotPresent
+          securityContext: {runAsUser: 0}
+          command: ["chown", "1000:1000", "/data"]
+          volumeMounts: [{name: data, mountPath: /data}]
       containers:
         - name: temporal
           image: temporalio/temporal:latest
+          imagePullPolicy: IfNotPresent   # sin red al registro (p. ej. WARP sin CA en el nodo) usa la copia local
           args: ["server", "start-dev", "--ip", "0.0.0.0", "--namespace", "studio",
                  "--db-filename", "/home/temporal/data/temporal.db",
                  "--search-attribute", "CampaignId=Keyword", "--search-attribute", "VideoId=Keyword",
@@ -71,7 +83,7 @@ spec:
           ports: [{containerPort: 7233, name: grpc}, {containerPort: 8233, name: ui}]
           readinessProbe: {tcpSocket: {port: grpc}, periodSeconds: 5}
           volumeMounts: [{name: data, mountPath: /home/temporal/data}]
-      volumes: [{name: data, emptyDir: {}}]
+      volumes: [{name: data, hostPath: {path: /var/studio-data/temporal, type: DirectoryOrCreate}}]
 ---
 apiVersion: v1
 kind: Service
@@ -97,6 +109,7 @@ spec:
       containers:
         - name: seaweedfs
           image: chrislusf/seaweedfs:latest
+          imagePullPolicy: IfNotPresent   # sin red al registro (p. ej. WARP sin CA en el nodo) usa la copia local
           args: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json"]
           ports: [{containerPort: 8333, name: s3}]
           readinessProbe: {tcpSocket: {port: s3}, periodSeconds: 5}
@@ -104,7 +117,7 @@ spec:
             - {name: data, mountPath: /data}
             - {name: cfg, mountPath: /etc/seaweedfs}
       volumes:
-        - {name: data, emptyDir: {}}
+        - {name: data, hostPath: {path: /var/studio-data/s3, type: DirectoryOrCreate}}
         - {name: cfg, configMap: {name: deps-init, items: [{key: s3.json, path: s3.json}]}}
 ---
 apiVersion: v1
@@ -129,10 +142,12 @@ spec:
       initContainers:
         - name: wait-postgres
           image: busybox:1.37
+          imagePullPolicy: IfNotPresent   # sin red al registro (p. ej. WARP sin CA en el nodo) usa la copia local
           command: ["sh", "-c", "until nc -z postgres 5432; do echo esperando postgres; sleep 2; done"]
       containers:
         - name: lakefs
           image: treeverse/lakefs:latest
+          imagePullPolicy: IfNotPresent   # sin red al registro (p. ej. WARP sin CA en el nodo) usa la copia local
           env:
             - {name: LAKEFS_DATABASE_TYPE, value: postgres}
             - {name: LAKEFS_DATABASE_POSTGRES_CONNECTION_STRING,

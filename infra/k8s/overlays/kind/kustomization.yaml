@@ -108,6 +108,8 @@ patches:
       - {op: replace, path: /data/STUDIO_LANGFUSE_URL, value: ""}
       - {op: replace, path: /data/STUDIO_TEMPORAL_UI_URL, value: "http://localhost:8233"}
       - {op: replace, path: /data/STUDIO_LAKEFS_UI_URL, value: "http://localhost:8000"}
+      - {op: replace, path: /data/STUDIO_API_PUBLIC_URL, value: "http://localhost:8080"}
+      - {op: replace, path: /data/STUDIO_COMFYUI_UI_URL, value: "http://127.0.0.1:8188"}
       - {op: replace, path: /data/STUDIO_WEB_ORIGINS, value: "http://localhost:3001"}
       - {op: replace, path: /data/STUDIO_KITSU_URL, value: ""}
 images:

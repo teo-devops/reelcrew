@@ -71,7 +71,64 @@ async def links() -> dict:
     s = get_settings()
     return {"temporal": s.temporal_ui_url, "lakefs": s.lakefs_ui_url,
             "langfuse": s.langfuse_url if telemetry.enabled(s) else "",
-            "kitsu": s.kitsu_public_url if s.kitsu_url else ""}
+            "kitsu": s.kitsu_public_url if s.kitsu_url else "",
+            "api_docs": f"{s.api_public_url.rstrip('/')}/docs", "comfyui": s.comfyui_ui_url}
+
+
+@app.get("/services")
+async def services() -> dict:
+    """Servicios de la plataforma (qué es cada uno, para qué, dónde abrirlo y qué comprobaciones de /ops/health
+    dicen si funciona) y dónde vive el material. Fuente de la página Sistema → Servicios."""
+    from studio.medallion.layers import Layer
+    s = get_settings()
+    lakefs_repo_ui = f"{s.lakefs_ui_url.rstrip('/')}/repositories/{s.lakefs_repo}"
+    items = [
+        {"id": "web", "name": "Web de producción", "url": s.web_origins.split(",")[0].strip(),
+         "purpose": "Lanzar campañas, aprobar gates y ver resultados.", "checks": []},
+        {"id": "api", "name": "API (documentación)", "url": f"{s.api_public_url.rstrip('/')}/docs",
+         "purpose": "La API que usan la web, los MCP y los agentes. /docs es su referencia interactiva.",
+         "checks": ["config.load"]},
+        {"id": "temporal", "name": "Temporal", "url": s.temporal_ui_url,
+         "purpose": "Orquestador: cada campaña, entregable y job es un workflow durable con su historial.",
+         "checks": ["temporal.connect", "workers.studio-agents", "workers.studio-media"]},
+        {"id": "lakefs", "name": "lakeFS (lago de media)", "url": lakefs_repo_ui,
+         "purpose": "El material: capas bronze/silver/gold con historial tipo git y una rama por campaña.",
+         "checks": ["storage.lakefs", "storage.lakefs_repo"]},
+        {"id": "s3", "name": "Almacenamiento S3", "url": "",
+         "purpose": f"Donde lakeFS guarda los ficheros (bucket {s.lakefs_bucket}). Sin interfaz propia: "
+                    "se navega desde lakeFS.", "endpoint": s.s3_endpoint, "checks": ["storage.s3"]},
+        {"id": "postgres", "name": "Postgres", "url": "",
+         "purpose": "Catálogo de campañas y actividad en vivo de los agentes.", "checks": ["database.postgres"]},
+        {"id": "comfyui", "name": "ComfyUI (GPU)", "url": s.comfyui_ui_url,
+         "purpose": "Generación de imagen, vídeo y voz en la GPU propia.",
+         "checks": ["workers.comfy-image", "workers.comfy-video", "workers.comfy-voice"]},
+        {"id": "resolve", "name": "DaVinci Resolve", "url": "",
+         "purpose": "Acabado en la NLE (opcional). Sin él, el acabado es ffmpeg en el clúster.",
+         "checks": ["workers.resolve-edge"], "enabled": s.resolve_enabled},
+        {"id": "langfuse", "name": "Langfuse", "url": s.langfuse_url if telemetry.enabled(s) else "",
+         "purpose": "Trazas de cada agente (prompts, herramientas, coste).", "checks": ["observability.otel"],
+         "enabled": telemetry.enabled(s)},
+        {"id": "kitsu", "name": "Kitsu", "url": s.kitsu_public_url if s.kitsu_url else "",
+         "purpose": "Revisión de media con el equipo (si está configurado; si no, los gates se revisan en la web).",
+         "checks": [], "enabled": bool(s.kitsu_url)},
+    ]
+    layers = [
+        {"layer": Layer.BRONZE.value, "branch": s.lakefs_main_branch,
+         "pattern": "bronze/{proyecto}/{aaaa-mm-dd}/{dispositivo}/{fichero}",
+         "what": "El material original, tal como llega. Inmutable."},
+        {"layer": Layer.SILVER.value, "branch": "campaign-<id>",
+         "pattern": "silver/{campaña}/{video_id}/{entregable}/…",
+         "what": "El trabajo de cada campaña: proxies, transcripciones, montajes, looks, mezclas y masters."},
+        {"layer": Layer.GOLD.value, "branch": s.lakefs_main_branch,
+         "pattern": "gold/{campaña}/{entregable}/v{n}/manifest.json",
+         "what": "Lo aprobado (QA + revisión humana): el manifiesto apunta al master, subtítulos y copy."},
+    ]
+    for layer in layers:   # silver vive en cada rama de campaña; tras aprobar también llega a main
+        layer["url"] = f"{lakefs_repo_ui}/objects?ref={s.lakefs_main_branch}&path={layer['layer']}%2F"
+    return {"services": [i for i in items if i.get("enabled", True) or i["checks"]],
+            "storage": {"repo": s.lakefs_repo, "bucket": s.lakefs_bucket, "lakefs_url": lakefs_repo_ui,
+                        "main_branch": s.lakefs_main_branch, "campaign_branch": "campaign-<id>",
+                        "persistent": s.storage_persistent, "data_dir": s.storage_data_dir, "layers": layers}}
 
 
 @app.get("/platforms")

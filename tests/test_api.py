@@ -134,7 +134,7 @@ def test_kitsu_and_resolved_gates_cannot_be_decided_here(client):
 def test_platforms_and_links(client):
     ids = [p["id"] for p in client.get("/platforms").json()]
     assert "tiktok" in ids and "youtube_shorts" in ids
-    assert set(client.get("/links").json()) == {"temporal", "lakefs", "langfuse", "kitsu"}
+    assert set(client.get("/links").json()) == {"temporal", "lakefs", "langfuse", "kitsu", "api_docs", "comfyui"}
 
 
 def test_assets_only_lake_layers(client):
@@ -226,3 +226,14 @@ def test_final_pieces_pick_latest_master_captions_and_copy():
     assert f["captions"]["path"].endswith("captions_v2.srt")
     assert f["copy"]["path"].endswith("copy_v1.json")
     assert _final_pieces([])["master"] is None
+
+
+
+def test_services_describe_each_service_and_where_material_lives(client):
+    d = client.get("/services").json()
+    ids = {x["id"] for x in d["services"]}
+    assert {"api", "temporal", "lakefs", "s3", "postgres", "comfyui"} <= ids
+    assert all(x["purpose"] for x in d["services"])
+    st = d["storage"]
+    assert st["repo"] and st["bucket"] and [layer["layer"] for layer in st["layers"]] == ["bronze", "silver", "gold"]
+    assert all(layer["url"].startswith(st["lakefs_url"]) for layer in st["layers"])
