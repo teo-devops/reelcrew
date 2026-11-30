@@ -94,7 +94,8 @@ Dialogue: 0,0:00:00.00,0:00:00.40,Sub,,0,0,0,,{\\pos(540,960)}HOLA
 
     m = compose_master(base, [{"file": ass, "start": 0.5}], spec, tmp_path / "m.mp4")
     assert (m["width"], m["height"]) == (720, 1280)
-    assert luma(tmp_path / "m.mp4", 0.7) > 3 > luma(tmp_path / "m.mp4", 0.2)   # el texto sale a su hora (+0.5 s)
+    before, during = luma(tmp_path / "m.mp4", 0.2), luma(tmp_path / "m.mp4", 0.7)
+    assert during > before + 0.5          # el texto sale a su hora (+0.5 s); relativo: la fuente cambia por máquina
 
 
 def test_upload_and_ingest_accept_overlays():
