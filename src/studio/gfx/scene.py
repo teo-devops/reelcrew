@@ -12,6 +12,9 @@ import re
 import cairo
 
 W, H = 1080, 1920
+# Escala de dibujo: todo se compone en coordenadas 1080x1920 y se rasteriza a W*SCALE x H*SCALE (p. ej. 4/3 para
+# entregar a 1440x2560). Vectorial: el texto sale nítido a la resolución de entrega, sin reescalar píxeles.
+SCALE = 1.0
 OVERLAY = True     # modo overlay: gráficos sobre el video original sin moverlo (se fija desde project.json)
 OV_K, OV_TOP = 0.62, 182           # escala y borde superior de la tarjeta (sobrescribibles por proyecto)
 SPLIT_Y = 760                      # costura panel / video en modo split
@@ -247,15 +250,17 @@ class Scene:
 
     # ------------------------------------------------------------ dibujo
     def draw(self, t):
-        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, round(W * SCALE), round(H * SCALE))
         c = cairo.Context(surf)
+        c.scale(SCALE, SCALE)
         sp = self.split(t)
         if sp < 1:
             self.hook(c, t, 1 - sp)
         if sp > 0 and OVERLAY:
             # tarjeta translúcida arriba (sobre la pared, encima de la gorra); el video no se toca
-            P = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, 820)
+            P = cairo.ImageSurface(cairo.FORMAT_ARGB32, round(W * SCALE), round(820 * SCALE))
             cp = cairo.Context(P)
+            cp.scale(SCALE, SCALE)
             self.counter(cp, t)
             self.panels(cp, t)
             P.flush()
@@ -264,7 +269,7 @@ class Scene:
             y0, y1 = top + (192 - 195) * k - 6, top + (752 - 195) * k + 8
             rrect(c, x0, y0, x1 - x0, y1 - y0, 26); rgba(c, INK, 0.74 * sp); c.fill_preserve()
             rgba(c, CYAN, 0.30 * sp); c.set_line_width(1.5); c.stroke()
-            c.save(); c.translate(540 - 540 * k, top - 195 * k); c.scale(k, k)
+            c.save(); c.translate(540 - 540 * k, top - 195 * k); c.scale(k / SCALE, k / SCALE)
             c.set_source_surface(P, 0, 0); c.paint_with_alpha(sp); c.restore()
         elif sp > 0:
             self.seam(c, sp)

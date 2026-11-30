@@ -1,6 +1,7 @@
 """Render de overlays reelkit (RGBA con alfa) y hojas de contacto sobre el vídeo base.
 
-El overlay se dibuja directamente a 1080x1920 (vectorial, sin reescalar) y se codifica sin pérdidas:
+El overlay se dibuja en coordenadas 1080x1920 y se rasteriza a la resolución de entrega (`size`, vectorial, sin
+reescalar píxeles) y se codifica sin pérdidas:
   mov  -> QuickTime Animation (qtrle, ARGB): lo lee la NLE con alfa; ~3 Mb/s en grafismo plano
   webm -> VP9 con alfa: ligero, para previsualizar en web
 """
@@ -43,10 +44,15 @@ def build_scene(plan: dict[str, Any]) -> sc.Scene:
     return sc.Scene(plan["timeline"], params, mod.PANELS)
 
 
+def _pixels(surf: Any) -> np.ndarray:
+    """BGRA premultiplicado de cairo como array (alto, ancho, 4), respetando el stride de la superficie."""
+    h, w, stride = surf.get_height(), surf.get_width(), surf.get_stride()
+    return np.ndarray((h, stride // 4, 4), np.uint8, surf.get_data())[:, :w]
+
+
 def frame_rgba(scene: sc.Scene, t: float) -> np.ndarray:
     """Fotograma del overlay como BGRA con alfa NO premultiplicado (lo que esperan los códecs)."""
-    surf = scene.draw(t)
-    a = np.ndarray((H, W, 4), np.uint8, surf.get_data()).copy()       # cairo: BGRA premultiplicado
+    a = _pixels(scene.draw(t)).copy()
     alpha = a[..., 3:4].astype(np.uint16)
     nz = alpha[..., 0] > 0
     a[..., :3][nz] = np.minimum(255, (a[..., :3][nz].astype(np.uint16) * 255 + alpha[nz] // 2) // alpha[nz])
@@ -54,30 +60,37 @@ def frame_rgba(scene: sc.Scene, t: float) -> np.ndarray:
 
 
 def over_premultiplied(base_bgr: np.ndarray, scene: sc.Scene, t: float) -> np.ndarray:
-    surf = scene.draw(t)
-    a = np.ndarray((H, W, 4), np.uint8, surf.get_data())
+    a = _pixels(scene.draw(t))
     al = a[..., 3:4].astype(np.uint16)
     return (base_bgr.astype(np.uint16) * (255 - al) // 255 + a[..., :3]).clip(0, 255).astype(np.uint8)
 
 
-def render_overlay(plan: dict[str, Any], out: Path, fmt: str = "mov", fps: int = 30,
-                   heartbeat: Any = None) -> Path:
+def render_overlay(plan: dict[str, Any], out: Path, fmt: str = "mov", fps: float = 30,
+                   heartbeat: Any = None, size: tuple[int, int] | None = None) -> Path:
+    """size: resolución de entrega (de platforms.yaml); por defecto 1080x1920. Debe ser 9:16."""
     if fmt not in FORMATS:
         raise ValueError(f"formato '{fmt}' no soportado: {sorted(FORMATS)}")
+    w, h = size or (W, H)
+    if abs(w / h - W / H) > 0.01:
+        raise ValueError(f"El overlay reelkit es 9:16; {w}x{h} no lo es")
     scene = build_scene(plan)
     total = int(round(plan["timeline"]["duration"] * fps))
     out.parent.mkdir(parents=True, exist_ok=True)
-    enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra",
-                            "-s", f"{W}x{H}", "-r", str(fps), "-i", "-", *FORMATS[fmt], str(out)],
-                           stdin=subprocess.PIPE)
-    assert enc.stdin is not None
-    for i in range(total):
-        enc.stdin.write(frame_rgba(scene, i / fps).tobytes())
-        if heartbeat and i % 300 == 0:
-            heartbeat(f"{i}/{total}")
-    enc.stdin.close()
-    if enc.wait() != 0:
-        raise RuntimeError("ffmpeg falló codificando el overlay")
+    prev, sc.SCALE = sc.SCALE, w / W
+    try:
+        enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra",
+                                "-s", f"{w}x{h}", "-r", f"{fps:g}", "-i", "-", *FORMATS[fmt], str(out)],
+                               stdin=subprocess.PIPE)
+        assert enc.stdin is not None
+        for i in range(total):
+            enc.stdin.write(frame_rgba(scene, i / fps).tobytes())
+            if heartbeat and i % 300 == 0:
+                heartbeat(f"{i}/{total}")
+        enc.stdin.close()
+        if enc.wait() != 0:
+            raise RuntimeError("ffmpeg falló codificando el overlay")
+    finally:
+        sc.SCALE = prev
     return out
 
 

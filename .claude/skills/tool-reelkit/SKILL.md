@@ -4,8 +4,9 @@ description: Cómo producir un overlay de motion graphics con el motor reelkit (
 ---
 # reelkit: overlays sincronizados a la voz
 
-Motor por defecto de `gfx.overlay` (proveedor `reelkit`, cola `studio-media`). Dibuja vectorial a
-1080×1920 directamente (sin reescalar), determinista (mismo plan → mismos píxeles) y rápido.
+Motor por defecto de `gfx.overlay` (proveedor `reelkit`, cola `studio-media`). Compone en coordenadas
+1080×1920 y dibuja vectorial a la resolución de entrega (sin reescalar píxeles), determinista (mismo plan →
+mismos píxeles) y rápido.
 
 ## Plantillas
 `workflows/reelkit/<plantilla>/`: `manifest.yaml` (parámetros tipados) + `panels.py` (un panel por
@@ -23,7 +24,10 @@ desde un job: rellena parámetros.
    - Devuelve segmentos y cues con su segundo; un cue sin palabra falla con «no encuentro la palabra X».
 2. **Hoja de contacto** — `capabilities.overlay_stills(plan_path, base_path, times, branch, out_path)`
    → PNG con un fotograma por tiempo sobre el vídeo base. Es lo que se revisa en el gate de storyboard.
-3. **Render** — `capabilities.render_overlay(plan_path, branch, out_path, format="mov")`
+3. **Render** — `capabilities.render_overlay(plan_path, branch, out_path, format="mov", platform=…, fps=…)`:
+   `platform` dibuja a su resolución de entrega (Instagram 1440×2560; vectorial, el texto sale nítido) y `fps`
+   debe ser el del master (el de la fuente: 60 si se grabó a 60). Sin ellos sale a 1080×1920 y 30 fps, y el
+   master lo reescala.
    → capacidad `gfx.overlay` → `overlay_v{n}.mov` (ProRes 4444 con alfa) en silver.
 4. **Master** (lo lanza `finishing-editor`) — `capabilities.render_master_overlay(base_path, overlays,
    platform, out_path, branch)` → proveedor `ffmpeg` de `render.master`: base intacta + overlays, una

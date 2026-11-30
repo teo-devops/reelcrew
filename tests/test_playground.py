@@ -108,11 +108,12 @@ def test_brand_style_is_prefixed_to_the_prompt(api):
 
 def test_mockup_spec_comes_from_platforms_yaml(api):
     m = api.get("/platforms/instagram_reels/mockup").json()
-    sz = platforms()["instagram_reels"]["safe_zone"]
+    sz = platforms()["instagram_reels"]["safe_zone"]          # en la referencia 1080: se escala a 1440
     zones = {z["id"]: z for z in m["zones"]}
-    assert (m["width"], m["height"]) == (1080, 1920)
-    assert zones["top"]["h"] == sz["top_px"] and zones["bottom"]["y"] == 1920 - sz["bottom_px"]
-    assert zones["right"]["w"] == sz["right_px"]
+    assert (m["width"], m["height"]) == (1440, 2560)
+    k = 1440 / 1080
+    assert zones["top"]["h"] == round(sz["top_px"] * k) and zones["bottom"]["y"] == 2560 - round(sz["bottom_px"] * k)
+    assert zones["right"]["w"] == round(sz["right_px"] * k)
     assert api.get("/platforms/myspace/mockup").status_code == 404
 
 

@@ -39,15 +39,26 @@ def _duration(path: Path) -> float:
     return float(out or 0)
 
 
-def _vf(w: int, h: int, fps: float) -> str:
+def _video_stream(path: Path) -> dict:
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json",
+                          str(path)], capture_output=True, text=True, check=True).stdout
+    return (json.loads(out).get("streams") or [{}])[0]
+
+
+def _vf(w: int, h: int, fps: float, pix_fmt: str = "yuv420p", pre: str = "") -> str:
     # Rellena el encuadre destino (reencuadre centrado); el reencuadre fino es trabajo de la NLE.
-    return f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps},setsar=1,format=yuv420p"
+    # `pre`: tone-map HDR -> SDR antes de escalar (originales de iPhone en HLG / Dolby Vision).
+    return (f"{pre + ',' if pre else ''}scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={w}:{h},fps={fps},setsar=1,format={pix_fmt}")
 
 
 _ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-ar", "48000", "-ac", "2"]
-# Intermedio del acabado: casi sin pérdida visible; la compresión de entrega la hace render.master.
-_MEZZ = ["-c:v", "libx264", "-preset", "medium", "-crf", "14", "-c:a", "aac", "-b:a", "320k", "-ar", "48000",
-         "-ac", "2"]
+# Intermedio del acabado: H.264 10 bit 4:2:2 casi sin pérdida (CRF 10). Conserva gradientes sin banding con
+# ~1/5 del peso de ProRes 422 HQ; la única compresión de entrega la hace render.master.
+_MEZZ_PIX = "yuv422p10le"
+_MEZZ = ["-c:v", "libx264", "-profile:v", "high422", "-preset", "medium", "-crf", "10", "-pix_fmt", _MEZZ_PIX,
+         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+         "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-ac", "2"]
 
 
 def _gain(obj: otio.core.SerializableObject) -> float:
@@ -118,10 +129,12 @@ def conform_local(tl: otio.schema.Timeline, resolver: Callable[[str], Path], out
     segs: list[Path] = []
     for i, item in enumerate(tracks[0]):
         seg = workdir / f"seg_{i:04d}.mp4"
+        pix = _MEZZ_PIX if enc is _MEZZ else "yuv420p"
         dur = item.source_range.duration.to_seconds() if item.source_range else item.duration().to_seconds()
         if isinstance(item, otio.schema.Gap):
             cmd = ["ffmpeg", "-y", "-f", "lavfi", "-i", f"color=c=black:s={width}x{height}:r={fps}:d={dur}",
-                   "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", f"{dur}", *enc, str(seg)]
+                   "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-vf", f"format={pix}", "-t", f"{dur}",
+                   *enc, str(seg)]
         elif isinstance(item, otio.schema.Clip):
             p = clip_path(item, prefer_source)
             if not p:
@@ -134,7 +147,9 @@ def conform_local(tl: otio.schema.Timeline, resolver: Callable[[str], Path], out
             else:
                 cmd += ["-f", "lavfi", "-t", f"{dur}", "-i", "anullsrc=r=48000:cl=stereo",
                         "-map", "0:v:0", "-map", "1:a:0"]
-            cmd += ["-vf", _vf(width, height, fps), *enc, "-t", f"{dur}", str(seg)]
+            from studio.gfx.composite import sdr_filter
+            cmd += ["-vf", _vf(width, height, fps, pix, sdr_filter(_video_stream(src))), *enc, "-t", f"{dur}",
+                    str(seg)]
         else:
             continue  # transiciones/stacks anidados: se resuelven en la NLE
         subprocess.run(cmd, check=True, capture_output=True)

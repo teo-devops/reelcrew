@@ -32,7 +32,8 @@ def _get(store: MediaStore, path: str, branch: str, work: Path) -> Path:
 
 @activity.defn
 def render_overlay_reelkit(job: CapabilityJob) -> CapabilityResult:
-    """params: plan_path, out_path, mode (overlay|stills), format (mov|webm), base_path + times (stills)."""
+    """params: plan_path, out_path, mode (overlay|stills), format (mov|webm), base_path + times (stills) y, para
+    dibujar a la resolución de entrega, platform (resolución de platforms.yaml) y fps (el del master)."""
     from studio.gfx.render import contact_sheet, render_overlay
 
     p = job.params
@@ -49,11 +50,13 @@ def render_overlay_reelkit(job: CapabilityJob) -> CapabilityResult:
             detail = {"times": p["times"]}
         else:
             fmt = p.get("format", "mov")
-            out = render_overlay(plan, work / f"overlay.{fmt}", fmt,
-                                 fps=int(plan.get("fps", 30)), heartbeat=activity.heartbeat)
+            size = tuple(platform_spec(p["platform"])["resolution"]) if p.get("platform") else None
+            out = render_overlay(plan, work / f"overlay.{fmt}", fmt, fps=float(p.get("fps") or plan.get("fps", 30)),
+                                 heartbeat=activity.heartbeat, size=size)
             ref = store.put_file(out, p["out_path"], job.branch, "video",
                                  {"plan": p["plan_path"], "alpha": True, "engine": "reelkit"})
-            detail = {"format": fmt, "duration_s": plan["timeline"]["duration"], "template": plan["template"]}
+            detail = {"format": fmt, "duration_s": plan["timeline"]["duration"], "template": plan["template"],
+                      "size": list(size or (1080, 1920))}
         store.commit(job.branch, f"[{job.requested_by}] gfx {p.get('mode', 'overlay')} {p['out_path']}",
                      {"job": job.id})
     return CapabilityResult(job_id=job.id, capability=job.capability, provider=job.provider or "reelkit",
@@ -144,12 +147,15 @@ def render_master_ffmpeg(job: CapabilityJob) -> CapabilityResult:
             look["lut"] = str(fetch_input(store, look["lut"], job.branch, work / "in" / look["lut"]))
         activity.heartbeat("compose")
         m = compose_master(base, overlays, spec, work / "master.mp4", look=look or None)
+        from studio.platforms import spec_problems
+        m["problems"] = spec_problems(m, spec, source_fps=m.get("source_fps"))   # el QA decide; aquí se anota
         if abs(m["duration_s"] - m["base_duration_s"]) > 0.15:
             raise ValueError(f"La base no quedó intacta: duración {m['duration_s']}s vs {m['base_duration_s']}s")
         ref = store.put_file(work / "master.mp4", p["out_path"], job.branch, "video",
                              {"base": p["base_path"], "overlays": [o["path"] for o in p.get("overlays", [])],
                               "look": p.get("look_path", "inline" if p.get("look") else ""),
-                              "platform": p["platform"], **{k: str(v) for k, v in m.items()}})
+                              "platform": p["platform"],
+                              **{k: str(v) for k, v in m.items() if k != "problems"}})
         store.commit(job.branch, f"[{job.requested_by}] master {p['platform']} {p['out_path']}", {"job": job.id})
     return CapabilityResult(job_id=job.id, capability=job.capability, provider=job.provider or "ffmpeg",
                             ok=True, outputs=[ref], detail=m)

@@ -10,7 +10,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from studio.medallion import can_write, media
+from studio.medallion import can_write
 from studio.medallion.layers import layer_of
 from studio.medallion.store import MediaStore
 from studio.platforms import platform_spec
@@ -78,14 +78,18 @@ def presigned_url(path: str, branch: str = "main", expires_s: int = 3600) -> str
 
 
 @server.tool()
-def check_against_platform(local_path: str, platform: str) -> dict:
-    """Mide resolución, duración y loudness de un fichero local contra la spec de la plataforma."""
+def check_against_platform(local_path: str, platform: str, base_path: str = "") -> dict:
+    """Mide un master local contra la spec de la plataforma: resolución, fps, códec, bitrate, duración,
+    loudness, true peak y tramos en negro. base_path (local): la base de un overlay_on_base; sus negros
+    no cuentan. `problems` vacío = cumple (la misma medida que el QA determinista)."""
+    from studio.gfx.composite import measure
+    from studio.platforms import spec_check
+
     spec = platform_spec(platform)
-    p = media.probe(Path(local_path))
-    v = next((s for s in p["streams"] if s["codec_type"] == "video"), {})
-    return {"spec": spec, "measured": {"resolution": [v.get("width"), v.get("height")],
-                                       "duration_s": float(p["format"].get("duration", 0)),
-                                       **media.loudness(Path(local_path))}}
+    m = measure(Path(local_path), blacks=True, base=Path(base_path) if base_path else None)
+    checks = spec_check(m, spec)
+    return {"spec": spec, "measured": m, "passed": not any(checks.values()),
+            "problems": {k: v for k, v in checks.items() if v}}
 
 
 @server.tool()

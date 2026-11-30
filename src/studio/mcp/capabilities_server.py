@@ -306,11 +306,14 @@ def brand_css(kit_id: str, version: int = 0) -> str:
 @server.tool()
 async def render_overlay(plan_path: str, branch: str, out_path: str, format: str = "mov",
                          provider: str | None = None, project: str = "", wait_s: float = 600,
-                         brand: str = "") -> dict:
+                         brand: str = "", platform: str = "", fps: float = 0) -> dict:
     """Renderiza el overlay con alfa (gfx.overlay): mov = QuickTime Animation (lo lee la NLE), webm = VP9.
     provider: vacío = reelkit (plan_path, el kit va en params.brand del plan); "hyperframes" = proyecto
-    HyperFrames en `project`. brand: "id@versión" del brief para inyectar brand.css en HyperFrames."""
-    params: dict[str, Any] = {"plan_path": plan_path, "out_path": out_path, "format": format}
+    HyperFrames en `project`. brand: "id@versión" del brief para inyectar brand.css en HyperFrames.
+    platform: dibuja a la resolución de entrega de esa plataforma (p. ej. 1440x2560 en Instagram) en vez de
+    reescalar después; fps: el del master (el de la fuente) para que la animación no vaya a saltos."""
+    params: dict[str, Any] = {"plan_path": plan_path, "out_path": out_path, "format": format,
+                              **({"platform": platform} if platform else {}), **({"fps": fps} if fps else {})}
     if provider == "hyperframes":
         params = {"project": project, "out_path": out_path, "format": format, **({"brand": brand} if brand else {})}
     return await _run("gfx.overlay", params, branch, provider=provider, wait_s=wait_s)

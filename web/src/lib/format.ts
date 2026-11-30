@@ -51,6 +51,7 @@ export const GATE_KIND_LABEL: Record<GateKind, string> = {
 export const PLATFORM_LABEL: Record<string, string> = {
   tiktok: "TikTok",
   instagram_reels: "Instagram Reels",
+  instagram_reels_1080: "Instagram Reels · 1080p ligera",
   youtube_shorts: "YouTube Shorts",
   youtube: "YouTube",
   linkedin: "LinkedIn",

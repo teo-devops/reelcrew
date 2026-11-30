@@ -7,7 +7,9 @@ description: Subtítulos (quemados y SRT/VTT) y grafismo respetando las safe zon
 Los subtítulos van en el idioma del vídeo (`video.language`), el mismo de su locución.
 
 ## Safe zones
-Lee `platform_spec.safe_zone` (px desde el borde en 1080x1920): `top_px`, `bottom_px`, `right_px`.
+Lee `platform_spec.safe_zone` (px desde el borde en la **referencia 1080x1920**): `top_px`, `bottom_px`,
+`right_px`. En una entrega a otra resolución (Instagram 1440x2560) se escalan en proporción (×1,333); el
+grafismo se diseña siempre en la referencia 1080 y se dibuja a la resolución de entrega.
 Ningún texto ni elemento crítico dentro de esas franjas (UI de la app: botones, descripción, avatar).
 
 ## Subtítulos quemados

@@ -109,7 +109,9 @@ def test_render_overlay_and_master_keep_base(tmp_path: Path):
     v = next(s for s in probe(ov)["streams"] if s["codec_type"] == "video")
     assert v["pix_fmt"] == "argb" and (v["width"], v["height"]) == (1080, 1920)
     m = compose_master(base, [{"file": ov, "start": 0}], platform_spec("instagram_reels"), tmp_path / "master.mp4")
-    assert (m["width"], m["height"], m["codec"], m["pix_fmt"]) == (1080, 1920, "h264", "yuv420p")
+    # Instagram se entrega en 2K a los fps de la fuente (30 aquí), con el suelo de bitrate del perfil
+    assert (m["width"], m["height"], m["codec"], m["pix_fmt"]) == (1440, 2560, "h264", "yuv420p")
+    assert m["fps"] == 30 and m["video_mbps"] >= platform_spec("instagram_reels")["min_bitrate_mbps"]
     assert abs(m["duration_s"] - m["base_duration_s"]) < 0.15
     assert abs(m["loudness_lufs"] - (-14)) <= 1.5
 
@@ -159,3 +161,27 @@ def test_two_line_captions_stay_inside_the_band_bottom_and_off_the_face(ref_plan
         assert rows.min() >= 1345 - 4, f"sube hasta {rows.min()} (cara)"
     finally:
         build_scene(ref_plan)
+
+
+def test_overlay_draws_at_delivery_resolution(tmp_path: Path, ref_plan):
+    """Con la resolución de entrega el overlay se rasteriza a 1440x2560 (vectorial), no se reescala después,
+    y el dibujo es el mismo que a 1080 (misma composición, más píxeles)."""
+    from studio.gfx import scene as sc
+
+    plan = {**ref_plan, "timeline": {**ref_plan["timeline"], "duration": 0.2}}
+    ov = render_overlay(plan, tmp_path / "ov.mov", "mov", fps=10, size=(1440, 2560))
+    v = next(s for s in probe(ov)["streams"] if s["codec_type"] == "video")
+    assert (v["width"], v["height"]) == (1440, 2560) and sc.SCALE == 1.0       # la escala no se queda puesta
+    scene = build_scene(ref_plan)
+    t = ref_plan["timeline"]["segs"]["close"][0] + 1.0
+    small = frame_rgba(scene, t)
+    sc.SCALE = 4 / 3
+    try:
+        big = frame_rgba(scene, t)
+    finally:
+        sc.SCALE = 1.0
+    assert big.shape == (2560, 1440, 4)
+    down = np.asarray(Image.fromarray(big[..., 3]).resize((1080, 1920), Image.BILINEAR), dtype=np.float32)
+    assert np.abs(down - small[..., 3].astype(np.float32)).mean() < 6           # misma cobertura de alfa
+    with pytest.raises(ValueError):
+        render_overlay(plan, tmp_path / "x.mov", "mov", size=(1080, 1080))

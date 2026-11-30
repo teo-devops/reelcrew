@@ -1,4 +1,5 @@
-"""Master sin NLE (render.master · ffmpeg): base + overlays con alfa, UNA compresión.
+"""Master sin NLE (render.master · ffmpeg): base + overlays con alfa, UNA compresión (perfil de entrega de
+config/platforms.yaml: resolución, fps de la fuente, bitrate objetivo; HDR -> SDR).
 
 - `overlay_on_base`: la base es el vídeo montado que se subió; no se recorta ni se reencuadra (solo se
   escala al lienzo de la plataforma con lanczos si su resolución difiere) y no lleva `look`.
@@ -25,6 +26,22 @@ def probe(path: Path) -> dict[str, Any]:
 def _fps(stream: dict[str, Any]) -> float:
     n, d = stream.get("r_frame_rate", "30/1").split("/")
     return float(n) / float(d or 1)
+
+
+HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}     # PQ (HDR10 / Dolby Vision) y HLG (iPhone)
+
+
+def is_hdr(stream: dict[str, Any]) -> bool:
+    return stream.get("color_transfer") in HDR_TRANSFERS
+
+
+def sdr_filter(stream: dict[str, Any]) -> str:
+    """Tone-map de HDR (PQ/HLG, BT.2020) a SDR Rec.709; vacío si la fuente ya es SDR. Va ANTES de escalar.
+    Las redes reproducen SDR de forma fiable; un HDR mal etiquetado sale lavado o quemado."""
+    if not is_hdr(stream):
+        return ""
+    return ("zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,"
+            "zscale=t=bt709:m=bt709:r=tv")
 
 
 EQ_LIMITS = {"contrast": (0.5, 2.0), "saturation": (0.0, 3.0), "gamma": (0.5, 2.0), "brightness": (-0.3, 0.3)}
@@ -91,43 +108,67 @@ def loudnorm_filter(path: Path, lufs: float, tp: float) -> str:
 
 def compose_master(base: Path, overlays: list[dict[str, Any]], spec: dict[str, Any], out: Path,
                    crf: int = 14, look: dict[str, Any] | None = None) -> dict[str, Any]:
-    """overlays: [{"file": Path, "start": s}] en orden de apilado (el último queda encima)."""
+    """overlays: [{"file": Path, "start": s}] en orden de apilado (el último queda encima).
+
+    Entrega: resolución del perfil, fps de la fuente sin pasarse (`delivery_fps`), HDR -> SDR Rec.709, H.264
+    High 8 bit; con `bitrate_mbps` en el perfil, ABR al objetivo con techo `max_bitrate_mbps` (un CRF puro
+    deja el grafismo plano por debajo del mínimo de la red); sin él, CRF con techo. GOP de 2 s."""
+    from studio.platforms import delivery_fps, target_bitrate_mbps
+
     w, h = spec["resolution"]
     info = probe(base)
     v = next(s for s in info["streams"] if s["codec_type"] == "video")
     has_audio = any(s["codec_type"] == "audio" for s in info["streams"])
     base_fps = _fps(v)
-    fps = min(spec.get("fps", [30]), key=lambda f: abs(f - base_fps))
+    fps = delivery_fps(base_fps, spec)
     inputs = ["-i", str(base)]
     for o in overlays:
         f = Path(o["file"])
         dec = ["-c:v", "libvpx-vp9"] if f.suffix == ".webm" else []     # decodificador VP9 con alfa
         inputs += ["-itsoffset", f"{float(o.get('start', 0)):.3f}", *dec, "-i", str(f)]
+    sdr = sdr_filter(v)
     color = look_filter(look)
-    chain = [f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},"
-             f"{color + ',' if color else ''}fps={fps},format=yuv444p[v0]"]
+    chain = [f"[0:v]{sdr + ',' if sdr else ''}scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
+             f"crop={w}:{h},{color + ',' if color else ''}fps={fps},format=yuv444p[v0]"]
     for i in range(len(overlays)):
-        chain.append(f"[{i + 1}:v]fps={fps},scale={w}:{h},format=rgba[o{i}]")
+        chain.append(f"[{i + 1}:v]fps={fps},scale={w}:{h}:flags=lanczos,format=rgba[o{i}]")
         chain.append(f"[v{i}][o{i}]overlay=0:0:eof_action=pass:format=auto[v{i + 1}]")
     chain.append(f"[v{len(overlays)}]format=yuv420p[vout]")
-    maxrate = int(spec.get("max_bitrate_mbps", 20))
-    venc = ["-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-crf", str(crf),
-            "-maxrate", f"{maxrate}M", "-bufsize", f"{maxrate * 2}M", "-pix_fmt", "yuv420p",
+    maxrate = float(spec.get("max_bitrate_mbps", 20))
+    target = target_bitrate_mbps(spec, fps)
+    rate = (["-b:v", f"{target:g}M"] if target else ["-crf", str(crf)])
+    gop = max(1, round(fps * 2))
+    venc = ["-c:v", "libx264", "-profile:v", spec.get("profile", "high"), "-preset", "slow", "-tune", "film",
+            *rate, "-maxrate", f"{maxrate:g}M", "-bufsize", f"{maxrate * 2:g}M", "-g", str(gop),
+            "-keyint_min", str(max(1, round(fps))), "-pix_fmt", "yuv420p",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
     amap, aenc = [], ["-an"]
     if has_audio:
         lufs, tp = spec.get("loudness_lufs", -14), spec.get("true_peak_dbtp", -1)
         # margen 0.5 dB: el AAC añade picos inter-muestra (medido: TP=-1 -> -0.8 dBTP)
         chain.append(f"[0:a]{loudnorm_filter(base, lufs, tp - 0.5)},aresample=48000[aout]")
-        amap, aenc = ["-map", "[aout]"], ["-c:a", "aac", "-b:a", "256k", "-ar", "48000"]
+        amap, aenc = ["-map", "[aout]"], ["-c:a", "aac", "-b:a", f"{int(spec.get('audio_kbps', 256))}k",
+                                          "-ar", "48000"]
     out.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(chain),
                     "-map", "[vout]", *amap, *venc, *aenc, "-t", info["format"]["duration"],
                     "-movflags", "+faststart", str(out)], check=True)
-    return measure(out, base_duration=float(info["format"]["duration"]))
+    m = measure(out, base_duration=float(info["format"]["duration"]))
+    m["source_fps"] = round(base_fps, 3)
+    m["source_hdr"] = is_hdr(v)
+    return m
 
 
-def measure(path: Path, base_duration: float | None = None) -> dict[str, Any]:
+def black_segments(path: Path, min_s: float = 0.2) -> list[tuple[float, float]]:
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(path), "-vf", f"blackdetect=d={min_s}:pix_th=0.05",
+                          "-an", "-f", "null", "-"], capture_output=True, text=True).stderr
+    return [(float(a), float(b)) for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", err)]
+
+
+def measure(path: Path, base_duration: float | None = None, *, blacks: bool = False,
+            base: Path | None = None) -> dict[str, Any]:
+    """Medidas de un master (ffprobe + ebur128). blacks: tramos en negro; con `base`, los negros que la base
+    ya tenía (un fundido del propio material) no cuentan."""
     info = probe(path)
     v = next(s for s in info["streams"] if s["codec_type"] == "video")
     dur = float(info["format"]["duration"])
@@ -145,4 +186,10 @@ def measure(path: Path, base_duration: float | None = None) -> dict[str, Any]:
         m["loudness_lufs"] = float(i_[-1])
     if p_:
         m["true_peak_dbtp"] = float(p_[-1])
+    if blacks:
+        found = black_segments(path)
+        if base is not None:
+            inherited = black_segments(base)
+            found = [b for b in found if not any(a0 - 0.3 <= b[0] and b[1] <= a1 + 0.3 for a0, a1 in inherited)]
+        m["black_segments"] = [[round(a, 2), round(b, 2)] for a, b in found]
     return m

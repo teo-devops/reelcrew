@@ -41,9 +41,10 @@ thumbnail (motion-designer)         ← depende de gfx-plan (opcional)
 Criterios típicos:
 - gfx-plan: "cada cue existe en transcript.json; 3 bloques con palabra de inicio; nada dentro de
   face_zone ni de la safe zone de la plataforma en la hoja de contacto"
-- gfx-overlay: "overlay 1080x1920 con alfa; duración = base ± 0.1 s"
-- render-master: "base intacta (duración ± 0.1 s, sin recorte); bitrate ≥ min_bitrate_mbps; loudness
-  de la plataforma ± 1 LU; true peak ≤ -1 dBTP"
+- gfx-overlay: "overlay con alfa a la resolución de entrega de la plataforma y a los fps del master;
+  duración = base ± 0.1 s"
+- render-master: "base intacta (duración ± 0.1 s, sin recorte); resolución y fps del perfil de la plataforma
+  (fps de la fuente, nunca por encima); bitrate entre min y max_bitrate_mbps; loudness ± 1 LU; true peak ≤ -1 dBTP"
 Varias plataformas con la misma base: un overlay, un `render-master` por plataforma.
 
 ## Reglas

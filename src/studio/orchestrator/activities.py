@@ -296,6 +296,22 @@ async def run_task(i: TaskInput) -> TaskResult:
     return result
 
 
+def deterministic_checks(master: Path, spec: dict) -> list[QACheck]:
+    """Mide el master (ffprobe, ebur128, blackdetect) y lo compara con su plataforma (spec_check).
+    Un check por aspecto, con la medida en el detalle: el agente QA y la persona ven lo mismo."""
+    from studio.gfx.composite import measure
+    from studio.platforms import spec_check
+
+    m = measure(master, blacks=True)
+    shown = {"resolution": f"{m['width']}x{m['height']}", "fps": str(m["fps"]),
+             "codec": f"{m['codec']} {m['pix_fmt']}", "video_bitrate": f"{m['video_mbps']} Mb/s",
+             "duration": f"{m['duration_s']} s", "loudness": f"{m.get('loudness_lufs')} LUFS",
+             "true_peak": f"{m.get('true_peak_dbtp')} dBTP",
+             "black_frames": f"{len(m.get('black_segments', []))} tramos"}
+    return [QACheck(name=k, passed=not bad, detail="; ".join(bad) or shown[k])
+            for k, bad in spec_check(m, spec).items()]
+
+
 @activity.defn
 async def qa_deliverable(i: QAInput) -> QAReport:
     """QA híbrido: checks deterministas (ffprobe/ebur128) + revisión del agente QA."""
@@ -306,18 +322,7 @@ async def qa_deliverable(i: QAInput) -> QAReport:
     with tempfile.TemporaryDirectory() as tmp:
         for ref in masters[-1:]:  # el último master producido
             local = store.get_file(ref, Path(tmp) / "master.mp4")
-            p = media.probe(local)
-            v = next((s for s in p["streams"] if s["codec_type"] == "video"), {})
-            w, h = v.get("width"), v.get("height")
-            exp_w, exp_h = spec["resolution"]
-            checks.append(QACheck(name="resolution", passed=(w, h) == (exp_w, exp_h), detail=f"{w}x{h}"))
-            dur = float(p["format"].get("duration", 0))
-            checks.append(QACheck(name="duration", passed=dur <= spec.get("max_duration_s", 1e9),
-                                  detail=f"{dur:.1f}s"))
-            ld = media.loudness(local)
-            lufs = ld["integrated_lufs"]
-            checks.append(QACheck(name="loudness", passed=lufs is not None and abs(lufs - spec["loudness_lufs"]) <= 1,
-                                  detail=str(ld)))
+            checks += await asyncio.to_thread(deterministic_checks, local, spec)
     if not masters:
         checks.append(QACheck(name="master_present", passed=False, detail="No hay master .mp4"))
 
