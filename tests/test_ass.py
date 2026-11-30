@@ -157,7 +157,8 @@ def test_generated_ass_follows_the_plan_and_passes_its_own_lint():
     from studio.models import Chapter, SpokenCTA, Term, TranscriptSemantics
 
     words = [("Hoy", 0.0, 0.3), ("montamos", 0.35, 0.8), ("el", 0.85, 0.95), ("rack.", 1.0, 1.5),
-             ("La", 2.0, 2.1), ("ventilación", 2.15, 2.8), ("es", 2.85, 2.95), ("una", 3.0, 3.1), ("chimba,", 3.15, 3.6),
+             ("La", 2.0, 2.1), ("ventilación", 2.15, 2.8), ("es", 2.85, 2.95), ("una", 3.0, 3.1),
+             ("chimba,", 3.15, 3.6),
              ("pero", 3.7, 3.9), ("el", 3.95, 4.0), ("manual", 4.05, 4.4), ("paila.", 4.5, 5.0),
              ("Sígueme", 6.0, 6.4), ("para", 6.45, 6.6), ("más.", 6.65, 7.0)]
     tr = {"language": "es", "duration": 8.0, "segments": [{"start": 0, "end": 7, "text": "", "words": [
