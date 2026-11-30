@@ -56,13 +56,18 @@ def test_capability_activities_are_implemented():
     from studio.edge.color_worker import color_check_ffmpeg
     from studio.edge.comfy_worker import comfy_generate
     from studio.edge.frame_worker import extract_frame_ffmpeg
-    from studio.edge.gfx_worker import render_master_ffmpeg, render_overlay_hyperframes, render_overlay_reelkit
+    from studio.edge.gfx_worker import (
+        render_master_ffmpeg,
+        render_overlay_ass,
+        render_overlay_hyperframes,
+        render_overlay_reelkit,
+    )
     from studio.edge.resolve_adapter import conform_otio_resolve, render_resolve
     from studio.edge.transcribe_worker import transcribe_whisper
     from studio.edge.voice_worker import prepare_reference_ffmpeg, qa_voice_whisper
     from studio.orchestrator.activities import analyze_transcript_job
     from studio.timeline.ffmpeg_conform import conform_master_ffmpeg, conform_otio_ffmpeg
-    impl = {f.__name__ for f in (analyze_transcript_job, comfy_generate, conform_otio_resolve, render_resolve,
+    impl = {f.__name__ for f in (analyze_transcript_job, render_overlay_ass, comfy_generate, conform_otio_resolve, render_resolve,
                                  conform_otio_ffmpeg,
                                  conform_master_ffmpeg, extract_frame_ffmpeg, color_check_ffmpeg, transcribe_whisper,
                                  higgsfield_generate, runpod_comfy_generate, render_overlay_reelkit,

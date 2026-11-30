@@ -26,6 +26,9 @@ def apply_treatments(plan: CreativePlan, videos: list[VideoTopic], *,
         d.needs_genai = d.needs_genai or t.genai
         d.needs_thumbnail = d.needs_thumbnail or t.images
         d.intensity = t.intensity
+        # Un .ass/.srt subido con el vídeo es grafismo hecho fuera: va como capa del master, sí o sí
+        d.overlay_assets = list(dict.fromkeys([*d.overlay_assets, *(
+            a.path for a in v.source_assets if a.kind == "overlay" or a.path.lower().endswith((".ass", ".srt")))]))
         if t.edit == "new_edit":
             d.edit_mode, d.base_asset = "full_edit", ""
         elif t.edit == "keep_edit":
@@ -99,6 +102,14 @@ def graph_problems(graph: TaskGraph, d: DeliverableSpec) -> list[str]:
     for wanted, role, what in need:
         if wanted and not _has(graph, role):
             out.append(f"{d.id}: se pidió {what} y no hay tarea de {role.value}")
+    if d.overlay_assets:
+        masters = [t for t in graph.tasks if t.id.startswith("render-master")]
+        cited = " ".join(" ".join([t.objective, *t.acceptance_criteria]) for t in masters)
+        missing = [p for p in d.overlay_assets if p not in cited]
+        if not masters:
+            out.append(f"{d.id}: lleva grafismo hecho fuera ({', '.join(d.overlay_assets)}) y no hay render-master")
+        elif missing:
+            out.append(f"{d.id}: render-master debe quemar el grafismo subido como overlay: {', '.join(missing)}")
     if d.needs_thumbnail and not any("thumbnail" in t.id for t in graph.tasks):
         out.append(f"{d.id}: se pidió portada y no hay tarea 'thumbnail'")
     if d.edit_mode == "overlay_on_base":

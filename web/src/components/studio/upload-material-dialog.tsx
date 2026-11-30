@@ -16,7 +16,7 @@ import type { AssetRef } from "@/lib/types";
 import { invalidate, useApi } from "@/lib/use-api";
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const ACCEPT = "video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp,image/heic,audio/*,.mp4,.mov,.webm,.jpg,.jpeg,.png,.webp,.heic,.wav,.mp3,.m4a,.flac";
+const ACCEPT = "video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp,image/heic,audio/*,.mp4,.mov,.webm,.jpg,.jpeg,.png,.webp,.heic,.wav,.mp3,.m4a,.flac,.ass,.srt";
 const GB = 1024 * 1024 * 1024;
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -115,7 +115,7 @@ export function UploadMaterialDialog({
       </DialogTrigger>
       <DialogContent
         title="Subir material"
-        description="Vídeos, fotos y audio originales a bronze (inmutable): bronze/<proyecto>/<fecha>/<origen>/<fichero>, con su huella (sha256) y su ficha técnica. Los RAW de cámara (BRAW, R3D) se ingestan con studio-ingest."
+        description="Vídeos, fotos y audio originales a bronze (inmutable): bronze/<proyecto>/<fecha>/<origen>/<fichero>, con su huella (sha256) y su ficha técnica. Un grafismo o subtítulos hechos fuera (.ass, .srt) entran como capa del vídeo. Los RAW de cámara (BRAW, R3D) se ingestan con studio-ingest."
       >
         <form
           // El diálogo va en un portal, pero React propaga el submit por el árbol de componentes: sin esto,
@@ -153,7 +153,7 @@ export function UploadMaterialDialog({
             render={({ field }) => (
               <Field
                 label="Ficheros"
-                hint="MP4, MOV o WebM (hasta 4 GB), JPG, PNG, WebP o HEIC (50 MB) y audio (500 MB)."
+                hint="MP4, MOV o WebM (hasta 4 GB), JPG, PNG, WebP o HEIC (50 MB), audio (500 MB) y grafismo o subtítulos ASS o SRT (20 MB)."
                 error={err.files?.message}
               >
                 {(a) => (
@@ -165,7 +165,7 @@ export function UploadMaterialDialog({
                     multiple
                     maxBytes={4 * GB}
                     disabled={busy}
-                    prompt="Arrastra vídeos, fotos o audio, o elígelos"
+                    prompt="Arrastra vídeos, fotos, audio, grafismo o subtítulos (.ass, .srt), o elígelos"
                   />
                 )}
               </Field>

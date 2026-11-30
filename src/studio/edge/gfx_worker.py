@@ -64,6 +64,40 @@ def render_overlay_reelkit(job: CapabilityJob) -> CapabilityResult:
                             ok=True, outputs=[ref], detail=detail)
 
 
+@activity.defn
+def render_overlay_ass(job: CapabilityJob) -> CapabilityResult:
+    """Motor `ass` (ADR-0011). params: plan_path (plan de plan_overlay), platform, out_path (.ass en silver).
+    Genera el overlay ASS desde el plan (palabras, términos, capítulos, CTA) y lo pasa por su lint: lo que se
+    entrega cumple las safe zones y usa la fuente del kit."""
+    from studio.brand.library import load_kit
+    from studio.gfx.ass import lint
+    from studio.gfx.ass_gen import build_ass
+    from studio.gfx.brand import parse_ref
+
+    p = job.params
+    if not str(p["out_path"]).endswith(".ass"):
+        raise ValueError("out_path debe terminar en .ass")
+    spec = platform_spec(p["platform"])
+    store = MediaStore()
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        plan = json.loads(_get(store, p["plan_path"], job.branch, work).read_text(encoding="utf-8"))
+        kit_id, version = parse_ref(plan.get("params", {}).get("brand"))
+        brand = load_kit(kit_id, version or None, store).model_dump(mode="json")
+        text = build_ass(plan, spec, brand)
+        report = lint(text, spec, base_duration=float(plan["timeline"]["duration"]),
+                      spoken_cta=str((plan.get("cta") or {}).get("text") or ""))
+        if report["problems"]:
+            raise ValueError("El overlay ASS generado no pasa su lint: " + "; ".join(report["problems"]))
+        out = work / "overlay.ass"
+        out.write_text(text, encoding="utf-8")
+        ref = store.put_file(out, p["out_path"], job.branch, "overlay", {"plan": p["plan_path"], "engine": "ass"})
+        store.commit(job.branch, f"[{job.requested_by}] gfx ass {p['out_path']}", {"job": job.id})
+    return CapabilityResult(job_id=job.id, capability=job.capability, provider=job.provider or "ass", ok=True,
+                            outputs=[ref], detail={"format": "ass", "events": report["stats"]["events"],
+                                                   "warnings": report["warnings"]})
+
+
 def _inject_brand(proj: Path, ref: object, store: MediaStore, work: Path) -> None:
     """Copia brand.css y las tipografías del kit fijado al proyecto y lo enlaza desde index.html.
     Las plantillas usan var(--brand-*): el kit cambia sin tocar la plantilla."""
@@ -234,7 +268,7 @@ def package_deliverable(i: PackageInput) -> TaskResult:
                                + (f". Con problemas: {' · '.join(bad)}" if bad else "")))
 
 
-MEDIA_ACTIVITIES = (render_overlay_reelkit, render_master_ffmpeg, package_deliverable)
+MEDIA_ACTIVITIES = (render_overlay_reelkit, render_overlay_ass, render_master_ffmpeg, package_deliverable)
 
 
 def main() -> None:

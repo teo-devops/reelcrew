@@ -92,7 +92,8 @@ def build_plan(params: dict[str, Any], words: list[dict[str, Any]], duration: fl
     for g in chunk(ws, params):
         txt = " ".join(x["w"] for x in g)
         chunks.append({"seg": seg_of(g[0]["s"]), "text": tag(txt, params), "cue": None,
-                       "start": g[0]["s"], "end": g[-1]["e"]})
+                       "start": g[0]["s"], "end": g[-1]["e"],
+                       "words": [{"s": x["s"], "e": x["e"], "w": x["w"]} for x in g]})
     for i, c in enumerate(chunks):
         nxt = chunks[i + 1]["start"] if i + 1 < len(chunks) else c["end"] + 0.6
         c["show"] = max(0.0, c["start"] - 0.05)

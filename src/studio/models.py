@@ -174,6 +174,8 @@ class DeliverableSpec(BaseModel):
     # montada (p.ej. con subtítulos quemados): grafismo como capa + master sin NLE, la base no se toca.
     edit_mode: Literal["full_edit", "overlay_on_base"] = "full_edit"
     base_asset: str = ""                            # ruta lakeFS de la base montada (overlay_on_base)
+    # Grafismo o subtítulos hechos fuera (.ass/.srt subidos con el vídeo, ADR-0011): capa obligatoria del master
+    overlay_assets: list[str] = Field(default_factory=list)
     notes: str = ""
 
 

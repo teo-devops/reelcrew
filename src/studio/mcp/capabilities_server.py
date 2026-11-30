@@ -231,6 +231,26 @@ async def analyze_transcript(sentences_path: str, branch: str, vocabulary: list[
 
 
 @server.tool()
+def lint_overlay(overlay_path: str, platform: str, branch: str, base_duration_s: float = 0,
+                 spoken_cta: str = "") -> dict[str, Any]:
+    """Revisa un overlay ASS (hecho fuera o generado) contra una plataforma ANTES de quemarlo: texto dentro de las
+    zonas que tapa la interfaz de la red, fuentes que no están instaladas, eventos que acaban después de la base,
+    aspecto de PlayRes, el CTA rotulado frente al hablado (spoken_cta, de semantics.json) y palabras escritas de
+    varias formas. problems = arreglar; warnings = revisar."""
+    from studio.gfx.ass import lint
+    from studio.medallion.layers import layer_of
+    from studio.models import AssetRef
+    from studio.platforms import platform_spec
+
+    store = _store()
+    with tempfile.TemporaryDirectory() as tmp:
+        f = store.get_file(AssetRef(layer=layer_of(overlay_path), path=overlay_path, branch=branch),
+                           Path(tmp) / "o.ass")
+        return lint(f.read_text(encoding="utf-8-sig"), platform_spec(platform),
+                    base_duration=base_duration_s or None, spoken_cta=spoken_cta)
+
+
+@server.tool()
 def edit_from_sentences(picks: list[dict[str, Any]], out_path: str, branch: str, name: str = "montaje",
                         trim_fillers: bool = True, max_pause_s: float = 0.3) -> dict[str, Any]:
     """Monta por frases (edición tipo transcript): devuelve un timeline OTIO sin calcular un solo timecode.
@@ -407,10 +427,15 @@ async def render_overlay(plan_path: str, branch: str, out_path: str, format: str
     """Renderiza el overlay con alfa (gfx.overlay): mov = QuickTime Animation (lo lee la NLE), webm = VP9.
     provider: vacío = reelkit (plan_path, el kit va en params.brand del plan); "hyperframes" = proyecto
     HyperFrames en `project`. brand: "id@versión" del brief para inyectar brand.css en HyperFrames.
+    provider "ass": subtítulo palabra a palabra con color por clase de término, una pastilla por capítulo y el CTA
+    hablado, desde el mismo plan (mejor con semantics.json); sale ya revisado por su lint. Se pasa a
+    render_master_overlay como un overlay más ({"path": "….ass", "start": 0}).
     platform: dibuja a la resolución de entrega de esa plataforma (p. ej. 1440x2560 en Instagram) en vez de
     reescalar después; fps: el del master (el de la fuente) para que la animación no vaya a saltos."""
     params: dict[str, Any] = {"plan_path": plan_path, "out_path": out_path, "format": format,
                               **({"platform": platform} if platform else {}), **({"fps": fps} if fps else {})}
+    if provider == "ass":     # .ass (texto que el master quema con libass): out_path termina en .ass
+        params = {"plan_path": plan_path, "out_path": out_path, "platform": platform or "instagram_reels"}
     if provider == "hyperframes":
         params = {"project": project, "out_path": out_path, "format": format, **({"brand": brand} if brand else {})}
     return await _run("gfx.overlay", params, branch, provider=provider, wait_s=wait_s)

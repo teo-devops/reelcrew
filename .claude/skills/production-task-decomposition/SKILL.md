@@ -46,6 +46,9 @@ Criterios típicos:
 - render-master: "base intacta (duración ± 0.1 s, sin recorte); resolución y fps del perfil de la plataforma
   (fps de la fuente, nunca por encima); bitrate entre min y max_bitrate_mbps; loudness ± 1 LU; true peak ≤ -1 dBTP"
 Varias plataformas con la misma base: un overlay, un `render-master` por plataforma.
+Con `overlay_assets` (un .ass/.srt que la persona subió con el vídeo: grafismo hecho fuera), cada
+`render-master` lo cita por ruta en su objetivo o criterios y lo quema como overlay; no planifiques
+subtítulos ni grafismo que lo dupliquen. Pasa antes su lint (`capabilities.lint_overlay`).
 Con `resolve_session` (sesión interactiva de acabado) no planifiques la sesión: es una etapa de la
 plataforma tras el grafo. `render-master` va sin `human_gate` (la sesión es la revisión final).
 

@@ -361,6 +361,11 @@ async def qa_deliverable(i: QAInput) -> QAReport:
         for ref in masters[-1:]:  # el último master producido
             local = store.get_file(ref, Path(tmp) / "master.mp4")
             checks += await asyncio.to_thread(deterministic_checks, local, spec)
+            from studio.gfx.ass import lint_overlays  # grafismo ASS (propio o subido): safe zones, fuentes, CTA
+            dur = float(media.probe(local)["format"].get("duration", 0)) or None
+            bad = await asyncio.to_thread(lint_overlays, store, ref.path, i.branch, spec, Path(tmp), dur)
+            if bad or store.exists(ref.path.rsplit(".", 1)[0] + ".recipe.json", i.branch):
+                checks.append(QACheck(name="overlay_lint", passed=not bad, detail="; ".join(bad) or "ok"))
     if not masters:
         checks.append(QACheck(name="master_present", passed=False, detail="No hay master .mp4"))
 

@@ -222,6 +222,32 @@ def lint(text: str, spec: dict[str, Any], *, base_duration: float | None = None,
                       "end_s": round(max((e["end"] for e in doc["events"]), default=0), 2)}}
 
 
+def lint_overlays(store: Any, master_path: str, branch: str, spec: dict[str, Any], workdir: Path,
+                  base_duration: float | None = None) -> list[str]:
+    """Problemas de los overlays ASS de un master (los de su receta, master_vN.recipe.json). Vacío = nada que
+    revisar. El CTA hablado sale de semantics.json junto a la transcripción del entregable, si existe."""
+    import json
+
+    from studio.medallion.layers import layer_of
+    from studio.models import AssetRef
+    from studio.publish import recipe_path
+
+    rp = recipe_path(master_path)
+    if not store.exists(rp, branch):
+        return []
+    recipe = json.loads(store.get_file(AssetRef(layer=layer_of(rp), path=rp, branch=branch),
+                                       workdir / "recipe.json").read_text(encoding="utf-8"))
+    out: list[str] = []
+    for n, o in enumerate(recipe.get("overlays") or []):
+        if not str(o.get("path", "")).lower().endswith(".ass"):
+            continue
+        f = store.get_file(AssetRef(layer=layer_of(o["path"]), path=o["path"], branch=branch), workdir / f"o{n}.ass")
+        r = lint(f.read_text(encoding="utf-8-sig"), spec,
+                 base_duration=(base_duration - float(o.get("start", 0))) if base_duration else None)
+        out += [f"{o['path']}: {p}" for p in r["problems"]]
+    return out
+
+
 def shift(text: str, offset_s: float) -> str:
     """Desplaza todos los eventos `offset_s` segundos (un overlay ASS que empieza más tarde en la base)."""
     if not offset_s:

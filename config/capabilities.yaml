@@ -134,9 +134,11 @@ capabilities:
 
   gfx.overlay:
     description: "Grafismo como capa: overlay con alfa sincronizado a la voz (o su hoja de contacto)
-      desde un plan de cues en silver. reelkit = motor vectorial determinista; hyperframes = HTML/GSAP"
+      desde un plan de cues en silver. reelkit = motor vectorial determinista; hyperframes = HTML/GSAP;
+      ass = subtítulo palabra a palabra + pastillas por capítulo como .ass (texto que el master quema con libass)"
     default_provider: reelkit
     providers:
       reelkit:     {activity: render_overlay_reelkit, queue: studio-media, templates: reelkit}
+      ass:         {activity: render_overlay_ass, queue: studio-media, templates: reelkit}
       hyperframes: {activity: render_overlay_hyperframes, queue: gfx-html, templates: hyperframes,
                     requires: [gfx_html_enabled]}

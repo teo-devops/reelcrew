@@ -50,3 +50,9 @@ las marcas mencionadas aparecen como texto en chips.
 - Overlay: misma duración que la base ± 0,1 s, a la resolución de entrega de la plataforma (diseñado en la
   referencia 1080×1920), a los fps del master (los de la fuente), con alfa.
 - Reporta en `summary`: plantilla y versión, cues con su palabra y segundo, rutas de overlay y hoja.
+
+## Desde la transcripción (ADR-0011)
+Antes de planificar: transcripción del conform y `capabilities.analyze_transcript` (semantics.json). Con ella,
+`plan_overlay` colorea los términos por clase, escribe los nombres en su grafía canónica y lleva los capítulos.
+Para subtítulo palabra a palabra con pastillas por capítulo, motor `ass` (skill `tool-ass`). Si el vídeo trae un
+.ass/.srt hecho fuera (`overlay_assets`), no lo dupliques: revísalo con `lint_overlay` y quémalo como overlay.

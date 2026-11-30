@@ -10,7 +10,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # ffmpeg + fuentes y cairo para el grafismo (gfx.overlay / reelkit). Fuentes del brand kit: Inter y DejaVu.
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg git ca-certificates \
-        fonts-inter fonts-dejavu-core libcairo2 \
+        fonts-inter fonts-dejavu-core fonts-montserrat libcairo2 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
