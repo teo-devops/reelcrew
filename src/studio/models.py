@@ -67,12 +67,15 @@ class VideoTreatments(BaseModel):
     genai: bool = False             # planos generados con IA
     images: bool = False            # imágenes y portada
     grade_mix: bool = False         # color y sonido
+    # Sesión interactiva en DaVinci Resolve (ADR-0010): antes del QA, la persona ajusta color y mezcla en la
+    # NLE con un agente y el master sale de ahí. Solo con montaje nuevo y si la instalación la habilita.
+    resolve_session: bool = False
     # Cuánto se transforma: light = pulir lo que hay · medium = equilibrio · full = rehacer a fondo
     intensity: Literal["light", "medium", "full"] = "medium"
 
     def requested(self) -> list[str]:
         """Lo pedido explícitamente, para prompts y para la web."""
-        names = ("captions", "motion", "voiceover", "genai", "images", "grade_mix")
+        names = ("captions", "motion", "voiceover", "genai", "images", "grade_mix", "resolve_session")
         return ([self.edit] if self.edit != "auto" else []) + [n for n in names if getattr(self, n)]
 
 
@@ -162,6 +165,7 @@ class DeliverableSpec(BaseModel):
     needs_captions: bool = False                    # subtítulos (quemados o SRT según la plataforma)
     needs_thumbnail: bool = False                   # portada / miniatura
     needs_grade_mix: bool = False                   # color y mezcla de sonido (full_edit)
+    resolve_session: bool = False                   # sesión interactiva en Resolve antes del QA (ADR-0010)
     intensity: Literal["light", "medium", "full"] = "medium"
     # full_edit: montaje desde material (OTIO -> conform -> master). overlay_on_base: la base ya llega
     # montada (p.ej. con subtítulos quemados): grafismo como capa + master sin NLE, la base no se toca.
@@ -234,6 +238,28 @@ class PackageInput(BaseModel):
     include_optional: bool = False      # variantes opcionales (p. ej. el archivo 4K)
 
 
+class ResolveSession(BaseModel):
+    """Lo que preparó la estación: dónde está la sesión y con qué se rehace el master."""
+    project: str
+    timeline: str
+    width: int
+    height: int
+    fps: float
+    overlays: list[dict] = Field(default_factory=list)    # [{path, start}] de la receta del master ffmpeg
+    master_path: str = ""          # el master del entregable al que sustituye (para versionar el siguiente)
+    notes: list[str] = Field(default_factory=list)        # lo que no se pudo trasladar (p. ej. `selective`)
+
+
+class ResolveSessionInput(BaseModel):
+    """Entrada de las activities de la sesión en Resolve (cola resolve-jobs, ADR-0010)."""
+    campaign_id: str
+    branch: str
+    deliverable: DeliverableSpec
+    results: list[TaskResult]
+    revision: int = 1
+    session: ResolveSession | None = None      # la que preparó la estación (para renderizarla)
+
+
 class QACheck(BaseModel):
     name: str
     passed: bool
@@ -255,6 +281,7 @@ class GateKind(StrEnum):
     FINAL_REVIEW = "final-review"
     TASK_FAILED = "task-failed"     # una tarea falló: reintentar, saltar o abortar el entregable
     BUDGET = "budget"               # el entregable agotó su parte del presupuesto: ampliar o parar
+    RESOLVE_SESSION = "resolve-session"   # la persona termina el acabado en Resolve (o sigue sin Resolve)
 
 
 class GateInfo(BaseModel):

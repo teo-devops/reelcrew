@@ -46,6 +46,8 @@ Criterios típicos:
 - render-master: "base intacta (duración ± 0.1 s, sin recorte); resolución y fps del perfil de la plataforma
   (fps de la fuente, nunca por encima); bitrate entre min y max_bitrate_mbps; loudness ± 1 LU; true peak ≤ -1 dBTP"
 Varias plataformas con la misma base: un overlay, un `render-master` por plataforma.
+Con `resolve_session` (sesión interactiva de acabado) no planifiques la sesión: es una etapa de la
+plataforma tras el grafo. `render-master` va sin `human_gate` (la sesión es la revisión final).
 
 ## Reglas
 - Una tarea = un rol + un objetivo verificable. Ids en kebab-case y únicos por grafo.

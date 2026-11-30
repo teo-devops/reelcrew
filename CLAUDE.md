@@ -21,8 +21,8 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
   gates de fallo y presupuesto, pausa/cancelación y guardrails deterministas (`guardrails.py`). Ver ADR-0007.
 - `src/studio/medallion/` → capas bronze/silver/gold sobre lakeFS + S3.
 - `src/studio/timeline/` → OTIO como contrato del montaje (+ adaptador ffmpeg).
-- `src/studio/edge/` → workers junto a las herramientas (Resolve, GPUs con ComfyUI), `gen-cloud`
-  (Higgsfield, RunPod) y puente Kitsu.
+- `src/studio/edge/` → workers junto a las herramientas (Resolve: `resolve-jobs` y sesión interactiva ADR-0010;
+  GPUs con ComfyUI), `gen-cloud` (Higgsfield, RunPod) y puente Kitsu.
 - `src/studio/llm.py` → Claude vía API de Anthropic, Bedrock o Vertex. `docs/DEPLOYMENT.md` → cloud,
   servidores propios o híbrido.
 - `src/studio/ops/` → diagnóstico de la instalación (una fuente): CLI `studio-doctor`, API `/ops/*`, MCP

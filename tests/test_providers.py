@@ -399,7 +399,8 @@ def test_finishing_without_resolve_runs_in_cluster(monkeypatch):
         choose_route("timeline.conform", explicit="resolve")
     monkeypatch.setattr(get_settings(), "resolve_enabled", True)
     assert queue_for_role("colorist") == "resolve-edge"
-    assert choose_route("timeline.conform", explicit="resolve")["queue"] == "resolve-edge"
+    # los jobs de Resolve van a su cola (resolve-jobs); resolve-edge queda para los agentes (ADR-0010)
+    assert choose_route("timeline.conform", explicit="resolve")["queue"] == "resolve-jobs"
 
 
 def test_litellm_is_its_own_provider_and_never_sends_the_anthropic_key(monkeypatch):

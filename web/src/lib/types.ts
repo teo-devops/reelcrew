@@ -76,6 +76,7 @@ export interface VideoTreatments {
   genai: boolean;
   images: boolean;
   grade_mix: boolean;
+  resolve_session?: boolean; // ADR-0010: solo si la instalación tiene estación de Resolve
   intensity: "light" | "medium" | "full";
 }
 
@@ -94,6 +95,7 @@ export interface DeliverableSpec {
   needs_captions?: boolean;
   needs_thumbnail?: boolean;
   needs_grade_mix?: boolean;
+  resolve_session?: boolean;
   edit_mode?: "full_edit" | "overlay_on_base";
   intensity?: "light" | "medium" | "full";
 }
@@ -161,7 +163,7 @@ export interface CampaignRow {
   cost_usd: number | null;
 }
 
-export type GateKind = "creative-plan" | "task" | "final-review" | "task-failed" | "budget";
+export type GateKind = "creative-plan" | "task" | "final-review" | "task-failed" | "budget" | "resolve-session";
 
 export interface Gate {
   id: string;
@@ -208,6 +210,8 @@ export interface ServiceInfo {
   checks: string[];
   endpoint?: string;
   enabled?: boolean;
+  /** Solo en `resolve`: hay estación para la sesión interactiva (ADR-0010). */
+  session?: boolean;
 }
 
 export interface StorageLayer {

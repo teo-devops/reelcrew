@@ -13,6 +13,19 @@ from typing import Any
 from studio.platforms import platform_spec, publish_guide, publish_variants, spec_problems
 
 
+def next_master_path(master_path: str, deliverable_dir: str = "") -> str:
+    """master_v3.mp4 -> master_v4.mp4 (mismo directorio). Sin master previo: {deliverable_dir}/master_v1.mp4."""
+    import re
+
+    if not master_path:
+        return f"{deliverable_dir.rstrip('/')}/master_v1.mp4"
+    p = PurePosixPath(master_path)
+    m = re.search(r"_v(\d+)$", p.stem)
+    n = int(m.group(1)) + 1 if m else 2
+    stem = p.stem[: m.start()] if m else p.stem
+    return str(p.with_name(f"{stem}_v{n}.mp4"))
+
+
 def recipe_path(master_path: str) -> str:
     p = PurePosixPath(master_path)
     return str(p.with_name(f"{p.stem}.recipe.json"))
@@ -60,5 +73,5 @@ def measure_row(variant: dict[str, Any], m: dict[str, Any], path: str, size_byte
             "problems": spec_problems(m, spec, source_fps=m.get("source_fps"))}
 
 
-__all__ = ["measure_row", "package_manifest", "publish_dir", "publish_variants", "recipe_path", "skip_reason",
-           "variant_file"]
+__all__ = ["measure_row", "next_master_path", "package_manifest", "publish_dir", "publish_variants", "recipe_path",
+           "skip_reason", "variant_file"]

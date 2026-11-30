@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
 import {
+  ago,
+  dateTime,
   deliverableLabel,
   deliverableWork,
   GATE_KIND_LABEL,
@@ -267,6 +269,37 @@ export default function GatePage({ params }: { params: Promise<{ gateId: string 
             specs={specs}
             kitsu={kitsuProjectUrl((campaignGates.data?.gates ?? []).map((x) => x.kitsu_url).filter(Boolean))}
           />
+        ) : g.kind === "resolve-session" ? (
+          <div className="flex flex-col gap-3">
+            <p>
+              El montaje está abierto en Resolve: proyecto <span className="font-mono">{String(g.payload.project ?? "—")}</span>,
+              timeline <span className="font-mono">{String(g.payload.timeline ?? "—")}</span>
+              {Array.isArray(g.payload.size) && g.payload.fps != null && ` (${(g.payload.size as number[]).join("×")} a ${g.payload.fps} fps)`}. Ajusta
+              color y mezcla con el agente en la estación con Resolve:
+            </p>
+            <pre className="overflow-x-auto rounded-md bg-surface-muted p-3 font-mono text-caption">{String(g.payload.command ?? "")}</pre>
+            <p className="text-text-muted">
+              Caduca {dateTime(g.payload.expires_at as string | undefined)} ({ago(g.payload.expires_at as string | undefined)}); después se entrega el
+              master sin Resolve, que ya existe. El grafismo se añade como capa al renderizar.
+            </p>
+            {Array.isArray(g.payload.notes) && g.payload.notes.length > 0 && (
+              <ul className="list-disc pl-6">
+                {(g.payload.notes as string[]).map((n, i) => (
+                  <li key={i}>{n}</li>
+                ))}
+              </ul>
+            )}
+            {Array.isArray(g.payload.problems) && g.payload.problems.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="font-medium">La revisión anterior no cumplió</p>
+                <ul className="list-disc pl-6 text-text-muted">
+                  {(g.payload.problems as string[]).map((p, i) => (
+                    <li key={i}>{p}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
         ) : g.kind === "budget" ? (
           <div className="flex flex-col gap-3">
             <p>

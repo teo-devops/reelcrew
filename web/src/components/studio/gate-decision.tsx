@@ -18,6 +18,8 @@ const DECISION_WORD: Record<string, string> = {
   abort: "entregable abortado",
   "budget-approve": "presupuesto ampliado",
   "budget-reject": "entregable parado",
+  "resolve-session-approve": "renderizado desde Resolve",
+  "resolve-session-skip": "seguido sin Resolve",
 };
 
 /**
@@ -50,8 +52,8 @@ export function GateDecision({
   useEffect(() => setName(reviewer()), []);
 
   async function decide(choice: Choice) {
-    const approved = choice === "approve" || choice === "retry" || choice === "skip";
-    const action = kind === "task-failed" ? choice : "";
+    const approved = choice === "approve" || choice === "retry" || (choice === "skip" && kind === "task-failed");
+    const action = kind === "task-failed" || (kind === "resolve-session" && choice === "skip") ? choice : "";
     const errs: typeof errors = {};
     if (!name.trim()) errs.name = "Indica quién revisa";
     if ((choice === "reject" || choice === "abort") && !notes.trim())
@@ -70,7 +72,8 @@ export function GateDecision({
       await api.decide(gateId, approved, notes.trim(), action);
       invalidate("inbox");
       invalidate("campaigns");
-      onDecided(approved, DECISION_WORD[kind === "budget" ? `budget-${choice}` : choice] ?? (approved ? "aprobado" : "rechazado"));
+      const word = kind === "budget" || kind === "resolve-session" ? `${kind}-${choice}` : choice;
+      onDecided(approved, DECISION_WORD[word] ?? (approved ? "aprobado" : "rechazado"));
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && onStale) {
         onStale();
@@ -101,14 +104,25 @@ export function GateDecision({
             ? "Obligatorias al abortar. Al reintentar, el agente las recibe como indicaciones (p. ej. «sin música»). Quedan en el historial."
             : kind === "budget"
               ? "Obligatorias al parar: quedan en el historial."
-              : "Obligatorias al rechazar: el agente rehará el trabajo con ellas."
+              : kind === "resolve-session"
+                ? "Opcionales: quedan en el historial con la decisión."
+                : "Obligatorias al rechazar: el agente rehará el trabajo con ellas."
         }
         error={errors.notes}
       >
         {(a) => <Textarea {...a} value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} />}
       </Field>
       {failure && <ErrorState title="No se pudo enviar la decisión" message={failure} />}
-      {kind === "task-failed" ? (
+      {kind === "resolve-session" ? (
+        <div className="flex flex-wrap gap-3">
+          <Button type="submit" disabled={sending !== null}>
+            {sending === "approve" ? "Renderizando…" : "Renderizar desde Resolve"}
+          </Button>
+          <Button variant="secondary" disabled={sending !== null} onClick={() => void decide("skip")}>
+            {sending === "skip" ? "Siguiendo…" : "Seguir sin Resolve"}
+          </Button>
+        </div>
+      ) : kind === "task-failed" ? (
         <div className="flex flex-wrap gap-3">
           <Button type="submit" disabled={sending !== null}>
             {sending === "retry" ? "Reintentando…" : "Reintentar la tarea"}

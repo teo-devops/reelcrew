@@ -10,7 +10,8 @@ from __future__ import annotations
 from studio.models import CreativePlan, DeliverableSpec, Role, TaskGraph, VideoTopic
 
 
-def apply_treatments(plan: CreativePlan, videos: list[VideoTopic]) -> CreativePlan:
+def apply_treatments(plan: CreativePlan, videos: list[VideoTopic], *,
+                     resolve_session_enabled: bool = False) -> CreativePlan:
     by_id = {v.id: v for v in videos}
     for d in plan.deliverables:
         v = by_id.get(d.video_id)
@@ -31,7 +32,27 @@ def apply_treatments(plan: CreativePlan, videos: list[VideoTopic]) -> CreativePl
                 d.base_asset = next(a.path for a in v.source_assets if a.kind == "video")
         # Color y sonido se trabajan sobre un montaje nuevo; con la base intacta no se toca su imagen.
         d.needs_grade_mix = (d.needs_grade_mix or t.grade_mix) and d.edit_mode == "full_edit"
+        # Sesión en Resolve (ADR-0010): solo sobre un montaje nuevo (la base subida no se toca) y si hay estación
+        if t.resolve_session:
+            why = ("" if resolve_session_enabled and d.edit_mode == "full_edit" else
+                   "esta instalación no tiene estación de Resolve (STUDIO_RESOLVE_SESSION_ENABLED)"
+                   if not resolve_session_enabled else "mantiene el montaje subido: no hay timeline que acabar")
+            d.resolve_session = not why
+            if why:
+                risk = f"{d.id}: sin sesión en Resolve ({why}); el master sale del acabado ffmpeg"
+                if risk not in plan.risks:
+                    plan.risks.append(risk)
     return plan
+
+
+def normalize_graph(graph: TaskGraph, d: DeliverableSpec) -> TaskGraph:
+    """Ajustes deterministas del grafo que no merecen rehacer el plan: con sesión en Resolve (ADR-0010) el
+    master ffmpeg es un borrador, así que su tarea no pide gate humano (la sesión es la revisión final)."""
+    if d.resolve_session:
+        for t in graph.tasks:
+            if t.id.startswith("render-master"):
+                t.human_gate = False
+    return graph
 
 
 def _has(graph: TaskGraph, role: Role) -> bool:

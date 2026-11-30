@@ -26,6 +26,7 @@ const treatments = z.object({
   genai: z.boolean(),
   images: z.boolean(),
   grade_mix: z.boolean(),
+  resolve_session: z.boolean(),
   intensity: z.enum(["light", "medium", "full"]),
 });
 const video = z
@@ -77,6 +78,7 @@ const emptyVideo = (): FormValues["videos"][number] => ({
     genai: false,
     images: false,
     grade_mix: false,
+    resolve_session: false,
     intensity: "medium",
   },
 });
@@ -124,6 +126,10 @@ export default function NewCampaignPage() {
   const assets = useApi(() => api.assets());
   const voices = useApi(api.voices, [], { key: "voices", refetchOnFocus: false });
   const kits = useApi(api.brandKits, [], { key: "brand-kits", refetchOnFocus: false });
+  const services = useApi(api.services, [], { key: "services", refetchOnFocus: false });
+  // «Terminar en Resolve conmigo» solo si la instalación tiene estación para la sesión (ADR-0010)
+  const resolveSession = services.data?.services.some((s) => s.id === "resolve" && s.session) ?? false;
+  const treatmentKeys = TREATMENT_KEYS.filter((k) => k !== "resolve_session" || resolveSession);
   const voiceOptions = [
     { value: "none", label: "Sin locución generada" },
     ...(voices.data ?? []).filter((x) => !x.error).map((x) => ({ value: x.id, label: `${x.display_name} (${x.accent})` })),
@@ -459,7 +465,7 @@ export default function NewCampaignPage() {
                       />
                     </div>
                     <div className="flex flex-wrap gap-4">
-                      {TREATMENT_KEYS.map((k) => {
+                      {treatmentKeys.map((k) => {
                         const id = `v${i}-t-${k}`;
                         return (
                           <Controller

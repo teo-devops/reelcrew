@@ -31,6 +31,7 @@ const STAGE_LABEL: Record<string, string> = {
   qa_passed: "QA superado",
   qa_failed: "QA fallido",
   packaging: "Preparando la publicación",
+  resolve_session: "Sesión en Resolve",
   cancelled: "Cancelada",
   budget: "Presupuesto agotado",
 };
@@ -47,6 +48,7 @@ export const GATE_KIND_LABEL: Record<GateKind, string> = {
   "final-review": "Revisión final",
   "task-failed": "Tarea fallida",
   budget: "Presupuesto agotado",
+  "resolve-session": "Sesión en Resolve",
 };
 
 export const PLATFORM_LABEL: Record<string, string> = {
@@ -176,6 +178,7 @@ export const TREATMENT_LABEL = {
   genai: "Planos generados con IA",
   images: "Imágenes y portada",
   grade_mix: "Color y sonido",
+  resolve_session: "Terminar en Resolve conmigo",
 } as const;
 export const INTENSITY_LABEL: Record<VideoTreatments["intensity"], string> = {
   light: "Ligero",
@@ -207,6 +210,7 @@ export function deliverableWork(d: DeliverableSpec): string[] {
   if (d.needs_genai) out.push(TREATMENT_LABEL.genai);
   if (d.needs_thumbnail) out.push(TREATMENT_LABEL.images);
   if (d.needs_grade_mix) out.push(TREATMENT_LABEL.grade_mix);
+  if (d.resolve_session) out.push(TREATMENT_LABEL.resolve_session);
   return out;
 }
 

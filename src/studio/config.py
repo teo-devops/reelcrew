@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     # Acabado en DaVinci Resolve (workstation con worker resolve-edge). Sin él, el acabado es ffmpeg en el
     # cluster (ADR-0009): conform desde originales, look de color, loudness y master.
     resolve_enabled: bool = False
+    # Sesión interactiva en Resolve antes del QA (ADR-0010): una estación con Resolve Studio y su worker
+    # `resolve-jobs` (make resolve-jobs). Sin ella, la marca del brief se ignora y se avisa en los riesgos.
+    resolve_session_enabled: bool = False
+    queue_resolve_jobs: str = "resolve-jobs"     # jobs deterministas de Resolve (1 a la vez); resolve-edge = agentes
     runpod_enabled: bool = False
     higgsfield_api_key_id: str = ""              # console.higgsfield.ai (la API es aparte del plan web)
     higgsfield_api_key_secret: str = ""
@@ -80,8 +84,9 @@ class Settings(BaseSettings):
     runpod_base_url: str = "https://api.runpod.ai/v2"
     # --- Grafismo ---
     gfx_html_enabled: bool = False               # hay worker gfx-html (HyperFrames): ofrece ese proveedor
-    resolve_mcp_command: str = "python"
-    resolve_mcp_args: str = ""                   # p.ej. "/opt/davinci-resolve-mcp/src/server.py"
+    # MCP oficial de Resolve Studio 21.1+ (File › Setup AI Assistants lo instala junto al binario).
+    resolve_mcp_command: str = "/opt/resolve/bin/ResolveMCP"
+    resolve_mcp_args: str = ""
 
     # --- Observabilidad (OpenTelemetry -> Langfuse u otro backend OTLP) ---
     otel_endpoint: str = ""                      # p.ej. http://langfuse-web:3000/api/public/otel ; vacío = off

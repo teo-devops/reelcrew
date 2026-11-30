@@ -36,6 +36,8 @@ dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13"]
 studio-api = "studio.api.main:run"
 studio-worker = "studio.orchestrator.worker:main"
 studio-resolve-edge = "studio.edge.resolve_worker:main"
+studio-resolve-jobs = "studio.edge.resolve_worker:main_jobs"
+studio-resolve-session = "studio.edge.resolve_session:main"
 studio-ingest = "studio.medallion.ingest:main"
 studio-mcp = "studio.mcp.studio_server:main"
 studio-capabilities-mcp = "studio.mcp.capabilities_server:main"

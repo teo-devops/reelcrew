@@ -39,6 +39,8 @@ with workflow.unsafe.imports_passed_through():
         KitsuRef,
         PackageInput,
         QAReport,
+        ResolveSession,
+        ResolveSessionInput,
         Role,
         TaskGraph,
         TaskResult,
@@ -48,6 +50,7 @@ with workflow.unsafe.imports_passed_through():
     from studio.orchestrator import activities as acts
     from studio.orchestrator import dag
     from studio.platforms import queue_for_role, review_target
+    from studio.publish import next_master_path
 
 AGENT_RETRY = RetryPolicy(initial_interval=timedelta(seconds=10), backoff_coefficient=2.0, maximum_attempts=3)
 # run_role late cada 30 s: tres latidos perdidos = el agente (o su worker) ha muerto
@@ -59,7 +62,10 @@ MAX_QA_LOOPS = 2
 V2 = "orchestration-v2"
 RETRY_NOTES = "failure-retry-notes"   # reintentar un gate de fallo pasa las notas de la persona al agente
 PUBLISH_PACKAGE = "publish-package"   # tras QA: variantes por red + publish.json (fase 5)
+RESOLVE_SESSION = "resolve-session"   # sesión interactiva en Resolve antes del QA (ADR-0010)
 MEDIA_QUEUE = "studio-media"
+RESOLVE_JOBS_QUEUE = "resolve-jobs"
+RESOLVE_SESSION_TTL = timedelta(hours=48)
 CANCELLED_BY = "system:cancel"
 
 # Search attributes (filtros en Temporal UI). Se usan solo si la campaña arrancó con `CampaignId`
@@ -391,6 +397,74 @@ class DeliverableWorkflow(_Gates):
         self._status.tasks[task_id] = res.status
         return res
 
+    async def _resolve_session(self, inp: DeliverableInput, results: dict[str, TaskResult]) -> None:
+        """ADR-0010. La estación prepara el proyecto; la persona trabaja con el agente interactive-finisher y aprueba;
+        se renderiza el intermedio en Resolve y el master sale de él con render.master (ffmpeg: misma medida,
+        mismo perfil, grafismo como capa). Estación apagada, «Seguir sin Resolve» o caducidad: se queda el master
+        ffmpeg, que ya existe. Nada de esto tumba el entregable."""
+        d = inp.deliverable
+        wid = workflow.info().workflow_id
+        self._set_stage("resolve_session")
+        rinp = ResolveSessionInput(campaign_id=inp.campaign_id, branch=inp.branch, deliverable=d,
+                                   results=list(results.values()))
+        opts = {"task_queue": RESOLVE_JOBS_QUEUE, "schedule_to_start_timeout": timedelta(minutes=30),
+                "heartbeat_timeout": timedelta(minutes=10), "retry_policy": RetryPolicy(maximum_attempts=2)}
+
+        def note(text: str) -> None:
+            r = results.get("resolve-session")
+            results["resolve-session"] = TaskResult(
+                task_id="resolve-session", role=Role.FINISHING_EDITOR, status=TaskStatus.SKIPPED,
+                summary=f"{r.summary}\n{text}" if r else text)
+        try:
+            session = await workflow.execute_activity("prepare_resolve_session", rinp, result_type=ResolveSession,
+                                                      start_to_close_timeout=timedelta(hours=1), **opts)
+        except ActivityError as e:
+            note(f"Sin sesión en Resolve (la estación no la preparó: {e.cause or e}); se usa el master ffmpeg.")
+            return
+        problems: list[str] = []
+        for rev in range(1, MAX_REVISIONS + 2):
+            expires = workflow.now() + RESOLVE_SESSION_TTL
+            ap = await self._wait_gate(GateInfo(
+                id=f"{wid}:resolve-session:{rev}", kind=GateKind.RESOLVE_SESSION,
+                title=f"Sesión en Resolve: {d.name}"[:160], campaign_id=inp.campaign_id, video_id=d.video_id,
+                deliverable_id=d.id, role="interactive-finisher", review_in="web",
+                payload={"project": session.project, "timeline": session.timeline,
+                         "size": [session.width, session.height], "fps": session.fps,
+                         "command": f"make resolve-session CAMPAIGN={inp.campaign_id} DELIVERABLE={d.id}",
+                         "expires_at": expires.isoformat(), "notes": session.notes, "problems": problems,
+                         "master_ffmpeg": session.master_path}), timeout=RESOLVE_SESSION_TTL)
+            if not ap.approved:
+                note("Sin sesión en Resolve " + ("(caducó)" if ap.by == "system" else f"({ap.by}: seguir sin Resolve)")
+                     + "; se usa el master ffmpeg.")
+                return
+            try:
+                inter = await workflow.execute_activity(
+                    "render_resolve_session", rinp.model_copy(update={"session": session, "revision": rev}),
+                    result_type=TaskResult, start_to_close_timeout=timedelta(hours=3), **opts)
+                out_path = next_master_path(session.master_path,
+                                            f"silver/{inp.campaign_id}/{d.video_id}/{d.id}")
+                master = await workflow.execute_activity(
+                    "render_master_ffmpeg",
+                    CapabilityJob(id=f"{wid}-resolve-master-{rev}", capability="render.master", provider="ffmpeg",
+                                  campaign_id=inp.campaign_id, branch=inp.branch, requested_by="resolve-session",
+                                  params={"base_path": inter.outputs[0].path, "overlays": session.overlays,
+                                          "platform": d.platform, "out_path": out_path}),
+                    result_type=CapabilityResult, task_queue=MEDIA_QUEUE,
+                    schedule_to_start_timeout=timedelta(minutes=30), start_to_close_timeout=timedelta(hours=2),
+                    heartbeat_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2))
+            except ActivityError as e:
+                problems = [f"No se pudo renderizar: {e.cause or e}"]
+                continue
+            problems = list(master.detail.get("problems") or [])
+            if not problems:
+                results["resolve-session"] = TaskResult(
+                    task_id="resolve-session", role=Role.FINISHING_EDITOR, status=TaskStatus.DONE,
+                    summary=f"Master desde la sesión en Resolve (revisión {rev}): {out_path}",
+                    outputs=[*inter.outputs, *master.outputs])
+                return
+        note("La sesión en Resolve no produjo un master que cumpla tras varias revisiones: "
+             + "; ".join(problems) + ". Se usa el master ffmpeg.")
+
     @workflow.run
     async def run(self, inp: DeliverableInput) -> DeliverableOutcome:
         self._sa, self._review = inp.search_attributes, inp.review
@@ -416,6 +490,8 @@ class DeliverableWorkflow(_Gates):
             if end != "done":
                 self._set_stage(end)
                 return outcome(None)
+            if inp.deliverable.resolve_session and workflow.patched(RESOLVE_SESSION):
+                await self._resolve_session(inp, results)
         else:
             # Camino original (campañas anteriores a ADR-0007): ejecución por oleadas
             for wave in dag.topo_order(inp.graph):

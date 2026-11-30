@@ -51,6 +51,8 @@ def expected_queues() -> dict[str, dict[str, Any]]:
         for p, spec in c.get("providers", {}).items():
             if provider_available(spec):
                 add(spec["queue"], f"{cap} · {p}", p == c.get("default_provider"))
+    if s.resolve_session_enabled:   # ADR-0010: sin worker, cada sesión espera 30 min y sigue con el master ffmpeg
+        add(s.queue_resolve_jobs, "sesión interactiva en Resolve", False)
     return q
 
 

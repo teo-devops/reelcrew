@@ -18,6 +18,7 @@ from temporalio import activity
 
 from studio.activity_feed import FeedContext
 from studio.agents.runtime import run_role
+from studio.config import get_settings
 from studio.integrations.kitsu import publish_gate_to_kitsu
 from studio.medallion import campaign_branch, gold_manifest_path, media, silver_path
 from studio.medallion.store import MediaStore
@@ -37,7 +38,7 @@ from studio.models import (
     VideoTopic,
 )
 from studio.orchestrator import dag
-from studio.orchestrator.treatments import apply_treatments, graph_problems
+from studio.orchestrator.treatments import apply_treatments, graph_problems, normalize_graph
 from studio.platforms import choose_route, platform_spec, review
 
 
@@ -181,7 +182,8 @@ async def plan_creative(brief: Brief, silver_assets: list[AssetRef]) -> Creative
     plan, _ = await run_role(Role.CREATIVE_DIRECTOR, prompt, CreativePlan,
                              feed=FeedContext(campaign_id=activity.info().workflow_id, role=Role.CREATIVE_DIRECTOR,
                                               task_id="creative-plan"))
-    return apply_treatments(assign_videos(plan, videos), videos)  # type: ignore[arg-type]
+    return apply_treatments(assign_videos(plan, videos), videos,  # type: ignore[arg-type]
+                            resolve_session_enabled=get_settings().resolve_session_enabled)
 
 
 @activity.defn
@@ -213,6 +215,8 @@ def check_production(plan: CreativePlan, prod: ProductionPlan) -> None:
         if bad:
             raise ValueError(f"Ids de tarea no válidos en {g.deliverable_id}: {bad}")
     by_id = {d.id: d for d in plan.deliverables}
+    for g in prod.graphs:
+        normalize_graph(g, by_id[g.deliverable_id])
     problems = [p for g in prod.graphs for p in graph_problems(g, by_id[g.deliverable_id])]
     if problems:
         raise ValueError("El grafo no cumple lo pedido en el brief: " + "; ".join(problems))

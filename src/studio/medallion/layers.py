@@ -61,6 +61,7 @@ WRITE_POLICY: dict[Layer, set[str]] = {
         "data-wrangler", "story-editor", "colorist", "sound-designer",
         "genai-artist", "voice-artist", "motion-designer", "social-strategist",
         "finishing-editor",   # OTIO de conform/versiones intermedias del acabado (los renders van por jobs)
+        "interactive-finisher",   # sesión interactiva de acabado: registro de decisiones y fotogramas (ADR-0010)
     },
     Layer.GOLD: {"qa-supervisor"},   # solo se llega a gold pasando QA (+ gate humano)
 }

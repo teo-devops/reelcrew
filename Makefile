@@ -1,4 +1,4 @@
-.PHONY: help install up up-gpu down init test lint worker resolve-edge comfy-edge demo k8s-dev kind-up kind-down
+.PHONY: help install up up-gpu down init test lint worker resolve-edge resolve-jobs resolve-session comfy-edge demo k8s-dev kind-up kind-down
 
 help:            ## Lista de comandos
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-14s %s\n",$$1,$$2}'
@@ -27,8 +27,14 @@ lint:            ## Lint + tipos
 worker:          ## Worker local de la cola de agentes
 	STUDIO_WORKER_QUEUE=studio-agents uv run studio-worker
 
-resolve-edge:    ## Worker edge en una workstation con DaVinci Resolve Studio abierto
+resolve-edge:    ## Worker edge en una workstation con DaVinci Resolve Studio abierto (agentes por MCP)
 	uv run studio-resolve-edge
+
+resolve-jobs:    ## Worker de jobs de Resolve (conform, render, sesión interactiva) en la estación con Resolve Studio
+	uv run studio-resolve-jobs
+
+resolve-session: ## Abre la sesión interactiva en Resolve de un entregable: make resolve-session CAMPAIGN=… DELIVERABLE=…
+	uv run studio-resolve-session --campaign "$(CAMPAIGN)" --deliverable "$(DELIVERABLE)"
 
 comfy-edge:      ## Worker edge junto a un ComfyUI local (STUDIO_WORKER_QUEUE=comfy-video|comfy-image)
 	uv run studio-comfy-edge

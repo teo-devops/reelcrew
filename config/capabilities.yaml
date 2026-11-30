@@ -92,14 +92,14 @@ capabilities:
     default_provider: ffmpeg
     providers:
       ffmpeg:  {activity: conform_master_ffmpeg, queue: studio-media}
-      resolve: {activity: conform_otio_resolve, queue: resolve-edge, requires: [resolve_enabled]}
+      resolve: {activity: conform_otio_resolve, queue: resolve-jobs, requires: [resolve_enabled]}
 
   render.master:
     description: "Renderizar el master de una plataforma: desde la timeline de la NLE (resolve) o, en
       entregables overlay_on_base, componiendo la base intacta + overlays con alfa (ffmpeg, sin NLE)"
     default_provider: ffmpeg
     providers:
-      resolve: {activity: render_resolve, queue: resolve-edge, requires: [resolve_enabled]}
+      resolve: {activity: render_resolve, queue: resolve-jobs, requires: [resolve_enabled]}
       ffmpeg:  {activity: render_master_ffmpeg, queue: studio-media}
 
   media.frame:

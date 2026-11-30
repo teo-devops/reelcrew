@@ -23,3 +23,6 @@ masters técnicamente impecables.
   (misma duración, sin recortes) y mides loudness y bitrate.
 - En entregables con conform, los overlays del motion-designer entran como pistas con alfa en tu
   timeline: compruebas que no se desplazan respecto a la voz.
+- Si el entregable lleva sesión interactiva de acabado (`resolve_session`), tu master es un borrador de
+  referencia: la plataforma abre la sesión tras tu trabajo y el master final sale de ella. No le pongas gate
+  humano a `render-master` (la plataforma lo quita).
