@@ -42,13 +42,15 @@ def media_rule() -> Rule:
     """Material para bronze (vídeo, foto, audio). El tope global es el del vídeo; luego, el de su tipo."""
     from studio.config import get_settings
 
-    return Rule(get_settings().upload_max_mb * MB, MEDIA_VIDEO + MEDIA_IMAGE + MEDIA_AUDIO)
+    return Rule(get_settings().upload_max_mb * MB, MEDIA_VIDEO + MEDIA_IMAGE + MEDIA_AUDIO + MEDIA_OVERLAY)
 
 
 MEDIA_VIDEO = ("mp4", "mov", "webm")
 MEDIA_IMAGE = ("jpg", "png", "webp", "heic")
 MEDIA_AUDIO = ("wav", "mp3", "m4a", "flac", "ogg")
-MEDIA_LIMIT_MB = {"image": 50, "audio": 500}       # el vídeo usa settings.upload_max_mb
+MEDIA_OVERLAY = ("ass", "srt")                      # grafismo o subtítulos hechos fuera, como capa (ADR-0011)
+MEDIA_LIMIT_MB = {"image": 50, "audio": 500, "overlay": 20}   # el vídeo usa settings.upload_max_mb
+_SRT_START = re.compile(rb"^\d+\r?\n\d{2}:\d{2}:\d{2}[,.]\d{3} --> ")
 ZIP_MAX_ENTRIES = 200
 _SVG_FORBIDDEN = re.compile(rb"<script|<foreignObject|\son[a-z]+\s*=|javascript:"
                             rb"|(?:href|src)\s*=\s*[\"']\s*(?:https?:|//|data:text)",
@@ -93,6 +95,10 @@ def sniff(head: bytes) -> str:
     if head[:4] == b"PK\x03\x04":
         return "zip"
     text = head.lstrip(b"\xef\xbb\xbf \t\r\n")
+    if text[:13] == b"[Script Info]":
+        return "ass"
+    if _SRT_START.match(text):
+        return "srt"
     if text[:1] in (b"{", b"["):
         return "json"
     if text[:5] == b"<?xml" or text[:4].lower() == b"<svg":
@@ -116,6 +122,15 @@ def _check_content(path: Path, typ: str) -> None:
             json.loads(path.read_text(encoding="utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
             raise HTTPException(422, f"JSON inválido: {e}") from e
+    elif typ in ("ass", "srt"):
+        try:
+            data = path.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError as e:
+            raise HTTPException(422, "Subtítulos/grafismo: el fichero no está en UTF-8") from e
+        if typ == "ass" and ("[Events]" not in data or "Dialogue:" not in data):
+            raise HTTPException(422, "ASS sin sección [Events] o sin ningún Dialogue")
+        if typ == "srt" and "-->" not in data:
+            raise HTTPException(422, "SRT sin ningún tiempo «-->»")
     elif typ == "zip":
         try:
             with zipfile.ZipFile(path) as z:
@@ -158,7 +173,8 @@ def received(file: UploadFile, kind: str) -> Iterator[Received]:
             raise HTTPException(415, f"'{safe_name(file.filename or '')}' no es {kind} admitido "
                                      f"({', '.join(rule.types)}); su contenido parece '{typ or 'desconocido'}'")
         if kind == "media":
-            family = "image" if typ in MEDIA_IMAGE else "audio" if typ in MEDIA_AUDIO else "video"
+            family = ("image" if typ in MEDIA_IMAGE else "audio" if typ in MEDIA_AUDIO
+                      else "overlay" if typ in MEDIA_OVERLAY else "video")
             limit = MEDIA_LIMIT_MB.get(family)
             if limit and size > limit * MB:
                 raise HTTPException(413, f"'{safe_name(file.filename or '')}' supera {limit} MB ({family})")

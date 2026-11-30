@@ -107,8 +107,9 @@ def loudnorm_filter(path: Path, lufs: float, tp: float) -> str:
 
 
 def compose_master(base: Path, overlays: list[dict[str, Any]], spec: dict[str, Any], out: Path,
-                   crf: int = 14, look: dict[str, Any] | None = None) -> dict[str, Any]:
-    """overlays: [{"file": Path, "start": s}] en orden de apilado (el último queda encima).
+                   crf: int = 14, look: dict[str, Any] | None = None, fontsdir: Path | None = None) -> dict[str, Any]:
+    """overlays: [{"file": Path, "start": s}] en orden de apilado (el último queda encima). Un `.ass` se quema con
+    libass en su sitio de la pila (texto vectorial a la resolución de entrega); `fontsdir`: fuentes del kit.
 
     Entrega: resolución del perfil, fps de la fuente sin pasarse (`delivery_fps`), HDR -> SDR Rec.709, H.264
     High 8 bit; con `bitrate_mbps` en el perfil, ABR al objetivo con techo `max_bitrate_mbps` (un CRF puro
@@ -122,16 +123,35 @@ def compose_master(base: Path, overlays: list[dict[str, Any]], spec: dict[str, A
     base_fps = _fps(v)
     fps = delivery_fps(base_fps, spec)
     inputs = ["-i", str(base)]
-    for o in overlays:
+    from studio.gfx.ass import ffmpeg_filter, shift
+
+    ass_files: dict[int, Path] = {}      # overlays ASS: se queman con libass, no son una entrada de vídeo
+    n_in = 0
+    in_idx: dict[int, int] = {}
+    for i, o in enumerate(overlays):
         f = Path(o["file"])
+        if f.suffix.lower() == ".ass":
+            start = float(o.get("start", 0))
+            if start:                    # libass no tiene desfase: se desplazan los tiempos en una copia
+                moved = out.parent / f".{f.stem}.shift{i}.ass"
+                moved.parent.mkdir(parents=True, exist_ok=True)
+                moved.write_text(shift(f.read_text(encoding="utf-8-sig"), start), encoding="utf-8")
+                f = moved
+            ass_files[i] = f
+            continue
         dec = ["-c:v", "libvpx-vp9"] if f.suffix == ".webm" else []     # decodificador VP9 con alfa
         inputs += ["-itsoffset", f"{float(o.get('start', 0)):.3f}", *dec, "-i", str(f)]
+        n_in += 1
+        in_idx[i] = n_in
     sdr = sdr_filter(v)
     color = look_filter(look)
     chain = [f"[0:v]{sdr + ',' if sdr else ''}scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
              f"crop={w}:{h},{color + ',' if color else ''}fps={fps},format=yuv444p[v0]"]
     for i in range(len(overlays)):
-        chain.append(f"[{i + 1}:v]fps={fps},scale={w}:{h}:flags=lanczos,format=rgba[o{i}]")
+        if i in ass_files:               # a la resolución de entrega: libass escala su PlayRes al vídeo
+            chain.append(f"[v{i}]{ffmpeg_filter(ass_files[i], fontsdir)}[v{i + 1}]")
+            continue
+        chain.append(f"[{in_idx[i]}:v]fps={fps},scale={w}:{h}:flags=lanczos,format=rgba[o{i}]")
         chain.append(f"[v{i}][o{i}]overlay=0:0:eof_action=pass:format=auto[v{i + 1}]")
     archive = spec.get("codec") == "prores"
     pix = "yuv422p10le" if archive else "yuv420p"

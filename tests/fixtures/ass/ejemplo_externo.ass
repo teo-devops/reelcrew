@@ -1,0 +1,33 @@
+[Script Info]
+; Extracto del overlay que una IA externa generó para un vídeo del usuario (2026-11-30): caso de prueba del lint.
+ScriptType: v4.00+
+PlayResX: 1440
+PlayResY: 2560
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: G,Montserrat ExtraBold,80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Sub,Montserrat ExtraBold,140,&H00FFFFFF,&H00FFFFFF,&H1A0D0A06,&H64000000,0,0,0,0,100,100,1,0,1,6,5,5,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 30,0:00:00.86,0:00:01.64,Sub,,0,0,0,,{\an5\pos(720,1894.4)\fscx62\fscy62\t(0,90,\fscx108\fscy108)\t(90,170,\fscx100\fscy100)\fad(0,90)}{\1c&HFFFFFF&\1a&H00&\3a&H20&\4a&H70&}BUENAS
+Dialogue: 30,0:00:01.62,0:00:01.98,Sub,,0,0,0,,{\an5\pos(720,1894.4)}ANDO CACHARREANDO
+Dialogue: 30,0:00:02.56,0:00:03.24,Sub,,0,0,0,,{\an5\pos(720,1894.4)}CON APARATICOS
+Dialogue: 30,0:00:03.52,0:00:03.90,Sub,,0,0,0,,{\an5\pos(720,1894.4)}HOY TOCA MONTAR
+Dialogue: 30,0:00:06.54,0:00:07.22,Sub,,0,0,0,,{\an5\pos(720,2048)}MARCA TECMOJO Y
+Dialogue: 30,0:00:22.94,0:00:23.80,Sub,,0,0,0,,{\an5\pos(720,2176)}ENTONCES PAILA
+Dialogue: 30,0:00:04.58,0:00:04.80,Sub,,0,0,0,,{\an5\pos(720,2048)\fscx62\fscy62}{\1c&HFFFFFF&\1a&H00&}PARA {\1c&HFFFFFF&\1a&H8C&}EL {\1c&HFFFFFF&\1a&H8C&}MINIRACK
+Dialogue: 30,0:00:19.74,0:00:19.94,Sub,,0,0,0,,{\an5\pos(720,2176)\fscx62\fscy62}{\1c&HFFFFFF&\1a&H00&}COMO {\1c&HFFFFFF&\1a&H8C&}BUEN
+Dialogue: 30,0:00:50.46,0:00:50.60,Sub,,0,0,0,,{\an5\pos(720,2214.4)\fscx62\fscy62}{\1c&HFFFFFF&\1a&H00&}LOS {\1c&HFFFFFF&\1a&H8C&}PANELES
+Dialogue: 30,0:01:15.16,0:01:15.46,Sub,,0,0,0,,{\an5\pos(720,2201.6)}{\1c&HFFFFFF&\1a&H00&}SÍGUEME {\1c&HFFFFFF&\1a&H8C&}PARA {\1c&HFFFFFF&\1a&H8C&}MÁS
+Dialogue: 20,0:00:00.60,0:00:04.50,G,,0,0,0,,{\an7\pos(720,290)\bord0\shad0\1c&H17110D&\p1}m -221 -53.6 l 221 -53.6 l 221 53.6 l -221 53.6{\p0}
+Dialogue: 22,0:00:00.60,0:00:04.50,G,,0,0,0,,{\an5\pos(767.2,292.1)\fnMontserrat ExtraBold\fs105.0\1c&HFFFFFF&}HOMELAB
+Dialogue: 22,0:00:12.05,0:00:12.75,G,,0,0,0,,{\an5\pos(767.2,292.1)\fnMontserrat ExtraBold\fs105.0\1c&HFFFFFF&}HOME LAB
+Dialogue: 22,0:00:22.94,0:00:24.10,G,,0,0,0,,{\an5\pos(1090,625)\frz8\fnMontserrat Black\fs160\1c&H4545FF&}PAILA
+Dialogue: 22,0:00:37.60,0:00:40.05,G,,0,0,0,,{\an5\pos(1050,1211.2)\fnMontserrat ExtraBold\fs62.5\1c&HFFFFFF&}+ CÓMPUTO = + CALOR
+Dialogue: 22,0:01:14.30,0:01:16.81,G,,0,0,0,,{\an5\pos(761.6,291.9)\fnMontserrat ExtraBold\fs92.5\1c&H17110D&}SÍGUENOS PARA MÁS
+Dialogue: 22,0:01:14.85,0:01:16.81,G,,0,0,0,,{\an5\pos(753,441.1)\fnMontserrat ExtraBold\fs57.5\1c&HFFFFFF&}PRÓXIMA FASE: INSTALAR CÓMPUTO
