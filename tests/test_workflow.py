@@ -376,8 +376,17 @@ async def test_enrichment_transcribes_each_video_in_its_language_before_the_plan
         if job.params["out_dir"].endswith("a2"):
             raise ValueError("whisper se cae")
         return CapabilityResult(job_id=job.id, capability=job.capability, provider="whisper", ok=True,
-                                outputs=[AssetRef(layer="silver", path=f"{job.params['out_dir']}/transcript.json",
-                                                  kind="json")])
+                                outputs=[AssetRef(layer="silver", path=f"{job.params['out_dir']}/{n}", kind="json")
+                                         for n in ("transcript.json", "sentences.json")])
+
+    analyzed: list[str] = []
+
+    @activity.defn(name="analyze_transcript_job")
+    async def analyze(job: CapabilityJob) -> CapabilityResult:
+        analyzed.append(job.params["sentences_path"])
+        out = job.params["sentences_path"].replace("sentences.json", "semantics.json")
+        return CapabilityResult(job_id=job.id, capability=job.capability, provider="claude", ok=True,
+                                outputs=[AssetRef(layer="silver", path=out, kind="json")])
 
     @activity.defn(name="plan_creative")
     async def plan(brief: Brief, silver: list) -> CreativePlan:
@@ -389,7 +398,7 @@ async def test_enrichment_transcribes_each_video_in_its_language_before_the_plan
         VideoTopic(id="v1", title="1", topic="t", source_assets=[src("bronze/x/1.mp4")]),
         VideoTopic(id="v2", title="2", topic="t", language="en", source_assets=[src("bronze/x/2.mp4"),
                                                                                   src("bronze/x/3.mp4")])])
-    fakes = [f for f in FAKES if f.__name__ not in ("f_enrich", "f_plan")] + [enrich, transcribe, plan]
+    fakes = [f for f in FAKES if f.__name__ not in ("f_enrich", "f_plan")] + [enrich, transcribe, plan, analyze]
     async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
         workers = [Worker(env.client, task_queue=q, activities=fakes,
                           workflows=[CampaignWorkflow, DeliverableWorkflow, CapabilityJobWorkflow]) for q in QUEUES]
@@ -401,3 +410,5 @@ async def test_enrichment_transcribes_each_video_in_its_language_before_the_plan
     assert sorted(set(transcribed)) == [("a0", "es"), ("a1", "en"), ("a2", "en")]
     assert transcribed.count(("a2", "en")) == 2                              # reintenta una vez y sigue
     assert sum(p.endswith("/transcript.json") for p in set(seen_silver)) == 2   # el de a2 falló y no tumbó nada
+    assert len(set(analyzed)) == 2 and all(p.endswith("/sentences.json") for p in analyzed)   # una por vídeo
+    assert sum(p.endswith("/semantics.json") for p in set(seen_silver)) == 2           # y llega al plan creativo

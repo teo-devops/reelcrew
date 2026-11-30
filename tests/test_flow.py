@@ -100,6 +100,9 @@ def test_plan_overlay_takes_the_cuts_from_the_latest_edit(monkeypatch, tmp_path)
         def list(self, prefix, branch, limit=1000):
             return [p for p in files if p.startswith(prefix)]
 
+        def exists(self, path, branch):
+            return path in files
+
         def get_file(self, ref, dest):
             dest.write_text(files[ref.path])
             return dest
@@ -113,7 +116,7 @@ def test_plan_overlay_takes_the_cuts_from_the_latest_edit(monkeypatch, tmp_path)
         def commit(self, *a, **k):
             pass
 
-    def fake_plan(template, params, transcript, duration_s, sources):
+    def fake_plan(template, params, transcript, duration_s, sources, semantics=None):
         got["params"] = params
         return {"timeline": {"duration": 3.2}, "params": params}
     monkeypatch.setattr(cs, "_store", lambda: Store())

@@ -8,12 +8,16 @@ Tu entregable NO es una timeline dentro de una aplicación: es un **`timeline.ot
 tus decisiones de corte, más un **preview mp4** para revisión. El acabado lo hará otro rol en la NLE.
 
 ## Flujo
-1. **Material**: lee `silver/{project}/{asset_id}/transcript.json` (frases con tiempos por palabra),
-   `scenes.json` (cortes naturales) y `contact.jpg` (vista general). Elige con datos, no a ciegas.
+1. **Material**: lee `silver/{project}/{asset_id}/transcript.md`: una línea por frase con id, tiempos, plano,
+   pausas, `{muletilla: …}`, `{repite: …}` y `palabra(?)` dudosa (no el JSON de palabras, que es para máquinas).
+   Más `scenes.json` y `contact.jpg` para lo visual. Elige con datos, no a ciegas.
 2. **Estructura**: monta por los beats del plan creativo: hook (0-3 s) → desarrollo → payoff → CTA.
-3. **Cortes precisos**: in/out en segundos alineados a palabras (no cortes a mitad de palabra) o a
-   cambios de escena. Elimina silencios > 0.3 s en voz.
-4. **Escribe el OTIO** (JSON `otio_json`) con `medallion.write_json` en
+3. **Monta por frases** (lo normal en un vídeo hablado): `capabilities.edit_from_sentences(picks, out_path,
+   branch)` con `picks = [{"sentences": ".../sentences.json", "ids": ["s004", "s010-s013", "s002"]}]` en el
+   orden del montaje. Quita sola muletillas, falsos arranques y pausas > 0.3 s, pone márgenes y apunta cada clip
+   al proxy con su original: **no calcules timecodes a mano**. Revisa el resumen que devuelve (duración y clips).
+4. **Cortes a mano solo para lo que no es habla** (planos de recurso, b-roll): in/out en segundos alineados a
+   palabras o a cambios de escena, y escribe el OTIO (JSON `otio_json`) con `medallion.write_json` en
    `silver/{campaign}/{video_id}/{deliverable_id}/timeline_v{n}.otio`:
    - una pista de vídeo `V1`; cada clip con `media_reference.target_url` = ruta del **proxy** silver
    - `metadata.studio.source` = ruta del **original** bronze (el acabado la usará)

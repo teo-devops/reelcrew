@@ -10,7 +10,9 @@ Ruta: `silver/{project}/{asset_id}/` (asset_id = primeros 16 hex del sha256 del 
 |------------------|--------------------------------------|-----------------------------------------|
 | proxy.mp4        | ffmpeg H.264 1080p CRF23 faststart   | revisión rápida y montaje offline       |
 | audio.wav        | ffmpeg mono 16 kHz                   | transcripción                           |
-| transcript.json  | faster-whisper (word timestamps)     | selects por contenido, subtítulos       |
+| transcript.json  | faster-whisper (word timestamps)     | subtítulos y grafismo (máquinas)        |
+| sentences.json   | studio.transcript.view               | montar por frases (edit_from_sentences) |
+| transcript.md    | studio.transcript.view               | lo que lee un agente o una persona      |
 | scenes.json      | PySceneDetect (ContentDetector)      | cortes naturales, selects visuales      |
 | contact.jpg      | ffmpeg fps=1/2 tile 6x6              | que un agente "vea" el clip en 1 imagen |
 | tags.json        | modelo visión (opcional)             | búsqueda: lugar, sujeto, plano, emoción |

@@ -207,12 +207,85 @@ async def extract_frame(asset_path: str, times_s: list[float], out_dir: str, bra
 
 @server.tool()
 async def transcribe(asset_path: str, out_dir: str, branch: str, language: str = "es", scenes: bool = True,
-                     wait_s: float = 600) -> dict:
+                     wait_s: float = 600, vocabulary: list[str] | None = None, brand: str = "") -> dict:
     """Transcribe un vídeo/audio del material (faster-whisper, timestamps por palabra) y detecta sus cortes de
     plano. out_dir: carpeta silver del asset, p.ej. silver/{campaign}/{video_id}/{asset_id}; ahí deja
-    transcript.json y scenes.json. Puede tardar minutos: si devuelve un job id, consúltalo con get_job."""
+    transcript.json, scenes.json, sentences.json y transcript.md (la vista para leer y montar por frases).
+    vocabulary / brand ("id@versión"): nombres, productos y jerga que Whisper debe acertar.
+    Al empezar una campaña la plataforma ya lo hace con el material: úsalo para material nuevo.
+    Puede tardar minutos: si devuelve un job id, consúltalo con get_job."""
     return await _run("media.transcribe", {"asset_path": asset_path, "out_dir": out_dir, "language": language,
-                                           "scenes": scenes}, branch, wait_s=wait_s)
+                                           "scenes": scenes, "vocabulary": vocabulary or [],
+                                           **({"brand": brand} if brand else {})}, branch, wait_s=wait_s)
+
+
+@server.tool()
+async def analyze_transcript(sentences_path: str, branch: str, vocabulary: list[str] | None = None,
+                             force: bool = False, wait_s: float = 300) -> dict:
+    """Capa semántica de una transcripción (text.semantics): capítulos con titular e icono, términos por clase
+    (tech, slang, emphasis, negative, positive), grafía canónica de nombres, ganchos (ids de frase) y el CTA hablado,
+    en semantics.json junto a sentences.json. Lo que no se dice tal cual se descarta. Cacheado: repetirlo sobre la
+    misma transcripción es gratis (force=True rehace). Úsalo sobre la transcripción del conform antes del grafismo."""
+    return await _run("text.semantics", {"sentences_path": sentences_path, "vocabulary": vocabulary or [],
+                                         "force": force}, branch, wait_s=wait_s)
+
+
+@server.tool()
+def edit_from_sentences(picks: list[dict[str, Any]], out_path: str, branch: str, name: str = "montaje",
+                        trim_fillers: bool = True, max_pause_s: float = 0.3) -> dict[str, Any]:
+    """Monta por frases (edición tipo transcript): devuelve un timeline OTIO sin calcular un solo timecode.
+    picks, en el orden del montaje: [{"sentences": "silver/…/{asset}/sentences.json", "ids": ["s003-s006", "s009"],
+    "trim_fillers": true?}]. Lee los ids en transcript.md. Con trim_fillers quita muletillas y falsos arranques;
+    una pausa mayor que max_pause_s parte el clip (no entra en el montaje). Cada clip apunta al proxy y lleva el
+    original (el conform usa el original). Guarda el .otio en out_path (silver) y devuelve su resumen."""
+    from studio.medallion.layers import layer_of
+    from studio.models import AssetRef
+    from studio.timeline.otio_tools import build, dumps, summarize
+    from studio.transcript.view import clips_for
+
+    if not out_path.startswith("silver/") or not out_path.endswith(".otio"):
+        raise ValueError("out_path debe ser un .otio en silver/")
+    store = _store()
+    cuts: list[dict[str, Any]] = []
+    fps = 0.0
+    with tempfile.TemporaryDirectory() as tmp:
+        for n, pick in enumerate(picks):
+            sp = str(pick["sentences"])
+            sents = json.loads(store.get_file(AssetRef(layer=layer_of(sp), path=sp, branch=branch),
+                                              Path(tmp) / f"s{n}.json").read_text(encoding="utf-8"))
+            if not fps:
+                fps = _asset_fps(store, sp.rsplit("/", 1)[0] + "/probe.json", branch, Path(tmp))
+            proxy, original = sents.get("source", ""), sents.get("original", "")
+            if not proxy:
+                raise ValueError(f"{sp} no dice de qué vídeo sale (campo source)")
+            ids = list(pick["ids"])
+            for c in clips_for(sents, ids, trim_fillers=bool(pick.get("trim_fillers", trim_fillers)),
+                               max_pause_s=max_pause_s):
+                cuts.append({"path": proxy, "source": original or None, "in_s": c["in_s"], "dur_s": c["dur_s"],
+                             "name": f"{Path(proxy).parent.name}:{','.join(ids)}"})
+    if not cuts:
+        raise ValueError("Ninguna frase elegida tiene palabras que montar")
+    tl = build(name, fps or 30, cuts)
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "edit.otio"
+        f.write_text(dumps(tl), encoding="utf-8")
+        store.put_file(f, out_path, branch, "timeline")
+    store.commit(branch, f"[{ROLE}] montaje por frases {out_path}", {"clips": str(len(cuts))})
+    return {"otio_path": out_path, "fps": fps or 30, **summarize(tl)}
+
+
+def _asset_fps(store: Any, probe_path: str, branch: str, tmp: Path) -> float:
+    """fps del vídeo según el probe.json que deja el enriquecimiento junto al proxy (0 si no está)."""
+    from studio.medallion.layers import layer_of
+    from studio.models import AssetRef
+
+    if not store.exists(probe_path, branch):
+        return 0.0
+    probe = json.loads(store.get_file(AssetRef(layer=layer_of(probe_path), path=probe_path, branch=branch),
+                                      tmp / "probe.json").read_text(encoding="utf-8"))
+    v = next((s for s in probe.get("streams", []) if s.get("codec_type") == "video"), {})
+    num, _, den = str(v.get("r_frame_rate", "0/1")).partition("/")
+    return round(float(num) / float(den or 1), 3) if float(den or 1) else 0.0
 
 
 @server.tool()
@@ -261,6 +334,11 @@ def plan_overlay(template: str, params: dict[str, Any], transcript_path: str, ba
         tpath = store.get_file(AssetRef(layer=layer_of(transcript_path), path=transcript_path, branch=branch),
                                Path(tmp) / "transcript.json")
         transcript = json.loads(tpath.read_text(encoding="utf-8"))
+        sem_path = transcript_path.rsplit("/", 1)[0] + "/semantics.json"
+        semantics = None
+        if store.exists(sem_path, branch):      # capa semántica de esta transcripción (analyze_transcript)
+            semantics = json.loads(store.get_file(AssetRef(layer=layer_of(sem_path), path=sem_path, branch=branch),
+                                                  Path(tmp) / "semantics.json").read_text(encoding="utf-8"))
         params = dict(params)
         cuts_from = ""
         if "cuts" not in params:
@@ -275,7 +353,8 @@ def plan_overlay(template: str, params: dict[str, Any], transcript_path: str, ba
                                    Path(tmp) / "edit.otio")
                 params["cuts"], cuts_from = cut_times(loads(o.read_text(encoding="utf-8"))), otio_path
     plan = make_plan(template, params, transcript, duration_s,
-                     sources={"transcript": transcript_path, "base": base_path})
+                     sources={"transcript": transcript_path, "base": base_path,
+                              **({"semantics": sem_path} if semantics else {})}, semantics=semantics)
     store.put_json(plan, out_path, branch)
     srt_path = out_path.rsplit(".", 1)[0] + ".srt"
     with tempfile.TemporaryDirectory() as tmp:
@@ -284,6 +363,7 @@ def plan_overlay(template: str, params: dict[str, Any], transcript_path: str, ba
         store.put_file(f, srt_path, branch, "other")
     store.commit(branch, f"[{ROLE}] plan de grafismo {out_path}", {"template": template})
     return {**summary(plan), "plan_path": out_path, "srt_path": srt_path,
+            **({"semantics_from": sem_path} if semantics else {}),
             **({"cuts_from": cuts_from, "cuts": params["cuts"]} if cuts_from else {})}
 
 

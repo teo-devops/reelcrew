@@ -65,11 +65,52 @@ def _otio(outputs: list[AssetRef], branch: str, store: Store) -> list[str]:
     return problems
 
 
+_STOP = {"de", "la", "el", "los", "las", "y", "a", "en", "para", "pa", "por", "con", "un", "una", "que", "mi", "tu",
+         "the", "to", "for", "and", "of", "my", "your", "me", "te", "lo", "más", "mas", "more"}
+
+
+def cta_mismatch(written: str, spoken: str) -> bool:
+    """¿El CTA escrito dice otra cosa que el hablado? Compara palabras con contenido (sin artículos ni
+    preposiciones): si no comparten al menos la mitad de las del hablado, no es el mismo CTA."""
+    from studio.transcript.view import norm
+
+    def content(s: str) -> set[str]:
+        return {w for w in (norm(t) for t in s.split()) if w and w not in _STOP}
+
+    sp, wr = content(spoken), content(written)
+    if not sp or not wr:
+        return False
+    return len(sp & wr) / len(sp) < 0.5
+
+
+def _copy(outputs: list[AssetRef], branch: str, store: Store) -> list[str]:
+    """copy*.json: si declara el CTA hablado (`spoken_cta`, de semantics.json), el CTA escrito tiene que decir lo
+    mismo; si es distinto a propósito, `cta_note` lo explica (la persona lo verá en el gate)."""
+    problems: list[str] = []
+    for o in outputs:
+        name = o.path.rsplit("/", 1)[-1]
+        if not (name.startswith("copy") and name.endswith(".json")):
+            continue
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                data = json.loads(store.get_file(AssetRef(layer=Layer.SILVER, path=o.path, branch=branch,
+                                                          kind="json"), Path(tmp) / "c.json").read_text("utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            problems.append(f"{o.path}: no es un JSON válido ({e}).")
+            continue
+        spoken, written = str(data.get("spoken_cta") or ""), str(data.get("cta") or "")
+        if spoken and written and cta_mismatch(written, spoken) and not str(data.get("cta_note") or "").strip():
+            problems.append(f"{o.path}: el CTA escrito («{written}») no dice lo mismo que el hablado («{spoken}»). "
+                            "Alinéalo con lo que se dice en el vídeo o explica en `cta_note` por qué difiere.")
+    return problems
+
+
 # Guardrails propios de cada rol, además de los comunes
 BY_ROLE: dict[str, Callable[[list[AssetRef], str, Store], list[str]]] = {
     "story-editor": _otio,
     "sound-designer": _otio,
     "finishing-editor": _otio,
+    "social-strategist": _copy,
 }
 
 

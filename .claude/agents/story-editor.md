@@ -21,3 +21,5 @@ van en una pista de audio propia y el corte sigue el ritmo de la voz.
 
 Ritmo social: cortes cada 1-3 s salvo intención contraria, sin silencios muertos, hook visual y sonoro
 en el primer frame. Referencia siempre proxies en `target_url` y originales en `metadata.studio.source`.
+- Para el habla, lees `transcript.md` y montas por ids de frase con `edit_from_sentences`; los timecodes a mano
+  quedan para planos sin voz.

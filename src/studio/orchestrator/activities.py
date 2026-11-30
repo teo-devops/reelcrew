@@ -21,12 +21,13 @@ from studio.agents.runtime import run_role
 from studio.config import get_settings
 from studio.integrations.kitsu import publish_gate_to_kitsu
 from studio.medallion import campaign_branch, gold_manifest_path, media, silver_path
-from studio.medallion.layers import slug
+from studio.medallion.layers import Layer, slug
 from studio.medallion.store import MediaStore
 from studio.models import (
     AssetRef,
     Brief,
     CapabilityJob,
+    CapabilityResult,
     CreativePlan,
     DeliverableSpec,
     ProductionPlan,
@@ -379,5 +380,47 @@ async def qa_deliverable(i: QAInput) -> QAReport:
     return report  # type: ignore[return-value]
 
 
-ALL_ACTIVITIES = [resolve_review_targets, route_capability, prepare_campaign_branch, enrich_to_silver, promote_to_gold,
-                  plan_creative, plan_production, run_task, qa_deliverable, publish_gate_to_kitsu]
+@activity.defn
+async def analyze_transcript_job(job: CapabilityJob) -> CapabilityResult:
+    """text.semantics. params: sentences_path (silver/…/sentences.json; transcript.md al lado), vocabulary?,
+    force?. Escribe semantics.json junto a ellas. Si ya existe para la misma transcripción (hash), la reutiliza."""
+    from studio.models import TranscriptSemantics
+    from studio.transcript.semantics import prompt, sentences_hash, validate
+    from studio.transcript.view import transcript_md
+
+    p = job.params
+    sp = str(p["sentences_path"])
+    if not sp.startswith("silver/") or not sp.endswith("sentences.json"):
+        raise ValueError("sentences_path debe ser un sentences.json de silver")
+    out_path = sp.rsplit("/", 1)[0] + "/semantics.json"
+    store = MediaStore()
+    with tempfile.TemporaryDirectory() as tmp:
+        sents = json.loads(store.get_file(AssetRef(layer=Layer.SILVER, path=sp, branch=job.branch, kind="json"),
+                                          Path(tmp) / "s.json").read_text(encoding="utf-8"))
+        h = sentences_hash(sents)
+        if not p.get("force") and store.exists(out_path, job.branch):
+            prev = json.loads(store.get_file(AssetRef(layer=Layer.SILVER, path=out_path, branch=job.branch,
+                                                      kind="json"), Path(tmp) / "prev.json").read_text("utf-8"))
+            if prev.get("sentences_hash") == h:
+                return CapabilityResult(job_id=job.id, capability=job.capability, provider="claude", ok=True,
+                                        outputs=[AssetRef(layer=Layer.SILVER, path=out_path, branch=job.branch,
+                                                          kind="json")], detail={"cached": True})
+    if not sents.get("sentences"):
+        raise ValueError(f"{sp} no tiene frases: no hay nada que analizar")
+    raw, res = await run_role(Role.STORY_EDITOR, prompt(transcript_md(sents), list(p.get("vocabulary") or [])),
+                              TranscriptSemantics,
+                              feed=FeedContext(campaign_id=job.campaign_id, role=Role.STORY_EDITOR,
+                                               task_id="text-semantics"))
+    sem, dropped = validate(raw, sents)  # type: ignore[arg-type]
+    doc = {**sem.model_dump(mode="json"), "sentences_hash": h, "sentences_path": sp,
+           "source": sents.get("source", ""), "original": sents.get("original", ""), "dropped": dropped}
+    ref = store.put_json(doc, out_path, job.branch)
+    store.commit(job.branch, f"[text.semantics] {out_path}", {"job": job.id})
+    return CapabilityResult(job_id=job.id, capability=job.capability, provider="claude", ok=True, outputs=[ref],
+                            detail={"chapters": len(sem.chapters), "terms": len(sem.terms), "dropped": len(dropped),
+                                    "cta": sem.cta.text if sem.cta else "", "cost_usd": res.total_cost_usd or 0})
+
+
+ALL_ACTIVITIES = [analyze_transcript_job, resolve_review_targets, route_capability, prepare_campaign_branch,
+                  enrich_to_silver, promote_to_gold, plan_creative, plan_production, run_task, qa_deliverable,
+                  publish_gate_to_kitsu]

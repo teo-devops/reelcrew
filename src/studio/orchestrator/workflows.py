@@ -65,6 +65,7 @@ PUBLISH_PACKAGE = "publish-package"   # tras QA: variantes por red + publish.jso
 RESOLVE_SESSION = "resolve-session"   # sesión interactiva en Resolve antes del QA (ADR-0010)
 EAGER_FAILURE = "eager-failure-gate"  # el gate de fallo se abre al fallar, sin esperar a las otras ramas
 ENRICH_TRANSCRIBE = "enrich-transcribe"   # transcripción y escenas de cada vídeo dentro del enriquecimiento
+ENRICH_SEMANTICS = "enrich-semantics"     # capa semántica de cada transcripción (ADR-0011)
 MEDIA_QUEUE = "studio-media"
 RESOLVE_JOBS_QUEUE = "resolve-jobs"
 RESOLVE_SESSION_TTL = timedelta(hours=48)
@@ -632,7 +633,10 @@ class CampaignWorkflow(_Gates):
         jobs = [CapabilityJob(id=f"{cid}-transcribe-{n}", capability="media.transcribe", campaign_id=cid,
                               branch=branch, requested_by="data-wrangler",
                               params={"asset_path": p.path, "out_dir": p.path.rsplit("/", 1)[0],
-                                      "language": lang.get(str(p.meta.get("source", "")), brief.language)})
+                                      "original": str(p.meta.get("source", "")),
+                                      "language": lang.get(str(p.meta.get("source", "")), brief.language),
+                                      "vocabulary": list(brief.vocabulary),
+                                      "brand": {"id": brief.brand, "version": brief.brand_version}})
                 for n, p in enumerate(proxies)]
         results = await asyncio.gather(*(workflow.execute_activity(
             activity_name, j, result_type=CapabilityResult, task_queue=queue,
@@ -644,6 +648,22 @@ class CampaignWorkflow(_Gates):
                 workflow.logger.warning("transcripción de %s: %s", job.params["asset_path"], r)
             else:
                 out += r.outputs
+        sentences = [a for a in out if a.path.endswith("/sentences.json")]
+        if sentences and workflow.patched(ENRICH_SEMANTICS):
+            # Lo que dice cada vídeo, estructurado una vez: capítulos, términos, grafía, ganchos y CTA hablado
+            _, sem_activity, sem_queue = resolve_capability("text.semantics")
+            sem = await asyncio.gather(*(workflow.execute_activity(
+                sem_activity, CapabilityJob(id=f"{cid}-semantics-{n}", capability="text.semantics", campaign_id=cid,
+                                            branch=branch, requested_by="data-wrangler",
+                                            params={"sentences_path": a.path, "vocabulary": list(brief.vocabulary)}),
+                result_type=CapabilityResult, task_queue=sem_queue, start_to_close_timeout=timedelta(minutes=20),
+                heartbeat_timeout=AGENT_HEARTBEAT, retry_policy=RetryPolicy(maximum_attempts=2))
+                for n, a in enumerate(sentences)), return_exceptions=True)
+            for a, r in zip(sentences, sem, strict=True):
+                if isinstance(r, BaseException):
+                    workflow.logger.warning("semántica de %s: %s", a.path, r)
+                else:
+                    out += r.outputs
         return out
 
     @workflow.query

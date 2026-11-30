@@ -116,6 +116,15 @@ capabilities:
     providers:
       whisper: {activity: transcribe_whisper, queue: studio-media}
 
+  text.semantics:
+    description: "Estructurar lo que dice un vídeo desde su transcripción (sentences.json): capítulos con titular e
+      icono, términos por clase (técnico, jerga, énfasis, negativo, positivo), grafía canónica de nombres, ganchos
+      y CTA hablado, en semantics.json. Un análisis por transcripción (caché por hash); el código descarta lo que no
+      se dice (ADR-0011)"
+    default_provider: claude
+    providers:
+      claude: {activity: analyze_transcript_job, queue: studio-agents}
+
   media.color:
     description: "Medir el color de planos del material antes/después de un look (look_v{n}.json): luma, clipping,
       saturación global y del magenta, tono de piel y continuidad entre planos (ΔE, stops), con stills en silver"

@@ -109,6 +109,9 @@ class Brief(BaseModel):
     source_assets: list[AssetRef] = Field(default_factory=list)
     brand: str = "default"                         # id del brand kit (web → Marca); "default" = sin kit propio
     brand_version: int = Field(default=0, ge=0)     # versión fijada del kit; 0 = la última al lanzar la campaña
+    # Nombres propios, productos y jerga de ESTA campaña (los de la marca ya están en su kit): ayudan a la
+    # transcripción y fijan cómo se escriben en subtítulos y rótulos (ADR-0011).
+    vocabulary: list[str] = Field(default_factory=list)
     tone: str = ""
     deadline: datetime | None = None
     constraints: list[str] = Field(default_factory=list)
@@ -236,6 +239,51 @@ class PackageInput(BaseModel):
     deliverable: DeliverableSpec
     results: list[TaskResult]
     include_optional: bool = False      # variantes opcionales (p. ej. el archivo 4K)
+
+
+# Iconos que los motores de grafismo saben pintar (pastillas de capítulo): vocabulario cerrado
+CHAPTER_ICONS = ("none", "rack", "server", "chip", "fan", "heat", "check", "warning", "users", "tools", "book",
+                 "plug", "box", "star", "money", "clock", "idea", "arrow")
+
+
+class Chapter(BaseModel):
+    start: float
+    end: float
+    headline: str                       # ≤ 4 palabras: es el rótulo de la pastilla
+    detail: str = ""                    # subtítulo de la pastilla (opcional, ≤ 5 palabras)
+    icon: str = "none"                  # de CHAPTER_ICONS
+
+
+class Term(BaseModel):
+    text: str                           # tal como se dice (aparece en la transcripción)
+    cls: Literal["tech", "slang", "emphasis", "negative", "positive"]
+    canonical: str = ""                 # cómo se escribe (vacío = text)
+
+
+class Entity(BaseModel):
+    canonical: str                      # «Home lab», «Raspberry Pi», «TECMOJO»
+    variants: list[str] = Field(default_factory=list)   # como lo transcribió Whisper («homelab», «raspberri»)
+
+
+class HookCandidate(BaseModel):
+    sentence_id: str
+    why: str
+
+
+class SpokenCTA(BaseModel):
+    text: str
+    start: float = 0.0
+
+
+class TranscriptSemantics(BaseModel):
+    """Lo que dice un vídeo, estructurado una vez y usado por todos (ADR-0011): capítulos para las pastillas,
+    términos por clase para colorear subtítulos, grafía canónica, ganchos y el CTA hablado."""
+    summary: str = ""                   # una frase
+    chapters: list[Chapter] = Field(default_factory=list)
+    terms: list[Term] = Field(default_factory=list)
+    entities: list[Entity] = Field(default_factory=list)
+    hook_candidates: list[HookCandidate] = Field(default_factory=list)
+    cta: SpokenCTA | None = None
 
 
 class ResolveSession(BaseModel):
