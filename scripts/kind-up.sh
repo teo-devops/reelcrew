@@ -98,6 +98,8 @@ fi
 
 build() {   # build <tag> <contexto> [args…]: con KIND_DNS, en un builder buildx propio con esos DNS
   local tag=$1 ctx=$2; shift 2
+  # CA de confianza (certifi + WARP/corporativa) como secreto de build: git, pip, uv y npm la usan en los RUN
+  set -- --secret "id=ca,src=$CA_BUNDLE" "$@"
   if [[ -n "${KIND_DNS:-}" ]]; then
     if ! docker buildx inspect studio-dns >/dev/null 2>&1; then
       cfg=$(mktemp); { echo "[dns]"; printf 'nameservers = [%s]\n' "$(printf '"%s",' $KIND_DNS | sed 's/,$//')"; } > "$cfg"
