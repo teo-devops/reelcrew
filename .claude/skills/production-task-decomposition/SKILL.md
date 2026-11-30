@@ -60,8 +60,14 @@ plataforma tras el grafo. `render-master` va sin `human_gate` (la sesión es la 
   - "timeline.otio válido; duración 30 s ± 0.5 s; hook marcado en el primer clip"
   - "Loudness integrado -14 LUFS ± 1; true peak ≤ -1 dBTP"
   - "Subtítulos dentro de safe zone de tiktok; ≤ 2 líneas"
-  - "Master 1080x1920 en silver/{campaign}/{video_id}/{deliverable}/master_v1.mp4"
+  - "Master a la resolución y fps del perfil de la plataforma en silver/{campaign}/{video_id}/{deliverable}/master_v1.mp4"
   - "Voz en off en bloques ≤ 30 s; error de palabras ≤ 5 % por bloque; duración total 30 s ± 2 s"
+- **La duración en segundos solo la fija el montaje** (`edit-otio`). Lo que va después del picture lock
+  (color, sonido, grafismo, conform, master) se mide contra «la duración del picture lock (OTIO aprobado)»:
+  el montaje puede acabar en 38 s aunque el plan dijera 45, y un «45 s» copiado al master lo hace fallar. La
+  plataforma reescribe esas cifras si se cuelan.
+- No planifiques transcripción ni detección de escenas del material: la plataforma las deja en silver al
+  empezar la campaña (`transcript.json`, `scenes.json` junto a cada proxy).
 - `human_gate` en: picture lock, look de color (solo el primero si comparten look) y render final.
   Con voz en off generada, añade gate en `voiceover` del primer entregable (aprueba voz y tono una vez).
 - Si dos entregables comparten montaje base (p.ej. Reels y Shorts), duplica la tarea con la variante;

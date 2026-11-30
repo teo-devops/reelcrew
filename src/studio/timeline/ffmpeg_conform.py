@@ -24,7 +24,7 @@ from studio.medallion.layers import layer_of
 from studio.medallion.store import MediaStore
 from studio.models import AssetRef, CapabilityJob, CapabilityResult
 from studio.platforms import platform_spec
-from studio.timeline.otio_tools import clip_path, loads, summarize
+from studio.timeline.otio_tools import clip_path, loads, media_paths, summarize
 
 
 def _has_audio(path: Path) -> bool:
@@ -162,6 +162,30 @@ def conform_local(tl: otio.schema.Timeline, resolver: Callable[[str], Path], out
     return out
 
 
+def conform_size(spec: dict, source_widths: list[int]) -> tuple[int, int]:
+    """Resolución del conform final: la MAYOR de las redes con el mismo aspecto que el material aguanta (sin
+    ampliar). Así un mismo montaje sirve a todas las redes del vídeo (Reels 1440, TikTok 1080…) y cada master
+    escala desde ahí."""
+    from studio.platforms import platforms, target_platforms
+
+    own = tuple(spec["resolution"])
+    same = {tuple(platforms()[k]["resolution"]) for k in target_platforms()
+            if platforms()[k].get("aspect") == spec.get("aspect") and platforms()[k].get("resolution")}
+    limit = min(source_widths) if source_widths else own[0]
+    fits = [r for r in same | {own} if r[0] <= max(limit, own[0])]
+    return max(fits, key=lambda r: r[0] * r[1]) if fits else own
+
+
+def conform_key(otio_text: str, w: int, h: int, fps: float) -> str:
+    """Huella del conform: mismo montaje, tamaño, ritmo y codificación = mismo fichero (se reutiliza)."""
+    import hashlib
+
+    h_ = hashlib.sha256()
+    for part in (otio_text, f"{w}x{h}@{fps:g}", " ".join(_MEZZ)):
+        h_.update(part.encode("utf-8"))
+    return h_.hexdigest()[:16]
+
+
 def _conform_job(job: CapabilityJob, *, final: bool) -> CapabilityResult:
     p = job.params
     spec = platform_spec(p["platform"])
@@ -177,19 +201,33 @@ def _conform_job(job: CapabilityJob, *, final: bool) -> CapabilityResult:
                 store.get_file(AssetRef(layer=layer_of(path), path=path, branch=job.branch), dst)
             return dst
 
-        tl = loads(resolver(p["otio_path"]).read_text(encoding="utf-8"))
+        otio_text = resolver(p["otio_path"]).read_text(encoding="utf-8")
+        tl = loads(otio_text)
         fps = timeline_fps(tl, list(spec["fps"]))     # los cortes del OTIO caen en fotogramas exactos
+        reused = ""
         if final:   # originales de bronze, calidad intermedia y pistas de audio mezcladas
-            video = conform_local(tl, resolver, work / "video.mp4", w, h, fps, work, prefer_source=True, enc=_MEZZ)
-            out = mix_audio_tracks(tl, resolver, video, work / "conform.mp4", prefer_source=True)
+            widths = [int(_video_stream(resolver(x)).get("width") or 0) for x in media_paths(tl, prefer_source=True)]
+            w, h = conform_size(spec, [x for x in widths if x])
+            cache = f"silver/{p['out_path'].split('/')[1]}/_conform/{conform_key(otio_text, w, h, fps)}.mp4"
+            if store.exists(cache, job.branch):       # otro entregable del vídeo ya conformó este montaje
+                activity.heartbeat(f"reutiliza {cache}")
+                out = store.get_file(AssetRef(layer=layer_of(cache), path=cache, branch=job.branch), work / "c.mp4")
+                reused = cache
+            else:
+                video = conform_local(tl, resolver, work / "video.mp4", w, h, fps, work, prefer_source=True,
+                                      enc=_MEZZ)
+                out = mix_audio_tracks(tl, resolver, video, work / "conform.mp4", prefer_source=True)
+                store.put_file(out, cache, job.branch, "video", {"otio": p["otio_path"], "size": f"{w}x{h}"})
         else:
             out = conform_local(tl, resolver, work / "preview.mp4", w, h, fps, work)
         ref = store.put_file(out, p["out_path"], job.branch, "video",
-                             {"otio": p["otio_path"], "draft": not final, "platform": p["platform"]})
+                             {"otio": p["otio_path"], "draft": not final, "platform": p["platform"],
+                              "size": f"{w}x{h}", **({"reused": reused} if reused else {})})
         store.commit(job.branch, f"[{job.requested_by}] {'conform' if final else 'preview'} {p['otio_path']}",
                      {"job": job.id})
     return CapabilityResult(job_id=job.id, capability=job.capability, provider=job.provider or "ffmpeg",
-                            ok=True, outputs=[ref], detail=summarize(tl))
+                            ok=True, outputs=[ref],
+                            detail={**summarize(tl), "size": [w, h], **({"reused": reused} if reused else {})})
 
 
 @activity.defn

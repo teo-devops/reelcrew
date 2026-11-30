@@ -108,6 +108,18 @@ def summarize(tl: otio.schema.Timeline) -> dict[str, Any]:
     }
 
 
+def cut_times(tl: otio.schema.Timeline) -> list[float]:
+    """Segundos de cada corte del montaje: el inicio de cada clip de la primera pista de vídeo salvo el primero."""
+    tracks = tl.video_tracks()
+    if not tracks:
+        return []
+    out = []
+    for item in tracks[0]:
+        if isinstance(item, otio.schema.Clip):
+            out.append(round(tracks[0].range_of_child(item).start_time.to_seconds(), 3))
+    return out[1:]
+
+
 def build(name: str, fps: float, cuts: list[dict[str, Any]]) -> otio.schema.Timeline:
     """Atajo para agentes/tests: cuts = [{path, in_s, dur_s, name?, source?, marker?}, {gap_s}]"""
     tl = otio.schema.Timeline(name=name)

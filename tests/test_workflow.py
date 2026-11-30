@@ -8,12 +8,14 @@ import uuid
 
 import pytest
 from temporalio import activity
+from temporalio.client import WorkflowFailureError
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from studio.models import (
     Approval,
+    AssetRef,
     Brief,
     CapabilityJob,
     CapabilityResult,
@@ -354,3 +356,48 @@ async def test_gpu_busy_overflows_to_cloud_gpu(monkeypatch):
                 id=f"job-{uuid.uuid4().hex[:6]}", task_queue="studio-agents")
     assert res.provider == "runpod-serverless" and res.detail["queue"] == "gen-cloud"
     assert res.detail["overflow_from"] == "comfy-local"
+
+
+@pytest.mark.asyncio
+async def test_enrichment_transcribes_each_video_in_its_language_before_the_plan():
+    """Fase 3: tras el enriquecimiento, cada vídeo (proxy) se transcribe en paralelo en studio-media con el idioma
+    de su vídeo, y transcript/scenes llegan al plan creativo. Uno que falle no para la campaña."""
+    seen_silver: list[str] = []
+    transcribed: list[tuple[str, str]] = []
+
+    @activity.defn(name="enrich_to_silver")
+    async def enrich(cid: str, branch: str, sources: list) -> list:
+        return [AssetRef(layer="silver", path=f"silver/{cid}/a{n}/proxy.mp4", kind="video",
+                         meta={"source": s["path"]}) for n, s in enumerate(sources)]
+
+    @activity.defn(name="transcribe_whisper")
+    async def transcribe(job: CapabilityJob) -> CapabilityResult:
+        transcribed.append((job.params["out_dir"].rsplit("/", 1)[-1], job.params["language"]))
+        if job.params["out_dir"].endswith("a2"):
+            raise ValueError("whisper se cae")
+        return CapabilityResult(job_id=job.id, capability=job.capability, provider="whisper", ok=True,
+                                outputs=[AssetRef(layer="silver", path=f"{job.params['out_dir']}/transcript.json",
+                                                  kind="json")])
+
+    @activity.defn(name="plan_creative")
+    async def plan(brief: Brief, silver: list) -> CreativePlan:
+        seen_silver.extend(a["path"] for a in silver)
+        raise ValueError("basta: solo se prueba lo que llega al plan")
+
+    src = lambda p: AssetRef(layer="bronze", path=p)   # noqa: E731
+    brief = Brief(title="t", objective="o", language="es", require_human_gates=False, videos=[
+        VideoTopic(id="v1", title="1", topic="t", source_assets=[src("bronze/x/1.mp4")]),
+        VideoTopic(id="v2", title="2", topic="t", language="en", source_assets=[src("bronze/x/2.mp4"),
+                                                                                  src("bronze/x/3.mp4")])])
+    fakes = [f for f in FAKES if f.__name__ not in ("f_enrich", "f_plan")] + [enrich, transcribe, plan]
+    async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
+        workers = [Worker(env.client, task_queue=q, activities=fakes,
+                          workflows=[CampaignWorkflow, DeliverableWorkflow, CapabilityJobWorkflow]) for q in QUEUES]
+        async with workers[0], workers[1], workers[2], workers[3]:
+            h = await env.client.start_workflow(CampaignWorkflow.run, brief, id=f"cmp-{uuid.uuid4().hex[:6]}",
+                                                task_queue="studio-agents")
+            with pytest.raises(WorkflowFailureError):      # el plan creativo falso corta la campaña ahí
+                await asyncio.wait_for(h.result(), 60)
+    assert sorted(set(transcribed)) == [("a0", "es"), ("a1", "en"), ("a2", "en")]
+    assert transcribed.count(("a2", "en")) == 2                              # reintenta una vez y sigue
+    assert sum(p.endswith("/transcript.json") for p in set(seen_silver)) == 2   # el de a2 falló y no tumbó nada

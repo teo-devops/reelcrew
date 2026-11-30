@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -244,11 +245,13 @@ def list_overlay_templates() -> dict[str, Any]:
 
 @server.tool()
 def plan_overlay(template: str, params: dict[str, Any], transcript_path: str, base_path: str, branch: str,
-                 out_path: str, duration_s: float | None = None) -> dict[str, Any]:
+                 out_path: str, duration_s: float | None = None, otio_path: str = "") -> dict[str, Any]:
     """Crea el plan de un overlay (segmentos 1/3-3/3, cues por palabra, golpes de subtítulo) desde la
     transcripción de silver y lo guarda en out_path (silver/{campaign}/{video_id}/{deliverable}/gfx/plan_v{n}.json),
     con su .srt al lado. Determinista y rápido: no renderiza. Un cue sin palabra falla con el motivo.
-    duration_s: duración de la base si la transcripción no la trae."""
+    duration_s: duración de la base si la transcripción no la trae.
+    Cortes del montaje (`params.cuts`, para que un golpe de subtítulo no junte dos planos): si no los pasas, se
+    sacan solos del OTIO (`otio_path` o, si no, el .otio más reciente del entregable)."""
     from studio.gfx.plan import make_plan, srt, summary
     from studio.medallion.layers import layer_of
     from studio.models import AssetRef
@@ -258,6 +261,19 @@ def plan_overlay(template: str, params: dict[str, Any], transcript_path: str, ba
         tpath = store.get_file(AssetRef(layer=layer_of(transcript_path), path=transcript_path, branch=branch),
                                Path(tmp) / "transcript.json")
         transcript = json.loads(tpath.read_text(encoding="utf-8"))
+        params = dict(params)
+        cuts_from = ""
+        if "cuts" not in params:
+            from studio.timeline.otio_tools import cut_times, loads
+            if not otio_path:      # el montaje más reciente del entregable (out_path = …/{entregable}/gfx/plan.json)
+                ddir = str(Path(out_path).parent.parent)
+                otio_path = max((p for p in store.list(f"{ddir}/", branch) if p.endswith(".otio")),
+                                key=lambda p: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", p)],
+                                default="")
+            if otio_path:
+                o = store.get_file(AssetRef(layer=layer_of(otio_path), path=otio_path, branch=branch),
+                                   Path(tmp) / "edit.otio")
+                params["cuts"], cuts_from = cut_times(loads(o.read_text(encoding="utf-8"))), otio_path
     plan = make_plan(template, params, transcript, duration_s,
                      sources={"transcript": transcript_path, "base": base_path})
     store.put_json(plan, out_path, branch)
@@ -267,7 +283,8 @@ def plan_overlay(template: str, params: dict[str, Any], transcript_path: str, ba
         f.write_text(srt(plan), encoding="utf-8")
         store.put_file(f, srt_path, branch, "other")
     store.commit(branch, f"[{ROLE}] plan de grafismo {out_path}", {"template": template})
-    return {**summary(plan), "plan_path": out_path, "srt_path": srt_path}
+    return {**summary(plan), "plan_path": out_path, "srt_path": srt_path,
+            **({"cuts_from": cuts_from, "cuts": params["cuts"]} if cuts_from else {})}
 
 
 @server.tool()

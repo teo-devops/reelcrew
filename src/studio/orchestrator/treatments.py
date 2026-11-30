@@ -7,6 +7,8 @@ La dirección creativa (LLM) decide lo no marcado; aquí, en código y de forma 
 
 from __future__ import annotations
 
+import re
+
 from studio.models import CreativePlan, DeliverableSpec, Role, TaskGraph, VideoTopic
 
 
@@ -45,13 +47,38 @@ def apply_treatments(plan: CreativePlan, videos: list[VideoTopic], *,
     return plan
 
 
+_FIXED_DURATION = re.compile(r"duraci[oó]n(?: total)?(?: de)?\s*(?:=\s*)?\d+(?:[.,]\d+)?\s*s"
+                             r"(?:\s*±\s*\d+(?:[.,]\d+)?\s*s)?", re.IGNORECASE)
+LOCKED_DURATION = "duración = la del picture lock (OTIO aprobado) ± 0.1 s"
+
+
+def _after(graph: TaskGraph, roots: set[str]) -> set[str]:
+    """Tareas que dependen (directa o indirectamente) de alguna de `roots`."""
+    out: set[str] = set()
+    grew = True
+    while grew:
+        grew = False
+        for t in graph.tasks:
+            if t.id not in out and any(dep in roots or dep in out for dep in t.depends_on):
+                out.add(t.id)
+                grew = True
+    return out
+
+
 def normalize_graph(graph: TaskGraph, d: DeliverableSpec) -> TaskGraph:
-    """Ajustes deterministas del grafo que no merecen rehacer el plan: con sesión en Resolve (ADR-0010) el
-    master ffmpeg es un borrador, así que su tarea no pide gate humano (la sesión es la revisión final)."""
+    """Ajustes deterministas del grafo que no merecen rehacer el plan:
+    - con sesión en Resolve (ADR-0010) el master ffmpeg es un borrador: su tarea no pide gate humano;
+    - tras el montaje, una duración fija en segundos («45 s») se cambia por la del picture lock: el montaje
+      decide la duración final y la cifra del plan creativo hacía fallar el master."""
     if d.resolve_session:
         for t in graph.tasks:
             if t.id.startswith("render-master"):
                 t.human_gate = False
+    edits = {t.id for t in graph.tasks if t.role == Role.STORY_EDITOR}
+    downstream = _after(graph, edits)
+    for t in graph.tasks:
+        if t.id in downstream:
+            t.acceptance_criteria = [_FIXED_DURATION.sub(LOCKED_DURATION, c) for c in t.acceptance_criteria]
     return graph
 
 

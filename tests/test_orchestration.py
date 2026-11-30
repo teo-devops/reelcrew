@@ -656,3 +656,34 @@ async def test_resolve_master_out_of_spec_reopens_the_session_with_the_figures(_
 async def test_no_resolve_session_unless_the_deliverable_asks_for_it(_resolve_reset):
     out, gates = await _run_resolve(_inp([T("a")], gates=False), lambda g: None)
     assert resolve_calls == [] and not any(r.task_id == "resolve-session" for r in out.results)
+
+
+# ---------------------------------------------------------------- gate de fallo sin esperar (fase 3)
+async def test_failure_gate_opens_while_independent_branches_keep_going():
+    """a falla mientras b (lenta) sigue: el gate de a se abre ya, y c (que solo depende de b) arranca
+    cuando b termina aunque el gate de a siga sin decidir."""
+    behaviour["a"] = ["fail", "ok"]
+    behaviour["b"] = ["slow"]
+    seen: list[tuple[str, float]] = []
+
+    def decide(g):
+        seen.append((g.kind, time.monotonic()))
+        if not any(k == "c" for e, k, _ in log if e == "end"):
+            return None                       # no decide hasta que la rama independiente ha acabado
+        return Approval(gate_id=g.id, approved=True, action="retry")
+
+    out, st, gates = await _run(_inp([T("a"), T("b"), T("c", "b")]), decide=decide)
+    end_b = next(t for e, k, t in log if e == "end" and k == "b")
+    assert seen and seen[0][0] == "task-failed" and seen[0][1] < end_b       # el gate apareció antes que b acabase
+    assert [k for e, k, _ in log if e == "start"].count("c") == 1           # c corrió con el gate abierto
+    assert st.stage == "qa_passed" and st.tasks["a"] == "done"
+
+
+async def test_abort_lets_running_branches_finish_and_starts_nothing_new():
+    behaviour["a"] = ["fail"]
+    behaviour["b"] = ["slow"]
+    out, st, gates = await _run(_inp([T("a"), T("b"), T("c", "b")]),
+                                decide=lambda g: Approval(gate_id=g.id, approved=False, action="abort",
+                                                          notes="no vale"))
+    starts = [k for e, k, _ in log if e == "start"]
+    assert st.stage == "failed" and "c" not in starts and ("end", "b") in [(e, k) for e, k, _ in log]

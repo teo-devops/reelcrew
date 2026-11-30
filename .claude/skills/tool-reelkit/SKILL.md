@@ -38,8 +38,9 @@ desde un job: rellena parámetros.
   encuadre; compruébalo en la hoja de contacto.
 - `glossary`: correcciones de la transcripción (`fixes`, `seq_fixes`, `cond_fixes`) — nombres propios
   y errores de Whisper (p. ej. «una gente» → «un agente»): corrigen a la vez paneles, subtítulos y SRT.
-- `cuts`: los segundos de cada corte del montaje (inicio de cada clip del OTIO salvo el primero). Pásalos
-  siempre en un montaje nuevo: sin ellos un subtítulo puede juntar la última palabra de un plano con la
+- `cuts`: los segundos de cada corte del montaje. **Salen solos** del OTIO del entregable (el más reciente, o
+  el que pases en `otio_path`): `plan_overlay` devuelve `cuts_from` y `cuts` para que lo compruebes. Pásalos a
+  mano solo para forzar otros. Sin ellos un subtítulo puede juntar la última palabra de un plano con la
   primera del siguiente («para Sígueme»).
 - `captions: {burn: true}`: quema los subtítulos (los golpes del plan, con `[k:]` en el acento técnico y
   `[c:]` en el local) en la franja `subtitle_band` del kit. Actívalo cuando el vídeo pide subtítulos

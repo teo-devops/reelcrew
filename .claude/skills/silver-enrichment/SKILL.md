@@ -20,8 +20,10 @@ Ruta: `silver/{project}/{asset_id}/` (asset_id = primeros 16 hex del sha256 del 
 deja `transcript.json` (palabras con tiempos) y `scenes.json` en silver, ejecutado en `studio-media`.
 No instales faster-whisper ni opencv en tu entorno: usa la capacidad (un job por toma; tarda minutos,
 consulta `get_job` si devuelve un id). Referencia del formato: `scripts/transcribe.py`.
-Lo básico (probe, proxy, audio, contact) lo hace la activity `enrich_to_silver` automáticamente.
-Transcripción y escenas se ejecutan en la cola `studio-media` (GPU recomendable para whisper).
+**La plataforma ya lo hace sola al empezar la campaña**: `enrich_to_silver` (probe, proxy, audio y contact, varios
+vídeos a la vez, y cada contenido una vez: los duplicados quedan en `silver/{campaña}/enrich.json`), y después
+`transcript.json` + `scenes.json` de cada proxy, en el idioma de su vídeo. Lánzala a mano solo para material que
+llegue más tarde, o para retranscribir con otro idioma o modelo.
 
 ## Calidad
 - Todo artefacto silver lleva `meta.source` apuntando al bronze original.

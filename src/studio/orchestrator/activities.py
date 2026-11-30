@@ -21,6 +21,7 @@ from studio.agents.runtime import run_role
 from studio.config import get_settings
 from studio.integrations.kitsu import publish_gate_to_kitsu
 from studio.medallion import campaign_branch, gold_manifest_path, media, silver_path
+from studio.medallion.layers import slug
 from studio.medallion.store import MediaStore
 from studio.models import (
     AssetRef,
@@ -104,29 +105,61 @@ async def prepare_campaign_branch(campaign_id: str) -> str:
     return branch
 
 
+ENRICH_PARALLEL = 3      # vídeos a la vez: ffmpeg ya usa varios núcleos por vídeo
+
+
+def _enrich_one(store: MediaStore, src: AssetRef, local: Path, asset_id: str, project: str, branch: str,
+                work: Path, sources: list[str]) -> list[AssetRef]:
+    probe = media.probe(local)
+    proxy = media.make_proxy(local, work / asset_id / "proxy.mp4")
+    audio = media.extract_audio(local, work / asset_id / "audio.wav")
+    sheet = media.contact_sheet(local, work / asset_id / "contact.jpg")
+    store.put_json(probe, silver_path(project, asset_id, "probe.json"), branch)
+    meta = {"source": src.path, "duration": probe.get("format", {}).get("duration")}
+    if len(sources) > 1:
+        meta["duplicates"] = ", ".join(p for p in sources if p != src.path)
+    return [store.put_file(proxy, silver_path(project, asset_id, "proxy.mp4"), branch, "video", meta),
+            store.put_file(audio, silver_path(project, asset_id, "audio.wav"), branch, "audio", meta),
+            store.put_file(sheet, silver_path(project, asset_id, "contact.jpg"), branch, "image", meta)]
+
+
 @activity.defn
 async def enrich_to_silver(campaign_id: str, branch: str, sources: list[AssetRef]) -> list[AssetRef]:
-    """Bronze -> Silver determinista: probe, proxy, audio, hoja de contactos."""
+    """Bronze -> Silver determinista: probe, proxy, audio, hoja de contactos. Varios vídeos a la vez y cada
+    contenido una sola vez: el mismo fichero subido dos veces (mismo checksum) se procesa una vez y queda
+    anotado en `silver/{campaña}/enrich.json`. La transcripción y las escenas las lanza el workflow después
+    (media.transcribe en studio-media), en paralelo por vídeo."""
     store = MediaStore()
-    out: list[AssetRef] = []
     project = campaign_id
+    videos = [s for s in sources if s.kind == "video"]
+    sem = asyncio.Semaphore(ENRICH_PARALLEL)
     with tempfile.TemporaryDirectory() as tmp:
-        for src in sources:
-            if src.kind != "video":
-                continue
-            activity.heartbeat(src.path)
-            local = store.get_file(src, Path(tmp) / Path(src.path).name)
-            asset_id = (src.checksum or media.sha256(local))[:16]
-            probe = media.probe(local)
-            proxy = media.make_proxy(local, Path(tmp) / asset_id / "proxy.mp4")
-            audio = media.extract_audio(local, Path(tmp) / asset_id / "audio.wav")
-            sheet = media.contact_sheet(local, Path(tmp) / asset_id / "contact.jpg")
-            store.put_json(probe, silver_path(project, asset_id, "probe.json"), branch)
-            meta = {"source": src.path, "duration": probe.get("format", {}).get("duration")}
-            out.append(store.put_file(proxy, silver_path(project, asset_id, "proxy.mp4"), branch, "video", meta))
-            out.append(store.put_file(audio, silver_path(project, asset_id, "audio.wav"), branch, "audio", meta))
-            out.append(store.put_file(sheet, silver_path(project, asset_id, "contact.jpg"), branch, "image", meta))
-    store.commit(branch, f"silver: enrich {len(sources)} sources", {"campaign": campaign_id})
+        work = Path(tmp)
+
+        async def fetch(src: AssetRef, n: int) -> tuple[AssetRef, Path, str]:
+            async with sem:
+                activity.heartbeat(src.path)
+                local = await asyncio.to_thread(store.get_file, src, work / "in" / str(n) / Path(src.path).name)
+                return src, local, (src.checksum or await asyncio.to_thread(media.sha256, local))[:16]
+
+        fetched = await asyncio.gather(*(fetch(s, n) for n, s in enumerate(videos)))
+        by_id: dict[str, list[tuple[AssetRef, Path]]] = {}
+        for src, local, asset_id in fetched:
+            by_id.setdefault(asset_id, []).append((src, local))
+
+        async def enrich(asset_id: str, copies: list[tuple[AssetRef, Path]]) -> list[AssetRef]:
+            async with sem:
+                activity.heartbeat(f"{asset_id} ({copies[0][0].path})")
+                src, local = copies[0]
+                return await asyncio.to_thread(_enrich_one, store, src, local, asset_id, project, branch, work,
+                                               [c[0].path for c in copies])
+
+        groups = await asyncio.gather(*(enrich(a, c) for a, c in by_id.items()))
+    out = [ref for g in groups for ref in g]
+    summary = {"assets": {a: [c[0].path for c in copies] for a, copies in by_id.items()},
+               "duplicates": {a: [c[0].path for c in copies] for a, copies in by_id.items() if len(copies) > 1}}
+    out.append(store.put_json(summary, f"silver/{slug(project)}/enrich.json", branch))
+    store.commit(branch, f"silver: enrich {len(by_id)} vídeos ({len(videos)} fuentes)", {"campaign": campaign_id})
     return out
 
 

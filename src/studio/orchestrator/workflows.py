@@ -49,7 +49,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from studio.orchestrator import activities as acts
     from studio.orchestrator import dag
-    from studio.platforms import queue_for_role, review_target
+    from studio.platforms import queue_for_role, resolve_capability, review_target
     from studio.publish import next_master_path
 
 AGENT_RETRY = RetryPolicy(initial_interval=timedelta(seconds=10), backoff_coefficient=2.0, maximum_attempts=3)
@@ -63,6 +63,8 @@ V2 = "orchestration-v2"
 RETRY_NOTES = "failure-retry-notes"   # reintentar un gate de fallo pasa las notas de la persona al agente
 PUBLISH_PACKAGE = "publish-package"   # tras QA: variantes por red + publish.json (fase 5)
 RESOLVE_SESSION = "resolve-session"   # sesión interactiva en Resolve antes del QA (ADR-0010)
+EAGER_FAILURE = "eager-failure-gate"  # el gate de fallo se abre al fallar, sin esperar a las otras ramas
+ENRICH_TRANSCRIBE = "enrich-transcribe"   # transcripción y escenas de cada vídeo dentro del enriquecimiento
 MEDIA_QUEUE = "studio-media"
 RESOLVE_JOBS_QUEUE = "resolve-jobs"
 RESOLVE_SESSION_TTL = timedelta(hours=48)
@@ -276,12 +278,22 @@ class DeliverableWorkflow(_Gates):
         done: set[str] = set()
         running: dict[str, asyncio.Task[TaskResult]] = {}
         failed: list[TaskResult] = []
+        # Con EAGER_FAILURE el gate de un fallo corre a la vez que las ramas independientes, que siguen
+        # avanzando (antes: se esperaba a que terminase todo lo que estaba en marcha y no arrancaba nada nuevo).
+        eager = workflow.patched(EAGER_FAILURE)
+        gating: dict[str, asyncio.Task[str]] = {}
+        gated: dict[str, TaskResult] = {}
         budget = inp.budget_usd
         outcome = ""
         while True:
             if not await self._hold():
                 outcome = "cancelled"
-            if not outcome and not failed:
+            if eager and not outcome:
+                while failed:
+                    res = failed.pop(0)
+                    gated[res.task_id] = res
+                    gating[res.task_id] = asyncio.create_task(self._failure_gate(inp, res))
+            if not outcome and (eager or not failed):
                 for spec in dag.ready(inp.graph, done, set(running)):
                     if budget and self._status.cost_usd >= budget:
                         if running:
@@ -304,7 +316,17 @@ class DeliverableWorkflow(_Gates):
             if outcome == "cancelled":
                 for t in running.values():
                     t.cancel()
-            if not running:
+            if eager and not running and (outcome or not gating):
+                if outcome:
+                    for gid, gtask in gating.items():   # gates de otras ramas que ya no deciden nada
+                        gtask.cancel()
+                        for g in self._gates.values():
+                            if g.task_id == gid and g.status == "pending":
+                                g.status, g.notes = "cancelled", f"El entregable terminó ({outcome})"
+                                self._pending.discard(g.id)
+                    return outcome
+                return "done" if len(done) == len(inp.graph.tasks) else "failed"
+            if not eager and not running:
                 if outcome:
                     return outcome
                 if failed:
@@ -330,7 +352,32 @@ class DeliverableWorkflow(_Gates):
                         continue
                     return "cancelled" if self._cancel is not None else "failed"
                 return "done" if len(done) == len(inp.graph.tasks) else "failed"
-            finished, _ = await workflow.wait(list(running.values()), return_when=asyncio.FIRST_COMPLETED)
+            finished, _ = await workflow.wait([*running.values(), *gating.values()],
+                                              return_when=asyncio.FIRST_COMPLETED)
+            for tid, gtask in list(gating.items()):
+                if gtask not in finished:
+                    continue
+                del gating[tid]
+                res = gated.pop(tid)
+                action = gtask.result()
+                if outcome:                              # ya se abortó o canceló por otra vía
+                    continue
+                if action == "retry":
+                    feedback = ""
+                    notes = self._retry_notes.pop(tid, "")
+                    if notes:
+                        feedback = (f"Feedback humano al reintentar (tu intento anterior terminó así: "
+                                    f"{res.summary[:1500]}): {notes}")
+                        if res.session_id:
+                            results[tid] = res
+                    running[tid] = asyncio.create_task(self._exec_safe(inp, tid, results, feedback))
+                elif action == "skip":
+                    res.status = TaskStatus.SKIPPED
+                    self._status.tasks[tid] = TaskStatus.SKIPPED
+                    results[tid] = res
+                    done.add(tid)
+                else:                                    # abort: no arranca nada más; lo que corre termina
+                    outcome = "cancelled" if self._cancel is not None else "failed"
             for tid, task in list(running.items()):
                 if task not in finished:
                     continue
@@ -575,6 +622,30 @@ class CampaignWorkflow(_Gates):
             except Exception as e:  # noqa: BLE001 - un hijo ya terminado no impide controlar al resto
                 workflow.logger.info("control %s -> %s: %s", c.action, child, e)
 
+    async def _transcribe(self, brief: Brief, cid: str, branch: str, silver: list[AssetRef]) -> list[AssetRef]:
+        """Transcripción con tiempos por palabra y cortes de plano de cada vídeo enriquecido, en paralelo y en
+        studio-media (capacidad media.transcribe), antes del plan: el plan creativo y el montaje ya los tienen y
+        el productor no tiene que planificar una tarea para ello. Uno que falle no para la campaña."""
+        lang = {a.path: v.language or brief.language for v in brief.effective_videos() for a in v.source_assets}
+        _, activity_name, queue = resolve_capability("media.transcribe")
+        proxies = [a for a in silver if a.kind == "video" and a.path.endswith("/proxy.mp4")]
+        jobs = [CapabilityJob(id=f"{cid}-transcribe-{n}", capability="media.transcribe", campaign_id=cid,
+                              branch=branch, requested_by="data-wrangler",
+                              params={"asset_path": p.path, "out_dir": p.path.rsplit("/", 1)[0],
+                                      "language": lang.get(str(p.meta.get("source", "")), brief.language)})
+                for n, p in enumerate(proxies)]
+        results = await asyncio.gather(*(workflow.execute_activity(
+            activity_name, j, result_type=CapabilityResult, task_queue=queue,
+            schedule_to_start_timeout=timedelta(minutes=30), start_to_close_timeout=timedelta(hours=2),
+            retry_policy=RetryPolicy(maximum_attempts=2)) for j in jobs), return_exceptions=True)
+        out: list[AssetRef] = []
+        for job, r in zip(jobs, results, strict=True):
+            if isinstance(r, BaseException):
+                workflow.logger.warning("transcripción de %s: %s", job.params["asset_path"], r)
+            else:
+                out += r.outputs
+        return out
+
     @workflow.query
     def status(self) -> StatusView:
         self._status.pending_gates = sorted(self._pending)
@@ -620,6 +691,8 @@ class CampaignWorkflow(_Gates):
             task_queue=queue_for_role("data-wrangler"),
             start_to_close_timeout=timedelta(hours=6), heartbeat_timeout=timedelta(minutes=15),
             retry_policy=AGENT_RETRY)
+        if workflow.patched(ENRICH_TRANSCRIBE):
+            silver = [*silver, *await self._transcribe(brief, cid, branch, silver)]
 
         # --- Dirección: plan creativo con gate humano y bucle de revisión
         if not await self._hold():
