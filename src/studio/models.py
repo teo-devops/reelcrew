@@ -349,6 +349,7 @@ class QACheck(BaseModel):
     name: str
     passed: bool
     detail: str = ""
+    items: list[str] = Field(default_factory=list)      # hallazgos uno a uno (p. ej. desvíos de style_match)
 
 
 class QAReport(BaseModel):

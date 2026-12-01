@@ -1,8 +1,8 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Trash2 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { z } from "zod";
 import { AppShell } from "@/components/studio/app-shell";
@@ -125,15 +125,28 @@ function toBrief(v: FormValues, kinds: Record<string, string>) {
   };
 }
 
+/** useSearchParams (?style= desde la ficha de una referencia) exige un límite de Suspense en una página estática. */
 export default function NewCampaignPage() {
+  return (
+    <Suspense fallback={<AppShell><LoadingState rows={6} /></AppShell>}>
+      <NewCampaignView />
+    </Suspense>
+  );
+}
+
+function NewCampaignView() {
   const router = useRouter();
+  // «Usar en una campaña nueva» desde la ficha de una referencia: /campaigns/new?style={ref_id}
+  const styleFromUrl = useSearchParams().get("style") ?? "";
   const platforms = useApi(api.platforms);
   const assets = useApi(() => api.assets());
   const voices = useApi(api.voices, [], { key: "voices", refetchOnFocus: false });
   const references = useApi(api.references, [], { key: "references", refetchOnFocus: false });
   const referenceOptions = [
     { value: "none", label: "Sin referencia" },
-    ...(references.data ?? []).filter((r) => r.analyzed).map((r) => ({ value: r.ref_id, label: r.ref_id })),
+    ...(references.data ?? [])
+      .filter((r) => r.measured)
+      .map((r) => ({ value: r.ref_id, label: r.analyzed ? r.name : `${r.name} (solo medida)` })),
   ];
   const kits = useApi(api.brandKits, [], { key: "brand-kits", refetchOnFocus: false });
   const services = useApi(api.services, [], { key: "services", refetchOnFocus: false });
@@ -155,7 +168,7 @@ export default function NewCampaignPage() {
       audience: "",
       brand: "",
       voice_id: "",
-      style_reference: "",
+      style_reference: styleFromUrl,
       tone: "",
       deadline: "",
       constraints: "",
@@ -164,6 +177,10 @@ export default function NewCampaignPage() {
     },
   });
   const { register, control, handleSubmit, formState, setValue, watch } = form;
+  const styleMissing = Boolean(styleFromUrl && references.data && !referenceOptions.some((o) => o.value === styleFromUrl));
+  useEffect(() => {
+    if (styleMissing) setValue("style_reference", ""); // el enlace apuntaba a una referencia no disponible
+  }, [styleMissing, setValue]);
   const videos = useFieldArray({ control, name: "videos" });
   const err = formState.errors;
 
@@ -249,7 +266,13 @@ export default function NewCampaignPage() {
               render={({ field }) => (
                 <Field
                   label="Estilo de referencia"
-                  hint={references.error ? "No se pudieron leer las referencias." : "Una referencia analizada en Biblioteca → Referencias: su ritmo, subtítulos y línea gráfica guían el montaje y el grafismo."}
+                  hint={
+                    references.error
+                      ? "No se pudieron leer las referencias."
+                      : styleMissing
+                        ? "La referencia del enlace no está disponible (archivada o aún sin medir): elige otra o ninguna."
+                        : "Un vídeo de Biblioteca → Referencias cuyo estilo quieres seguir: su ritmo, sus subtítulos y su línea gráfica guían el montaje y el grafismo."
+                  }
                 >
                   {(a) => (
                     <Select

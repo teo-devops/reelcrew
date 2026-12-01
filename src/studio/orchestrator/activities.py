@@ -391,7 +391,7 @@ def style_match(master: Path, ref_id: str, store: Any) -> QACheck:
     """Conformidad con el estilo de referencia (ADR-0012): mide el master con la MISMA función que la referencia
     y lista los desvíos. Avisa (passed=True con las cifras), no bloquea: el estilo es una guía."""
     from studio.benchmark.apply import conformance
-    from studio.benchmark.library import load_style
+    from studio.benchmark.library import load_meta, load_style
     from studio.benchmark.measure import measure_video
     from studio.edge.transcribe_worker import detect_scenes
 
@@ -400,9 +400,10 @@ def style_match(master: Path, ref_id: str, store: Any) -> QACheck:
         return QACheck(name="style_match", passed=True, detail=f"la referencia {ref_id} no está analizada")
     ours = measure_video(master, None, detect_scenes(master))
     off = conformance(ours, style.get("measured") or {})
-    return QACheck(name="style_match", passed=True,
-                   detail=("dentro de tolerancia de " + ref_id) if not off else f"desvíos frente a {ref_id}: "
-                   + "; ".join(off))
+    name = load_meta(store, ref_id)["name"]
+    return QACheck(name="style_match", passed=True, items=off,
+                   detail=f"Se parece a «{name}»: todo dentro de tolerancia" if not off
+                   else f"Se aparta de «{name}» en {len(off)} punto{'s' if len(off) > 1 else ''}")
 
 
 @activity.defn

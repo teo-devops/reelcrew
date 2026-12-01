@@ -17,7 +17,7 @@ def _sub(m: dict[str, Any]) -> dict[str, Any]:
 
 
 def style_to_params(style: dict[str, Any], spec: dict[str, Any], *, brand_colors: bool = True) -> dict[str, Any]:
-    m, p = style.get("measured") or {}, style.get("interpreted") or {}
+    m, p = style.get("measured") or {}, style.get("interpreted") or {}     # interpreted None: solo lo medido
     W, H = spec["resolution"]
     zone = safe_zone_px(spec)
     sub = _sub(m)
@@ -62,19 +62,19 @@ def conformance(ours: dict[str, Any], ref: dict[str, Any]) -> list[str]:
     out: list[str] = []
     ra, rb = (ours.get("rhythm") or {}).get("asl_s"), (ref.get("rhythm") or {}).get("asl_s")
     if ra and rb and abs(ra - rb) / rb > TOLERANCE["asl_s"]:
-        out.append(f"plano medio {ra} s frente a {rb} s de la referencia")
+        out.append(f"plano medio {ra} s frente a {rb} s de la referencia ({'más lento' if ra > rb else 'más rápido'})")
     sa, sb = _sub(ours), _sub(ref)
     if sa.get("count") and sb.get("count"):
         if abs(float(sa["band_y"]) - float(sb["band_y"])) > TOLERANCE["band_y"]:
-            out.append(f"banda del subtítulo {sa['band_y']} frente a {sb['band_y']} (fracción del alto; la nuestra "
-                       "puede subir a propósito por la safe zone)")
+            out.append(f"banda del subtítulo al {float(sa['band_y']):.0%} del alto frente al {float(sb['band_y']):.0%} "
+                       "(puede subir a propósito para no quedar bajo la interfaz de la red)")
         if abs(float(sa["words_per_hit"]) - float(sb["words_per_hit"])) > TOLERANCE["words_per_hit"]:
             out.append(f"{sa['words_per_hit']} palabras por golpe frente a {sb['words_per_hit']}")
     elif sb.get("count") and not sa.get("count"):
         out.append("la referencia lleva subtítulos y nuestro master no")
     wa, wb = (ours.get("speech") or {}).get("wpm"), (ref.get("speech") or {}).get("wpm")
     if wa and wb and abs(wa - wb) / wb > TOLERANCE["wpm"]:
-        out.append(f"{wa} palabras por minuto frente a {wb}")
+        out.append(f"{round(wa)} palabras por minuto frente a {round(wb)}")
     pa, pb = (ours.get("motion") or {}).get("punch_ins_per_min"), (ref.get("motion") or {}).get("punch_ins_per_min")
     if pb and (pa or 0) < pb * TOLERANCE["punch_ins_per_min"]:
         out.append(f"{pa or 0} punch-ins por minuto frente a {pb}")

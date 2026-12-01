@@ -320,7 +320,8 @@ def test_conformance_lists_measured_deviations():
     ours = _style("o", 3.0, 0.75, 4, wpm=120.0, punch=0.0)["measured"]
     off = " | ".join(conformance(ours, ref))
     assert "plano medio 3.0 s" in off and "banda del subtítulo" in off and "4 palabras por golpe" in off
-    assert "120.0 palabras por minuto" in off and "punch-ins" in off
+    assert "120 palabras por minuto" in off and "punch-ins" in off and "más lento" in off
+    assert all("; " not in x for x in conformance(ours, ref))      # la web los separa por «; »
 
 
 def test_ass_engine_takes_the_reference_style():
@@ -364,3 +365,30 @@ def test_style_notes_for_prompts(monkeypatch):
     assert "Rápido y directo" in creative and "v2" not in creative
     assert "v1 · instagram_reels: subtítulos en mayúsculas, 2 palabras por golpe" in crit and "ajustado" in crit
     assert style_notes([vids[1]], Store()) == ""
+
+
+def test_style_match_qa_check_lists_deviations_by_name(monkeypatch):
+    import json
+
+    from studio.benchmark import measure
+    from studio.edge import transcribe_worker
+    from studio.orchestrator.activities import style_match
+
+    files = {"silver/_references/creador-1/style.json": json.dumps(_style("creador-1", 1.5, 0.62, 2)),
+             "silver/_references/creador-1/meta.json": json.dumps({"name": "Creador Tech"})}
+
+    class Store:
+        def exists(self, path, branch):
+            return path in files
+
+        def get_file(self, ref, dest):
+            dest.write_text(files[ref.path])
+            return dest
+    monkeypatch.setattr(transcribe_worker, "detect_scenes", lambda p: {"scenes": []})
+    monkeypatch.setattr(measure, "measure_video", lambda *a: _style("o", 3.0, 0.62, 2)["measured"])
+    c = style_match(Path("/x.mp4"), "creador-1", Store())
+    assert c.passed and c.detail == "Se aparta de «Creador Tech» en 1 punto" and "más lento" in c.items[0]
+    monkeypatch.setattr(measure, "measure_video", lambda *a: _style("o", 1.5, 0.62, 2)["measured"])
+    c = style_match(Path("/x.mp4"), "creador-1", Store())
+    assert c.items == [] and "Se parece a «Creador Tech»" in c.detail
+    assert style_match(Path("/x.mp4"), "otra", Store()).detail.startswith("la referencia otra no está")

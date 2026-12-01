@@ -170,7 +170,10 @@ export const api = {
   uploadMaterial: (form: FormData, onProgress?: (f: number) => void) =>
     upload<MaterialUpload>("/assets/upload", form, onProgress),
   materialProjects: () => call<string[]>("/assets/projects"),
-  references: () => call<ReferenceCard[]>("/references"),
+  references: (archived = false) => call<ReferenceCard[]>(`/references${archived ? "?archived=true" : ""}`),
+  updateReference: (id: string, body: { name?: string; note?: string; archived?: boolean }) =>
+    call<{ name: string; note: string; archived: boolean }>(`/references/${encodeURIComponent(id)}`, json("PATCH", body)),
+  benchmarks: () => call<Benchmark[]>("/references/benchmarks"),
   reference: (id: string) => call<ReferenceDetail>(`/references/${encodeURIComponent(id)}`),
   uploadReference: (form: FormData, onProgress?: (f: number) => void) =>
     upload<{ ref_id: string; video: string; workflow_id: string }>("/references", form, onProgress),

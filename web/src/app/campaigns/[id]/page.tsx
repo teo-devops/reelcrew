@@ -8,6 +8,7 @@ import { AppShell } from "@/components/studio/app-shell";
 import { PageHeader } from "@/components/studio/page-header";
 import { MediaPreview } from "@/components/studio/media-preview";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
+import { StyleMatch } from "@/components/studio/style-match";
 import { StageTrack } from "@/components/studio/stage-track";
 import { StatusBadge } from "@/components/studio/status-badge";
 import { TaskDag } from "@/components/studio/task-dag";
@@ -408,6 +409,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
                             ))}
                           </ul>
                         )}
+                        <StyleMatch qa={c.qa} />
                       </div>
                     )}
                     <DeliverableResult result={resultOf(c.deliverable.id)} />

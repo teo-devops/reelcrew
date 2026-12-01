@@ -122,7 +122,7 @@ export interface TaskSpec {
 export interface QAReport {
   deliverable_id: string;
   passed: boolean;
-  checks: { name: string; passed: boolean; detail: string }[];
+  checks: { name: string; passed: boolean; detail: string; items?: string[] }[];
   blocking_issues: string[];
 }
 
@@ -621,7 +621,15 @@ export interface MaterialUpload {
 export interface ReferenceCard {
   ref_id: string;
   video: string;
+  name: string;
+  note: string;
+  archived: boolean;
+  /** Medida (cifras disponibles). */
+  measured: boolean;
+  /** Con lectura de la línea gráfica (necesita al modelo). */
   analyzed: boolean;
+  /** Etapa del análisis en curso o del último: measuring | reading | done | failed ("" si no hay). */
+  stage: string;
   summary: string;
   tone: string;
   energy: string;
@@ -664,9 +672,11 @@ export interface ReferenceStatus {
 
 export interface ReferenceDetail extends ReferenceCard {
   // measured: medidas tal cual (secciones rhythm, speech, text, motion, transitions, color, audio, format)
-  style: { ref_id: string; measured: Record<string, Record<string, unknown>>; interpreted: StyleInterpreted } | null;
+  // interpreted null: solo lo medido (la lectura de diseño aún no está o falló)
+  style: { ref_id: string; measured: Record<string, Record<string, unknown>>; interpreted: StyleInterpreted | null } | null;
   style_md: string;
   sheets: AssetRef[];
+  video_asset: AssetRef;
   status: ReferenceStatus | null;
 }
 

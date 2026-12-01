@@ -325,3 +325,18 @@ def test_references_upload_list_detail_and_compare(client, monkeypatch):
     assert client.get("/references/no-existe").status_code == 404
     bad = client.post("/references/compare", json={"ref_ids": [ref, "otra-1"], "title": "Tech"}, headers=h)
     assert bad.status_code == 422 and "al menos 2" in bad.json()["detail"]
+    assert d["name"] == "Creador Tech" and d["video_asset"]["url"].endswith(".mp4")
+    # solo medido (sin lectura de diseño): la ficha sale igual, con interpreted None
+    del files[f"silver/_references/{ref}/style.json"], files[f"silver/_references/{ref}/STYLE.md"]
+    files[f"silver/_references/{ref}/measures.json"] = _json.dumps({"rhythm": {"asl_s": 2.0}}).encode()
+    d = client.get(f"/references/{ref}").json()
+    assert d["measured"] and not d["analyzed"] and d["style"]["interpreted"] is None
+    assert "Solo lo medido" in d["style_md"]
+    # renombrar y archivar: sale de la lista y entra en la de archivadas
+    r = client.patch(f"/references/{ref}", json={"name": "Creador X", "archived": True}, headers=h).json()
+    assert r["name"] == "Creador X" and r["archived"]
+    assert client.get("/references").json() == []
+    assert [x["name"] for x in client.get("/references?archived=true").json()] == ["Creador X"]
+    assert client.patch("/references/no-existe", json={"archived": True}, headers=h).status_code == 404
+    files["silver/_benchmarks/tech/benchmark.json"] = _json.dumps({"title": "Tech", "metrics": []}).encode()
+    assert client.get("/references/benchmarks").json()[0]["path"] == "silver/_benchmarks/tech"

@@ -83,6 +83,10 @@ def style_doc(ref_id: str, m: dict[str, Any], profile: dict[str, Any], sheets: l
 
 def style_md(doc: dict[str, Any]) -> str:
     m, p = doc["measured"], doc.get("interpreted") or {}
+    if not doc.get("interpreted"):          # solo medido: la lectura de diseño aún no está
+        return "\n".join([f"# Estilo de referencia · {doc['ref_id']}", "",
+                          "(Solo lo medido: la lectura de la línea gráfica aún no está.)", "",
+                          "## Medido", _brief_measures(m), ""])
     els = "\n".join(f"- **{e['kind']}** ({e.get('position')}, {e.get('frequency')}): {e['description']}"
                     for e in p.get("graphic_elements", [])) or "- (sin elementos gráficos detectados)"
     return "\n".join([

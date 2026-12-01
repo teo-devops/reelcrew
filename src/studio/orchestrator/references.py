@@ -30,6 +30,13 @@ class ReferenceStatus(BaseModel):
     style: dict = {}
 
 
+def root_cause(e: BaseException) -> str:
+    """El mensaje de la causa más interna («Activity task failed» no le dice nada a nadie)."""
+    while getattr(e, "cause", None) is not None:
+        e = e.cause  # type: ignore[assignment]
+    return str(e)
+
+
 @workflow.defn
 class ReferenceWorkflow:
     def __init__(self) -> None:
@@ -57,7 +64,7 @@ class ReferenceWorkflow:
                     **common), id=f"{wid}-style", result_type=CapabilityResult)
             st.style, st.stage = s.detail, "done"
         except ChildWorkflowError as e:
-            st.stage, st.error = "failed", str(e.cause or e)[:500]
+            st.stage, st.error = "failed", root_cause(e)[:500]
         return st
 
 

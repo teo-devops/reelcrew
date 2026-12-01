@@ -37,13 +37,15 @@ def _video_of(s: Any, ref_id: str) -> str:
 
 
 def _card(s: Any, ref_id: str) -> dict[str, Any]:
-    from studio.benchmark.library import load_style
+    from studio.benchmark.library import load_meta, load_style
 
     style = load_style(s, ref_id)
     m = (style or {}).get("measured") or {}
     p = (style or {}).get("interpreted") or {}
     sub = (m.get("text") or {}).get("subtitles") or {}
-    return {"ref_id": ref_id, "video": _video_of(s, ref_id), "analyzed": style is not None,
+    meta = load_meta(s, ref_id)
+    return {"ref_id": ref_id, "video": _video_of(s, ref_id), "name": meta["name"], "note": meta["note"],
+            "archived": meta["archived"], "measured": style is not None, "analyzed": bool(p),
             "summary": p.get("summary", ""), "tone": p.get("tone", ""), "energy": p.get("energy", ""),
             "duration_s": (m.get("format") or {}).get("duration"), "asl_s": (m.get("rhythm") or {}).get("asl_s"),
             "wpm": (m.get("speech") or {}).get("wpm"), "subtitles": bool(sub.get("count")),
@@ -51,14 +53,18 @@ def _card(s: Any, ref_id: str) -> dict[str, Any]:
 
 
 @router.get("")
-async def list_references() -> list[dict[str, Any]]:
+async def list_references(archived: bool = False) -> list[dict[str, Any]]:
+    """Las referencias activas (o, con archived=true, las archivadas)."""
     from studio.benchmark.library import list_refs
+    from studio.orchestrator.references import reference_status
 
     def load() -> list[dict[str, Any]]:
         s = store()
-        return [_card(s, r) for r in list_refs(s)]
+        return [c for r in list_refs(s) if (c := _card(s, r))["archived"] == archived]
     try:
-        return await asyncio.to_thread(load)
+        cards = await asyncio.to_thread(load)
+        sts = await asyncio.gather(*(reference_status(c["ref_id"]) for c in cards))
+        return [{**c, "stage": st.stage if st else ""} for c, st in zip(cards, sts, strict=True)]
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 - lakeFS caído
@@ -69,7 +75,7 @@ async def list_references() -> list[dict[str, Any]]:
 async def upload_reference(user: User, file: Annotated[UploadFile, File()], name: Annotated[str, Form()],
                            note: Annotated[str, Form()] = "") -> dict[str, Any]:
     """Sube un vídeo de referencia y lanza su análisis (minutos). `name`: cómo lo llamas (creador, campaña…)."""
-    from studio.benchmark.library import BRANCH, BRONZE
+    from studio.benchmark.library import BRANCH, BRONZE, save_meta
     from studio.orchestrator.references import start_reference
 
     base = _slug(name)
@@ -85,12 +91,24 @@ async def upload_reference(user: User, file: Annotated[UploadFile, File()], name
             if not s.exists(dest, BRANCH):
                 s.put_file(up.path, dest, BRANCH, "video", {"uploaded_by": user, "note": note[:500]})
                 s.commit(BRANCH, f"referencia {ref_id} por {user}", {"by": user})
+                save_meta(s, ref_id, {"name": name.strip()[:80], "note": note[:1000], "uploaded_by": user}, user)
         try:
             await asyncio.to_thread(put)
         except Exception as e:  # noqa: BLE001
             raise HTTPException(503, f"No se pudo guardar en el lago: {e}") from e
     wid = await start_reference(ref_id, dest, note=note[:1000], requested_by=user)
     return {"ref_id": ref_id, "video": dest, "workflow_id": wid}
+
+
+@router.get("/benchmarks")
+async def benchmarks() -> list[dict[str, Any]]:
+    """Comparaciones guardadas (silver/_benchmarks), para volver a verlas."""
+    from studio.benchmark.library import list_benchmarks
+
+    try:
+        return await asyncio.to_thread(list_benchmarks, store())
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"No se pudieron leer las comparaciones: {e}") from e
 
 
 @router.get("/{ref_id}")
@@ -108,12 +126,44 @@ async def reference_detail(ref_id: str) -> dict[str, Any]:
         style = load_style(s, ref_id)
         sheets = [{"layer": "silver", "path": p, "branch": "main", "kind": "image"}
                   for p in sorted(s.list(f"{base}/sheets/", "main")) if p.endswith(".jpg")]
-        return {**_card(s, ref_id), "style": style, "style_md": load_style_md(s, ref_id), "sheets": sheets}
+        card = _card(s, ref_id)
+        video = {"layer": "bronze", "path": card["video"], "branch": "main", "kind": "video"}
+        return {**card, "style": style, "style_md": load_style_md(s, ref_id), "sheets": sheets,
+                "video_asset": video}
 
     data = await asyncio.to_thread(load)
     st = await reference_status(ref_id)
     data["status"] = st.model_dump(mode="json") if st else None
+    data["stage"] = st.stage if st else ""
     return await asyncio.to_thread(with_preview_urls, data)
+
+
+class ReferencePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    note: str | None = Field(default=None, max_length=1000)
+    archived: bool | None = None
+
+
+@router.patch("/{ref_id}")
+async def update_reference(ref_id: str, body: ReferencePatch, user: User) -> dict[str, Any]:
+    """Renombrar, cambiar la nota o archivar/restaurar. Archivar la saca de la biblioteca y de los selectores; el
+    vídeo y su análisis siguen en el lago (bronze es inmutable)."""
+    from studio.benchmark.library import load_meta, save_meta
+
+    def go() -> dict[str, Any]:
+        s = store()
+        _video_of(s, ref_id)                                   # 404 si no existe
+        meta = load_meta(s, ref_id)
+        meta.update(body.model_dump(exclude_none=True))
+        if body.name is not None:
+            meta["name"] = body.name.strip()
+        return save_meta(s, ref_id, meta, user)
+    try:
+        return await asyncio.to_thread(go)
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"No se pudo guardar en el lago: {e}") from e
 
 
 @router.post("/{ref_id}/analyze")

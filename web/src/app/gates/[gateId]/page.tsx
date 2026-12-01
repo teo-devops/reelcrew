@@ -7,6 +7,7 @@ import { GateDecision } from "@/components/studio/gate-decision";
 import { Tag } from "@/components/studio/layer-badge";
 import { MediaPreview } from "@/components/studio/media-preview";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
+import { StyleMatch } from "@/components/studio/style-match";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
@@ -126,6 +127,7 @@ function QaResult({ qa }: { qa: QAReport | null }) {
           ))}
         </ul>
       )}
+      <StyleMatch qa={qa} />
     </div>
   );
 }
