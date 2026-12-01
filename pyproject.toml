@@ -27,7 +27,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-enrich = ["scenedetect[opencv]>=0.6", "faster-whisper>=1.1"]
+enrich = [
+    "scenedetect[opencv]>=0.6",
+    "faster-whisper>=1.1",
+    "rapidocr-onnxruntime>=1.4",
+]
 gfx = ["pycairo>=1.25", "numpy>=1.26", "pillow>=10"]     # grafismo reelkit (cola studio-media)
 kitsu = ["gazu>=1.0"]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13"]
