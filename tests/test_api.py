@@ -260,3 +260,68 @@ def test_publish_package_exposes_each_variant_as_a_lake_file(tmp_path):
                                           "branch": "campaign-c", "kind": "video"}
     assert "file" not in got["variants"][1]
     assert _publish_package(Lake(), []) is None
+
+
+def test_references_upload_list_detail_and_compare(client, monkeypatch):
+    import json as _json
+    from pathlib import Path
+
+    from studio.medallion import store as store_mod
+    from studio.orchestrator import references as refs
+
+    files: dict[str, bytes] = {}
+    started = []
+
+    class Lake:
+        def list(self, prefix, branch, limit=1000):
+            return [p for p in files if p.startswith(prefix)]
+
+        def exists(self, path, branch):
+            return path in files
+
+        def put_file(self, local, path, branch, kind="video", meta=None):
+            files[path] = Path(local).read_bytes()
+
+        def put_json(self, data, path, branch):
+            files[path] = _json.dumps(data).encode()
+
+        def get_file(self, ref, dest):
+            dest.write_bytes(files[ref.path])
+            return dest
+
+        def commit(self, *a, **k):
+            return "c"
+
+        def presigned_url(self, ref, expires_s=3600):
+            return f"http://lake/{ref.path}"
+
+    async def start(ref_id, video_path, **kw):
+        started.append((ref_id, video_path))
+        return f"reference-{ref_id}"
+
+    async def status(ref_id):
+        return None
+    monkeypatch.setattr(store_mod, "MediaStore", Lake)
+    monkeypatch.setattr(refs, "start_reference", start)
+    monkeypatch.setattr(refs, "reference_status", status)
+    mp4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 64
+    h = {"X-Studio-User": "ana"}
+    assert client.post("/references", files={"file": ("reel.mp4", mp4)}, data={"name": "x"}).status_code == 401
+    r = client.post("/references", files={"file": ("reel.mp4", mp4)}, data={"name": "Creador Tech", "note": "ritmo"},
+                    headers=h).json()
+    assert "ref_id" in r, r
+    assert r["ref_id"].startswith("creador-tech-") and started == [(r["ref_id"], r["video"])]
+    ref = r["ref_id"]
+    lst = client.get("/references").json()
+    assert [x["ref_id"] for x in lst] == [ref] and lst[0]["analyzed"] is False
+    style = {"ref_id": ref, "measured": {"rhythm": {"asl_s": 1.5}, "color": {"palette": [{"hex": "#111111"}]}},
+             "interpreted": {"summary": "rápido", "tone": "hype", "energy": "high"}}
+    files[f"silver/_references/{ref}/style.json"] = _json.dumps(style).encode()
+    files[f"silver/_references/{ref}/STYLE.md"] = b"# Estilo"
+    files[f"silver/_references/{ref}/sheets/sheet_01.jpg"] = b"jpg"
+    d = client.get(f"/references/{ref}").json()
+    assert d["analyzed"] and d["asl_s"] == 1.5 and d["style_md"] == "# Estilo"
+    assert d["sheets"][0]["url"].endswith("sheet_01.jpg") and d["palette"] == ["#111111"]
+    assert client.get("/references/no-existe").status_code == 404
+    bad = client.post("/references/compare", json={"ref_ids": [ref, "otra-1"], "title": "Tech"}, headers=h)
+    assert bad.status_code == 422 and "al menos 2" in bad.json()["detail"]
