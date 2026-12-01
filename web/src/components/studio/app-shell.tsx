@@ -204,7 +204,7 @@ export function AppShell({ children, aside }: { children: React.ReactNode; aside
             {approvals > 0 && (
               <span
                 aria-hidden
-                className="absolute top-1 right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-status-awaiting-bg px-0.5 text-caption leading-none font-medium tabular-nums text-status-awaiting-fg"
+                className="absolute top-1 right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-status-awaiting-bg px-1 text-caption leading-none font-medium tabular-nums text-status-awaiting-fg"
               >
                 {approvals}
               </span>
