@@ -201,6 +201,39 @@ def assign_videos(plan: CreativePlan, videos: list[VideoTopic]) -> CreativePlan:
     return plan
 
 
+def style_notes(videos: list[VideoTopic], store: Any = None, *, criteria: bool = False) -> str:
+    """Estilo de referencia de cada vídeo (ADR-0012) para los prompts: la ficha (STYLE.md) para la dirección
+    creativa o, con `criteria`, los criterios medibles por plataforma para el productor. Vacío si no hay."""
+    from studio.benchmark.apply import style_to_params
+    from studio.benchmark.library import load_style, load_style_md
+
+    refs = {v.style_reference for v in videos if v.style_reference}
+    if not refs:
+        return ""
+    store = store or MediaStore()
+    out = []
+    for v in videos:
+        if not v.style_reference:
+            continue
+        if criteria:
+            style = load_style(store, v.style_reference)
+            if not style:
+                continue
+            for plat in v.platforms:
+                p = style_to_params(style, platform_spec(plat))
+                out.append(f"- {v.id} · {plat}: " + "; ".join(p["criteria"])
+                           + (f" (ajustado: {'; '.join(p['adjusted'])})" if p["adjusted"] else ""))
+        elif md := load_style_md(store, v.style_reference):
+            out.append(f"### Vídeo {v.id} · referencia `{v.style_reference}`\n{md[:5000]}")
+    if not out:
+        return ""
+    head = ("CRITERIOS DE ESTILO (de la referencia elegida; úsalos como criterios de aceptación de las tareas de "
+            "montaje, grafismo y master):\n" if criteria else
+            "ESTILO DE REFERENCIA (replica su estructura y su lenguaje visual, no su contenido; las cifras están "
+            "medidas):\n")
+    return head + "\n".join(out)
+
+
 @activity.defn
 async def plan_creative(brief: Brief, silver_assets: list[AssetRef]) -> CreativePlan:
     videos = brief.effective_videos()
@@ -213,6 +246,8 @@ async def plan_creative(brief: Brief, silver_assets: list[AssetRef]) -> Creative
         f"BRIEF:\n{brief.model_dump_json(indent=2)}\n\n"
         f"MATERIAL DISPONIBLE (silver):\n{json.dumps([a.model_dump(mode='json') for a in silver_assets])}"
     )
+    if notes := await asyncio.to_thread(style_notes, videos):
+        prompt += "\n\n" + notes
     plan, _ = await run_role(Role.CREATIVE_DIRECTOR, prompt, CreativePlan,
                              feed=FeedContext(campaign_id=activity.info().workflow_id, role=Role.CREATIVE_DIRECTOR,
                                               task_id="creative-plan"))
@@ -230,6 +265,8 @@ async def plan_production(brief: Brief, plan: CreativePlan) -> ProductionPlan:
         f"Roles válidos: {[r.value for r in Role]}\n\n"
         f"BRIEF:\n{brief.model_dump_json(indent=2)}\n\nPLAN:\n{plan.model_dump_json(indent=2)}"
     )
+    if notes := await asyncio.to_thread(style_notes, brief.effective_videos(), criteria=True):
+        prompt += "\n\n" + notes
     prod, _ = await run_role(Role.PRODUCER, prompt, ProductionPlan,
                              feed=FeedContext(campaign_id=activity.info().workflow_id, role=Role.PRODUCER,
                                               task_id="production-plan"))
@@ -350,6 +387,24 @@ def deterministic_checks(master: Path, spec: dict) -> list[QACheck]:
             for k, bad in spec_check(m, spec).items()]
 
 
+def style_match(master: Path, ref_id: str, store: Any) -> QACheck:
+    """Conformidad con el estilo de referencia (ADR-0012): mide el master con la MISMA función que la referencia
+    y lista los desvíos. Avisa (passed=True con las cifras), no bloquea: el estilo es una guía."""
+    from studio.benchmark.apply import conformance
+    from studio.benchmark.library import load_style
+    from studio.benchmark.measure import measure_video
+    from studio.edge.transcribe_worker import detect_scenes
+
+    style = load_style(store, ref_id)
+    if not style:
+        return QACheck(name="style_match", passed=True, detail=f"la referencia {ref_id} no está analizada")
+    ours = measure_video(master, None, detect_scenes(master))
+    off = conformance(ours, style.get("measured") or {})
+    return QACheck(name="style_match", passed=True,
+                   detail=("dentro de tolerancia de " + ref_id) if not off else f"desvíos frente a {ref_id}: "
+                   + "; ".join(off))
+
+
 @activity.defn
 async def qa_deliverable(i: QAInput) -> QAReport:
     """QA híbrido: checks deterministas (ffprobe/ebur128) + revisión del agente QA."""
@@ -366,6 +421,8 @@ async def qa_deliverable(i: QAInput) -> QAReport:
             bad = await asyncio.to_thread(lint_overlays, store, ref.path, i.branch, spec, Path(tmp), dur)
             if bad or store.exists(ref.path.rsplit(".", 1)[0] + ".recipe.json", i.branch):
                 checks.append(QACheck(name="overlay_lint", passed=not bad, detail="; ".join(bad) or "ok"))
+            if i.deliverable.style_reference:
+                checks.append(await asyncio.to_thread(style_match, local, i.deliverable.style_reference, store))
     if not masters:
         checks.append(QACheck(name="master_present", passed=False, detail="No hay master .mp4"))
 

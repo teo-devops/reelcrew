@@ -26,6 +26,7 @@ def apply_treatments(plan: CreativePlan, videos: list[VideoTopic], *,
         d.needs_genai = d.needs_genai or t.genai
         d.needs_thumbnail = d.needs_thumbnail or t.images
         d.intensity = t.intensity
+        d.style_reference = v.style_reference or d.style_reference
         # Un .ass/.srt subido con el vídeo es grafismo hecho fuera: va como capa del master, sí o sí
         d.overlay_assets = list(dict.fromkeys([*d.overlay_assets, *(
             a.path for a in v.source_assets if a.kind == "overlay" or a.path.lower().endswith((".ass", ".srt")))]))

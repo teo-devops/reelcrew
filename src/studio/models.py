@@ -92,6 +92,8 @@ class VideoTopic(BaseModel):
     language: Literal["es", "en"] | None = None
     voice_id: str = Field(default="", pattern=r"^$|^[a-z0-9][a-z0-9-]{1,47}$")
     treatments: VideoTreatments = Field(default_factory=VideoTreatments)
+    # Estilo de referencia (ADR-0012): id de una referencia analizada (Biblioteca → Referencias). Vacío = el del brief
+    style_reference: str = Field(default="", pattern=r"^$|^[a-z0-9][a-z0-9-]{1,63}$")
 
     @model_validator(mode="after")
     def _keep_edit_needs_material(self) -> VideoTopic:
@@ -112,6 +114,8 @@ class Brief(BaseModel):
     # Nombres propios, productos y jerga de ESTA campaña (los de la marca ya están en su kit): ayudan a la
     # transcripción y fijan cómo se escriben en subtítulos y rótulos (ADR-0011).
     vocabulary: list[str] = Field(default_factory=list)
+    # Estilo de referencia para toda la campaña (ADR-0012); cada vídeo puede llevar el suyo
+    style_reference: str = Field(default="", pattern=r"^$|^[a-z0-9][a-z0-9-]{1,63}$")
     tone: str = ""
     deadline: datetime | None = None
     constraints: list[str] = Field(default_factory=list)
@@ -139,11 +143,12 @@ class Brief(BaseModel):
         if self.videos:
             return [v.model_copy(update={"platforms": v.platforms or list(self.platforms),
                                          "language": v.language or self.language,
-                                         "voice_id": v.voice_id or self.voice_id})
+                                         "voice_id": v.voice_id or self.voice_id,
+                                         "style_reference": v.style_reference or self.style_reference})
                     for v in self.videos]
         return [VideoTopic(id=f"vid_{self.id.removeprefix('brf_')}", title=self.title, topic=self.objective,
                            source_assets=list(self.source_assets), platforms=list(self.platforms),
-                           language=self.language, voice_id=self.voice_id)]
+                           language=self.language, voice_id=self.voice_id, style_reference=self.style_reference)]
 
     def all_source_assets(self) -> list[AssetRef]:
         """Material de la campaña y de todos sus vídeos, sin duplicados (por ruta)."""
@@ -176,6 +181,7 @@ class DeliverableSpec(BaseModel):
     base_asset: str = ""                            # ruta lakeFS de la base montada (overlay_on_base)
     # Grafismo o subtítulos hechos fuera (.ass/.srt subidos con el vídeo, ADR-0011): capa obligatoria del master
     overlay_assets: list[str] = Field(default_factory=list)
+    style_reference: str = ""                       # estilo de referencia del vídeo (ADR-0012)
     notes: str = ""
 
 

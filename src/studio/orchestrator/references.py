@@ -59,3 +59,31 @@ class ReferenceWorkflow:
         except ChildWorkflowError as e:
             st.stage, st.error = "failed", str(e.cause or e)[:500]
         return st
+
+
+async def start_reference(ref_id: str, video_path: str, *, note: str = "", language: str = "",
+                          requested_by: str = "human") -> str:
+    """Lanza (o relanza) el análisis de una referencia. Devuelve el id del workflow (reference-{ref_id}-{n})."""
+    from temporalio.common import WorkflowIDReusePolicy
+
+    from studio.benchmark.library import ref_dir
+    from studio.config import get_settings
+    from studio.orchestrator.worker import connect
+
+    client = await connect()
+    wid = f"reference-{ref_id}"
+    await client.start_workflow(
+        ReferenceWorkflow.run, ReferenceInput(ref_id=ref_id, video_path=video_path, out_dir=ref_dir(ref_id), note=note,
+                                              language=language, requested_by=requested_by),
+        id=wid, task_queue=get_settings().queue_agents,
+        id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE)
+    return wid
+
+
+async def reference_status(ref_id: str) -> ReferenceStatus | None:
+    from studio.orchestrator.worker import connect
+
+    try:
+        return await (await connect()).get_workflow_handle(f"reference-{ref_id}").query(ReferenceWorkflow.status)
+    except Exception:  # noqa: BLE001 - sin análisis lanzado (o Temporal sin el workflow): no hay estado
+        return None

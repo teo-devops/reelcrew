@@ -42,7 +42,34 @@ def _esc(t: str) -> str:
     return t.replace("{", "(").replace("}", ")").replace("\\", "/")
 
 
+def split_chunks(chunks: list[dict[str, Any]], n: int) -> list[dict[str, Any]]:
+    """Golpes de como mucho `n` palabras (estilo de referencia), sin juntar palabras de golpes distintos."""
+    out: list[dict[str, Any]] = []
+    for ch in chunks:
+        words = ch.get("words") or []
+        if len(words) <= n:
+            out.append(ch)
+            continue
+        cls = _classes(ch["text"])
+        cls = cls if len(cls) == len(words) else [""] * len(words)
+        groups = [list(range(i, min(i + n, len(words)))) for i in range(0, len(words), n)]
+        for gi, g in enumerate(groups):
+            ws = [words[i] for i in g]
+            text = " ".join(f"[{cls[i]}:{words[i]['w']}]" if cls[i] else words[i]["w"] for i in g)
+            nxt = words[groups[gi + 1][0]]["s"] if gi + 1 < len(groups) else None
+            out.append({**ch, "text": text, "words": ws, "start": ws[0]["s"], "end": ws[-1]["e"],
+                        "show": ch["show"] if gi == 0 else ws[0]["s"] - 0.02,
+                        "hide": (nxt - 0.02) if nxt is not None else ch["hide"]})
+    return out
+
+
+ANIMATIONS = {"pop": POP_IN, "bounce": POP_IN, "karaoke": POP_IN, "none": "", "fade": r"\fad(80,0)",
+              "typewriter": "", "slide": r"\fad(60,0)", "other": POP_IN}
+
+
 def build_ass(plan: dict[str, Any], spec: dict[str, Any], brand: dict[str, Any]) -> str:
+    """`plan["params"]["style"]` (de un estilo de referencia, benchmark.apply.style_to_params): banda, tamaño,
+    mayúsculas, palabras por golpe y animación del subtítulo de la referencia, ya dentro de nuestras safe zones."""
     W, H = spec["resolution"]
     zone = safe_zone_px(spec)
     colors = brand.get("colors", {})
@@ -51,8 +78,14 @@ def build_ass(plan: dict[str, Any], spec: dict[str, Any], brand: dict[str, Any])
            "c": ass_color(colors.get("accent_local", "#FFC233")), "negative": ass_color(colors.get("error", "#FF4545")),
            "positive": ass_color(colors.get("ok", "#3DDC97"))}
     ink = ass_color(colors.get("ink", "#080D17"))
-    fs = round(W * 0.075)                                  # 108 px a 1440, 81 a 1080
-    sub_y = H - zone.get("bottom_px", 0) - round(fs * 0.9)     # centro de la franja, por encima de la zona inferior
+    style = ((plan.get("params") or {}).get("style") or {}).get("captions") or {}
+    fs = int(style.get("font_size") or round(W * 0.075))                  # 108 px a 1440, 81 a 1080
+    sub_y = int(style.get("y") or H - zone.get("bottom_px", 0) - round(fs * 0.9))   # por encima de la zona inferior
+    upper = bool(style.get("uppercase", True))
+    pop_in = ANIMATIONS.get(str(style.get("animation") or "pop"), POP_IN)
+    chunks = plan["timeline"]["chunks"]
+    if style.get("words_per_hit"):
+        chunks = split_chunks(chunks, int(style["words_per_hit"]))
     pill_fs = round(W * 0.05)
     pill_y = zone.get("top_px", 0) + round(pill_fs * 1.1)
     max_w = W - 2 * max(zone.get("right_px", 0), round(W * 0.06))
@@ -71,7 +104,7 @@ def build_ass(plan: dict[str, Any], spec: dict[str, Any], brand: dict[str, Any])
              f"{round(pill_fs * 0.35)},0,5,0,0,0,1",
              "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
 
-    for ch in plan["timeline"]["chunks"]:
+    for ch in chunks:
         words = ch.get("words") or []
         if not words:
             continue
@@ -84,12 +117,13 @@ def build_ass(plan: dict[str, Any], spec: dict[str, Any], brand: dict[str, Any])
             end = words[k + 1]["s"] if k + 1 < len(words) else ch["hide"]
             if end - start < 0.02:
                 continue
-            fx = POP_IN if k == 0 else (EMPHASIS if cls[k] else "")
+            fx = pop_in if k == 0 else (EMPHASIS if cls[k] else "")
             fx += FADE_OUT if k + 1 == len(words) else ""
             parts = []
             for j, x in enumerate(words):
                 c = col.get(cls[j], col[""]) if j <= k else col[""]
-                parts.append(f"{{\\1c{c}\\1a{ACTIVE if j <= k else PENDING}}}{_esc(x['w'].upper())}")
+                shown = x["w"].upper() if upper else x["w"]
+                parts.append(f"{{\\1c{c}\\1a{ACTIVE if j <= k else PENDING}}}{_esc(shown)}")
             text = f"{{\\an5\\pos({W // 2},{sub_y})\\fs{size}{fx}}}" + " ".join(parts)
             lines.append(f"Dialogue: 30,{s2t(start)},{s2t(end)},Sub,,0,0,0,,{text}")
 

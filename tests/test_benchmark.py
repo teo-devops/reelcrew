@@ -274,3 +274,93 @@ def test_reference_workflow_measures_then_reads(monkeypatch):
                     id=f"ref-{uuid.uuid4().hex[:6]}", task_queue="studio-agents")
     st = asyncio.run(go())
     assert order == ["measure", "style"] and st.stage == "done" and st.style["summary"] == "rápido"
+
+
+def _style(ref, asl, band, wph, upper=1.0, wpm=170.0, punch=6.0, kinds=("pill",)):
+    return {"ref_id": ref, "measured": {
+        "rhythm": {"asl_s": asl, "cuts_per_min": 60 / asl, "hook_cuts": 2},
+        "speech": {"wpm": wpm}, "motion": {"punch_ins_per_min": punch},
+        "text": {"subtitles": {"count": 30, "band_y": band, "text_height": 0.035, "words_per_hit": wph,
+                               "uppercase": upper, "colors": ["#FFFFFF", "#FFD400"]}, "titles": {"count": 2}}},
+        "interpreted": {"caption_animation": "pop", "caption_highlight": "palabra clave en amarillo",
+                        "hook_pattern": "pregunta directa a cámara", "structure": ["hook", "3 tips", "CTA"],
+                        "graphic_elements": [{"kind": k, "description": k} for k in kinds]}}
+
+
+def test_compare_finds_what_references_share_and_what_sets_them_apart():
+    from studio.benchmark.compare import benchmark_md, compare
+
+    cmp = compare({"a": _style("a", 1.5, 0.62, 2), "b": _style("b", 1.6, 0.63, 2, punch=1.0),
+                   "c": _style("c", 1.4, 0.61, 2, punch=14.0, kinds=("pill", "arrow"))})
+    assert "rhythm.asl_s" in cmp["shared"] and "text.subtitles.band_y" in cmp["shared"]
+    assert "motion.punch_ins_per_min" in cmp["distinct"] and cmp["common_graphic_elements"] == ["pill"]
+    md = benchmark_md("Creadores tech", cmp)
+    assert "| Duración media de plano | 1.5 s | 1.4 s – 1.6 s |" in md and "## Lo que les distingue" in md
+
+
+def test_style_params_respect_our_safe_zones():
+    from studio.benchmark.apply import style_to_params
+    from studio.platforms import platform_spec
+
+    ig = platform_spec("instagram_reels")
+    low = style_to_params(_style("r", 1.5, 0.85, 2), ig)            # su subtítulo cae en la franja inferior de IG
+    assert low["captions"]["y"] <= 2560 - 600 and low["adjusted"]
+    ok = style_to_params(_style("r", 1.5, 0.62, 2), ig)
+    assert ok["captions"]["y"] == round(0.62 * 2560) and not ok["adjusted"]
+    assert ok["captions"]["uppercase"] and ok["captions"]["words_per_hit"] == 2 and "colors" not in ok["captions"]
+    assert style_to_params(_style("r", 1.5, 0.62, 2), ig, brand_colors=False)["captions"]["colors"]
+    assert any("plano medio ≈ 1.5 s" in c for c in ok["criteria"]) and ok["structure"] == ["hook", "3 tips", "CTA"]
+
+
+def test_conformance_lists_measured_deviations():
+    from studio.benchmark.apply import conformance
+
+    ref = _style("r", 1.5, 0.62, 2)["measured"]
+    assert conformance(ref, ref) == []
+    ours = _style("o", 3.0, 0.75, 4, wpm=120.0, punch=0.0)["measured"]
+    off = " | ".join(conformance(ours, ref))
+    assert "plano medio 3.0 s" in off and "banda del subtítulo" in off and "4 palabras por golpe" in off
+    assert "120.0 palabras por minuto" in off and "punch-ins" in off
+
+
+def test_ass_engine_takes_the_reference_style():
+    from studio.gfx.ass import parse, plain
+    from studio.gfx.ass_gen import build_ass, split_chunks
+
+    words = [{"s": i * 0.3, "e": i * 0.3 + 0.25, "w": w} for i, w in enumerate(["Hoy", "montamos", "el", "rack"])]
+    chunks = [{"text": "Hoy montamos el [k:rack]", "words": words, "show": 0.0, "hide": 1.4, "start": 0, "end": 1.15}]
+    parts = split_chunks(chunks, 2)
+    assert [len(c["words"]) for c in parts] == [2, 2] and parts[1]["text"] == "el [k:rack]"
+    assert parts[0]["hide"] == pytest.approx(0.58)
+    plan = {"params": {"style": {"captions": {"y": 1500, "font_size": 90, "uppercase": False, "words_per_hit": 2,
+                                              "animation": "none"}}},
+            "timeline": {"chunks": chunks, "duration": 2.0}}
+    doc = parse(build_ass(plan, {"resolution": [1440, 2560], "safe_zone": {}}, {"colors": {}}))
+    subs = [e for e in doc["events"] if e["style"] == "Sub"]
+    assert all("\\pos(720,1500)" in e["text"] and "\\fs90" in e["text"] for e in subs)
+    assert plain(subs[0]["text"]) == "Hoy montamos" and "\\fscx62" not in subs[0]["text"]   # sin pop: animación none
+
+
+def test_style_notes_for_prompts(monkeypatch):
+    import json
+
+    from studio.models import VideoTopic
+    from studio.orchestrator.activities import style_notes
+
+    files = {"silver/_references/creador-1/style.json": json.dumps(_style("creador-1", 1.5, 0.85, 2)),
+             "silver/_references/creador-1/STYLE.md": "# Estilo de referencia · creador-1\nRápido y directo."}
+
+    class Store:
+        def exists(self, path, branch):
+            return path in files
+
+        def get_file(self, ref, dest):
+            dest.write_text(files[ref.path])
+            return dest
+    vids = [VideoTopic(id="v1", title="t", topic="t", platforms=["instagram_reels"], style_reference="creador-1"),
+            VideoTopic(id="v2", title="t", topic="t", platforms=["tiktok"])]
+    creative = style_notes(vids, Store())
+    crit = style_notes(vids, Store(), criteria=True)
+    assert "Rápido y directo" in creative and "v2" not in creative
+    assert "v1 · instagram_reels: subtítulos en mayúsculas, 2 palabras por golpe" in crit and "ajustado" in crit
+    assert style_notes([vids[1]], Store()) == ""

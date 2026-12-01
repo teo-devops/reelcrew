@@ -11,6 +11,7 @@ eso es config/capabilities.yaml.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -251,6 +252,43 @@ def lint_overlay(overlay_path: str, platform: str, branch: str, base_duration_s:
 
 
 @server.tool()
+async def analyze_reference(video_path: str, ref_id: str, note: str = "", language: str = "",
+                            wait_s: float = 5) -> dict[str, Any]:
+    """Analiza un vídeo de referencia (ADR-0012): mide ritmo, habla, subtítulos y rótulos, punch-ins, transiciones,
+    color y audio, y lee su línea de diseño y gráfica. video_path: el vídeo en bronze/_references/{ref_id}/.
+    Tarda minutos: devuelve el id del workflow; el resultado queda en silver/_references/{ref_id}/STYLE.md."""
+    from studio.orchestrator.references import reference_status, start_reference
+
+    wid = await start_reference(ref_id, video_path, note=note, language=language, requested_by=ROLE)
+    await asyncio.sleep(min(wait_s, 30))
+    st = await reference_status(ref_id)
+    return {"workflow_id": wid, **(st.model_dump(mode="json") if st else {"stage": "measuring"}),
+            "note": "tarda minutos: consulta reference_style(ref_id) cuando stage sea done"}
+
+
+@server.tool()
+def reference_style(ref_id: str) -> dict[str, Any]:
+    """La ficha de estilo de una referencia analizada: medidas (measured), lectura de diseño (interpreted) y el
+    STYLE.md. Úsala para replicar su estructura y su lenguaje visual."""
+    from studio.benchmark.library import load_style, load_style_md
+
+    store = _store()
+    style = load_style(store, ref_id)
+    if style is None:
+        return {"ref_id": ref_id, "analyzed": False}
+    return {**style, "analyzed": True, "style_md": load_style_md(store, ref_id)}
+
+
+@server.tool()
+def compare_references(ref_ids: list[str], title: str) -> dict[str, Any]:
+    """Benchmark de varias referencias analizadas (un creador, un competidor…): por medida, media, rango y
+    dispersión; lo que comparten y lo que les distingue. Deja BENCHMARK.md en silver/_benchmarks/{title}."""
+    from studio.benchmark.compare import save_benchmark
+
+    return save_benchmark(_store(), ref_ids, title)
+
+
+@server.tool()
 def edit_from_sentences(picks: list[dict[str, Any]], out_path: str, branch: str, name: str = "montaje",
                         trim_fillers: bool = True, max_pause_s: float = 0.3) -> dict[str, Any]:
     """Monta por frases (edición tipo transcript): devuelve un timeline OTIO sin calcular un solo timecode.
@@ -338,13 +376,16 @@ def list_overlay_templates() -> dict[str, Any]:
 
 @server.tool()
 def plan_overlay(template: str, params: dict[str, Any], transcript_path: str, base_path: str, branch: str,
-                 out_path: str, duration_s: float | None = None, otio_path: str = "") -> dict[str, Any]:
+                 out_path: str, duration_s: float | None = None, otio_path: str = "", style_reference: str = "",
+                 platform: str = "instagram_reels") -> dict[str, Any]:
     """Crea el plan de un overlay (segmentos 1/3-3/3, cues por palabra, golpes de subtítulo) desde la
     transcripción de silver y lo guarda en out_path (silver/{campaign}/{video_id}/{deliverable}/gfx/plan_v{n}.json),
     con su .srt al lado. Determinista y rápido: no renderiza. Un cue sin palabra falla con el motivo.
     duration_s: duración de la base si la transcripción no la trae.
     Cortes del montaje (`params.cuts`, para que un golpe de subtítulo no junte dos planos): si no los pasas, se
-    sacan solos del OTIO (`otio_path` o, si no, el .otio más reciente del entregable)."""
+    sacan solos del OTIO (`otio_path` o, si no, el .otio más reciente del entregable).
+    style_reference (id de una referencia analizada, ADR-0012): el subtítulo toma su banda, tamaño, mayúsculas,
+    palabras por golpe y animación, ya dentro de las safe zones de `platform` (lo usa el motor `ass`)."""
     from studio.gfx.plan import make_plan, srt, summary
     from studio.medallion.layers import layer_of
     from studio.models import AssetRef
@@ -360,6 +401,15 @@ def plan_overlay(template: str, params: dict[str, Any], transcript_path: str, ba
             semantics = json.loads(store.get_file(AssetRef(layer=layer_of(sem_path), path=sem_path, branch=branch),
                                                   Path(tmp) / "semantics.json").read_text(encoding="utf-8"))
         params = dict(params)
+        if style_reference and "style" not in params:
+            from studio.benchmark.apply import style_to_params
+            from studio.benchmark.library import load_style
+            from studio.platforms import platform_spec
+
+            style = load_style(store, style_reference)
+            if style is None:
+                raise ValueError(f"La referencia {style_reference} no está analizada (analyze_reference)")
+            params["style"] = style_to_params(style, platform_spec(platform))
         cuts_from = ""
         if "cuts" not in params:
             from studio.timeline.otio_tools import cut_times, loads
