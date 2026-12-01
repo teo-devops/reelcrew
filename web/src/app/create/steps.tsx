@@ -30,6 +30,27 @@ const TREATMENT_HELP: Record<keyof typeof TREATMENT_LABEL, string> = {
   resolve_session: "Abres el proyecto en Resolve y terminas el acabado con el estudio.",
 };
 
+/**
+ * Teclado de un grupo de opciones (patrón radiogroup): una sola parada de Tab (la elegida, o la primera) y las
+ * flechas cambian de opción y llevan el foco a la nueva.
+ */
+function radioNav<T extends string>(values: readonly T[], value: T, onChange: (v: T) => void) {
+  const current = values.includes(value) ? value : values[0];
+  return (v: T) => ({
+    "data-value": v,
+    tabIndex: v === current ? 0 : -1,
+    onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => {
+      const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      const next = values[(values.indexOf(v) + step + values.length) % values.length];
+      onChange(next);
+      const group = e.currentTarget.closest('[role="radiogroup"]');
+      (group?.querySelector(`[data-value="${CSS.escape(next)}"]`) as HTMLElement | null)?.focus();
+    },
+  });
+}
+
 /** Tarjeta seleccionable (radio o casilla): el borde y la marca de tally dicen cuál está elegida. */
 function Choice({
   selected,
@@ -79,11 +100,12 @@ export function StepMaterial({
           <fieldset className="flex flex-col gap-3">
             <legend className="mb-3 text-lead font-semibold">Cómo empiezas</legend>
             <div role="radiogroup" aria-label="Cómo empiezas" className="grid gap-3 md:grid-cols-3">
-              {(Object.keys(INTENTS) as Intent[]).map((k) => {
+              {(Object.keys(INTENTS) as Intent[]).map((k, _i, all) => {
                 const Icon = INTENT_ICON[k];
                 return (
                   <Choice
                     key={k}
+                    {...radioNav(all, field.value, field.onChange)(k)}
                     role="radio"
                     aria-checked={field.value === k}
                     selected={field.value === k}
@@ -281,13 +303,20 @@ export function StepStyle({
               Referencias.
             </p>
             <div role="radiogroup" aria-label="Estilo de referencia" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              <Choice role="radio" aria-checked={!field.value} selected={!field.value} onClick={() => field.onChange("")}>
+              <Choice
+                {...radioNav(["", ...ready.map((r) => r.ref_id)], field.value, field.onChange)("")}
+                role="radio"
+                aria-checked={!field.value}
+                selected={!field.value}
+                onClick={() => field.onChange("")}
+              >
                 <span className="pr-6 font-semibold">Que decida el estudio</span>
                 <span className="text-caption text-text-muted">Sin referencia: el estilo sale del plan creativo y tu marca.</span>
               </Choice>
               {ready.map((r) => (
                 <Choice
                   key={r.ref_id}
+                  {...radioNav(["", ...ready.map((x) => x.ref_id)], field.value, field.onChange)(r.ref_id)}
                   role="radio"
                   aria-checked={field.value === r.ref_id}
                   selected={field.value === r.ref_id}
@@ -379,9 +408,10 @@ export function StepLaunch({
             <fieldset className="flex flex-col gap-3">
               <legend className="mb-1 text-lead font-semibold">El montaje</legend>
               <div role="radiogroup" aria-label="El montaje" className="grid gap-3 md:grid-cols-3">
-                {(Object.keys(EDIT_LABEL) as (keyof typeof EDIT_LABEL)[]).map((k) => (
+                {(Object.keys(EDIT_LABEL) as (keyof typeof EDIT_LABEL)[]).map((k, _i, all) => (
                   <Choice
                     key={k}
+                    {...radioNav(all, field.value.edit, (edit) => field.onChange({ ...field.value, edit }))(k)}
                     role="radio"
                     aria-checked={field.value.edit === k}
                     selected={field.value.edit === k}
@@ -414,9 +444,10 @@ export function StepLaunch({
             <fieldset className="flex flex-col gap-3">
               <legend className="mb-1 text-lead font-semibold">Cuánto se transforma</legend>
               <div role="radiogroup" aria-label="Cuánto se transforma" className="grid grid-cols-3 gap-3">
-                {(Object.keys(INTENSITY_LABEL) as (keyof typeof INTENSITY_LABEL)[]).map((k) => (
+                {(Object.keys(INTENSITY_LABEL) as (keyof typeof INTENSITY_LABEL)[]).map((k, _i, all) => (
                   <Choice
                     key={k}
+                    {...radioNav(all, field.value.intensity, (intensity) => field.onChange({ ...field.value, intensity }))(k)}
                     role="radio"
                     aria-checked={field.value.intensity === k}
                     selected={field.value.intensity === k}
