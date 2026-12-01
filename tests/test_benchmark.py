@@ -30,7 +30,8 @@ def test_rhythm_from_cuts():
 
 def test_speech_from_sentences():
     sents = {"sentences": [
-        {"pause_before": 0.0, "words": [{"s": 0.4, "e": 0.8, "w": "Hola"}, {"s": 0.9, "e": 1.3, "w": "eh", "filler": True}]},
+        {"pause_before": 0.0, "words": [{"s": 0.4, "e": 0.8, "w": "Hola"},
+                                        {"s": 0.9, "e": 1.3, "w": "eh", "filler": True}]},
         {"pause_before": 1.2, "words": [{"s": 3.5, "e": 4.0, "w": "rack"}]}]}
     s = speech(sents, 6.0)
     assert s["words"] == 3 and s["wpm"] == 30.0 and s["filler_ratio"] == pytest.approx(0.333, abs=0.001)
