@@ -1,6 +1,9 @@
 /** Cliente de la API (vía el proxy /api de este mismo servidor). */
 import type {
   Agent,
+  Benchmark,
+  ReferenceCard,
+  ReferenceDetail,
   AgentsState,
   BrandChecks,
   BrandImport,
@@ -167,6 +170,12 @@ export const api = {
   uploadMaterial: (form: FormData, onProgress?: (f: number) => void) =>
     upload<MaterialUpload>("/assets/upload", form, onProgress),
   materialProjects: () => call<string[]>("/assets/projects"),
+  references: () => call<ReferenceCard[]>("/references"),
+  reference: (id: string) => call<ReferenceDetail>(`/references/${encodeURIComponent(id)}`),
+  uploadReference: (form: FormData, onProgress?: (f: number) => void) =>
+    upload<{ ref_id: string; video: string; workflow_id: string }>("/references", form, onProgress),
+  reanalyzeReference: (id: string) => call<{ ref_id: string; workflow_id: string }>(`/references/${encodeURIComponent(id)}/analyze`, json("POST", {})),
+  compareReferences: (body: { ref_ids: string[]; title: string }) => call<Benchmark>("/references/compare", json("POST", body)),
   voices: () => call<Voice[]>("/voices"),
   voice: (id: string) => call<VoiceDetail>(v(id)),
   createVoice: (form: FormData, onProgress?: (f: number) => void) =>

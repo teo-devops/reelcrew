@@ -616,3 +616,78 @@ export interface MaterialUpload {
   skipped: boolean;
   probe: { duration_s?: number; width?: number; height?: number };
 }
+
+/** Referencia de estilo (ADR-0012): tarjeta de la biblioteca. Las cifras salen de las medidas. */
+export interface ReferenceCard {
+  ref_id: string;
+  video: string;
+  analyzed: boolean;
+  summary: string;
+  tone: string;
+  energy: string;
+  duration_s: number | null;
+  asl_s: number | null;
+  wpm: number | null;
+  subtitles: boolean;
+  palette: string[];
+}
+
+export interface GraphicElement {
+  kind: string;
+  description: string;
+  position: string;
+  frequency: string;
+}
+
+export interface StyleInterpreted {
+  summary: string;
+  tone: string;
+  energy: string;
+  visual_references: string[];
+  graphic_elements: GraphicElement[];
+  font_class: string;
+  caption_animation: string;
+  caption_highlight: string;
+  caption_background: string;
+  transitions_notes: string;
+  hook_pattern: string;
+  structure: string[];
+  moves_to_steal: string[];
+  avoid: string[];
+}
+
+export interface ReferenceStatus {
+  ref_id: string;
+  stage: "measuring" | "reading" | "done" | "failed";
+  error: string;
+}
+
+export interface ReferenceDetail extends ReferenceCard {
+  // measured: medidas tal cual (secciones rhythm, speech, text, motion, transitions, color, audio, format)
+  style: { ref_id: string; measured: Record<string, Record<string, unknown>>; interpreted: StyleInterpreted } | null;
+  style_md: string;
+  sheets: AssetRef[];
+  status: ReferenceStatus | null;
+}
+
+export interface BenchmarkRow {
+  metric: string;
+  label: string;
+  unit: string;
+  values: Record<string, number>;
+  mean: number;
+  min: number;
+  max: number;
+  cv: number;
+}
+
+export interface Benchmark {
+  title: string;
+  references: string[];
+  metrics: BenchmarkRow[];
+  shared: string[];
+  distinct: string[];
+  common_graphic_elements: string[];
+  missing: string[];
+  path: string;
+}

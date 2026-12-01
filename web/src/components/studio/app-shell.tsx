@@ -8,6 +8,7 @@ import {
   Cpu,
   Database,
   ExternalLink,
+  Film,
   FlaskConical,
   LayoutDashboard,
   Layers,
@@ -51,6 +52,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { href: "/material", label: "Material", icon: Database },
       { href: "/voices", label: "Voces", icon: Mic },
+      { href: "/references", label: "Referencias", icon: Film },
       { href: "/templates", label: "Plantillas", icon: Layers },
       { href: "/brand", label: "Marca", icon: Palette },
     ],

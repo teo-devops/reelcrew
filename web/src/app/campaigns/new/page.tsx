@@ -38,6 +38,7 @@ const video = z
     assets: z.array(z.string()),
     language: z.enum(["es", "en"]),
     voice_id: z.string(), // "" = la voz de la campaña
+    style_reference: z.string(), // "" = el estilo de la campaña
     treatments,
   })
   .superRefine((v, ctx) => {
@@ -54,6 +55,7 @@ const schema = z.object({
   audience: z.string(),
   brand: z.string(),
   voice_id: z.string(),
+  style_reference: z.string(),
   tone: z.string(),
   deadline: z.string(),
   constraints: z.string(),
@@ -70,6 +72,7 @@ const emptyVideo = (): FormValues["videos"][number] => ({
   assets: [],
   language: "es",
   voice_id: "",
+  style_reference: "",
   treatments: {
     edit: "auto",
     captions: false,
@@ -102,6 +105,7 @@ function toBrief(v: FormValues, kinds: Record<string, string>) {
     audience: v.audience.trim(),
     brand: v.brand.trim() || "default",
     voice_id: v.voice_id,
+    style_reference: v.style_reference,
     tone: v.tone.trim(),
     deadline: v.deadline ? new Date(v.deadline).toISOString() : null,
     constraints: v.constraints.split("\n").map((s) => s.trim()).filter(Boolean),
@@ -114,6 +118,7 @@ function toBrief(v: FormValues, kinds: Record<string, string>) {
       platforms: x.platforms,
       language: x.language,
       voice_id: x.voice_id,
+      style_reference: x.style_reference,
       treatments: x.treatments,
       source_assets: x.assets.map((path) => ({ layer: "bronze", path, kind: kinds[path] ?? "other" })),
     })),
@@ -125,6 +130,11 @@ export default function NewCampaignPage() {
   const platforms = useApi(api.platforms);
   const assets = useApi(() => api.assets());
   const voices = useApi(api.voices, [], { key: "voices", refetchOnFocus: false });
+  const references = useApi(api.references, [], { key: "references", refetchOnFocus: false });
+  const referenceOptions = [
+    { value: "none", label: "Sin referencia" },
+    ...(references.data ?? []).filter((r) => r.analyzed).map((r) => ({ value: r.ref_id, label: r.ref_id })),
+  ];
   const kits = useApi(api.brandKits, [], { key: "brand-kits", refetchOnFocus: false });
   const services = useApi(api.services, [], { key: "services", refetchOnFocus: false });
   // «Terminar en Resolve conmigo» solo si la instalación tiene estación para la sesión (ADR-0010)
@@ -145,6 +155,7 @@ export default function NewCampaignPage() {
       audience: "",
       brand: "",
       voice_id: "",
+      style_reference: "",
       tone: "",
       deadline: "",
       constraints: "",
@@ -227,6 +238,26 @@ export default function NewCampaignPage() {
                       onValueChange={(v) => field.onChange(v === "none" ? "" : v)}
                       options={voiceOptions}
                       disabled={voices.loading && !voices.data}
+                    />
+                  )}
+                </Field>
+              )}
+            />
+            <Controller
+              control={control}
+              name="style_reference"
+              render={({ field }) => (
+                <Field
+                  label="Estilo de referencia"
+                  hint={references.error ? "No se pudieron leer las referencias." : "Una referencia analizada en Biblioteca → Referencias: su ritmo, subtítulos y línea gráfica guían el montaje y el grafismo."}
+                >
+                  {(a) => (
+                    <Select
+                      {...a}
+                      value={field.value || "none"}
+                      onValueChange={(v) => field.onChange(v === "none" ? "" : v)}
+                      options={referenceOptions}
+                      disabled={references.loading && !references.data}
                     />
                   )}
                 </Field>
@@ -342,6 +373,27 @@ export default function NewCampaignPage() {
                                   .filter((x) => !x.error && x.language === watch(`videos.${i}.language`))
                                   .map((x) => ({ value: x.id, label: `${x.display_name} (${x.accent})` })),
                               ]}
+                            />
+                          )}
+                        </Field>
+                      )}
+                    />
+                    <Controller
+                      control={control}
+                      name={`videos.${i}.style_reference`}
+                      render={({ field }) => (
+                        <Field
+                          className="md:col-span-2"
+                          label="Estilo de este vídeo"
+                          hint={references.error ? "No se pudieron leer las referencias." : "Por defecto, el de la campaña."}
+                        >
+                          {(a) => (
+                            <Select
+                              {...a}
+                              value={field.value || INHERIT}
+                              onValueChange={(v) => field.onChange(v === INHERIT ? "" : v)}
+                              disabled={references.loading && !references.data}
+                              options={[{ value: INHERIT, label: "El de la campaña" }, ...referenceOptions.slice(1)]}
                             />
                           )}
                         </Field>
