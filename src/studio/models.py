@@ -288,6 +288,35 @@ class TranscriptSemantics(BaseModel):
     cta: SpokenCTA | None = None
 
 
+class GraphicElement(BaseModel):
+    kind: Literal["pill", "lower_third", "title_card", "arrow", "callout", "emoji", "sticker", "progress_bar",
+                  "icon", "frame", "logo", "counter", "other"]
+    description: str
+    position: Literal["top", "middle", "bottom", "left", "right", "full", "varies"] = "varies"
+    frequency: Literal["rare", "regular", "constant"] = "regular"
+
+
+class StyleProfile(BaseModel):
+    """Lectura de diseño de un vídeo (ADR-0012). SOLO lo cualitativo: las cifras (ritmo, banda y tamaño del
+    subtítulo, colores, transiciones, zooms, WPM…) vienen de las medidas y aquí no tienen campo, para que el
+    modelo no pueda contradecirlas."""
+    summary: str                                   # 2-3 frases: qué estilo es
+    tone: str                                      # «didáctico cercano», «hype», «documental»…
+    energy: Literal["low", "medium", "high"]
+    visual_references: list[str] = Field(default_factory=list)
+    graphic_elements: list[GraphicElement] = Field(default_factory=list)
+    font_class: Literal["sans_bold", "sans_regular", "condensed", "serif", "display", "handwritten", "mono",
+                        "mixed"] = "sans_bold"
+    caption_animation: Literal["none", "pop", "fade", "typewriter", "bounce", "karaoke", "slide", "other"] = "none"
+    caption_highlight: str = ""                    # regla de resaltado: «palabra clave en verde», «palabra activa»…
+    caption_background: Literal["none", "box", "outline", "shadow", "mixed"] = "outline"
+    transitions_notes: str = ""
+    hook_pattern: str = ""                         # qué pasa en los 3 primeros segundos y por qué funciona
+    structure: list[str] = Field(default_factory=list)      # beats en orden
+    moves_to_steal: list[str] = Field(default_factory=list)  # lo concreto que conviene copiar
+    avoid: list[str] = Field(default_factory=list)            # lo que no conviene copiar (o no encaja con la marca)
+
+
 class ResolveSession(BaseModel):
     """Lo que preparó la estación: dónde está la sesión y con qué se rehace el master."""
     project: str

@@ -137,3 +137,139 @@ def test_punch_in_is_detected(tmp_path):
                     "-c:v", "libx264", str(clip)], check=True)
     mv = motion(clip, [], 2.0)
     assert mv["punch_ins"] >= 1 and mv["mean_punch_scale"] == pytest.approx(1.12, abs=0.03)
+
+
+MEASURES = {"format": {"width": 1080, "height": 1920, "fps": 30.0, "duration": 30.0},
+            "rhythm": {"shots": 20, "asl_s": 1.5, "median_shot_s": 1.4, "cuts_per_min": 38.0, "hook_cuts": 2},
+            "speech": {"wpm": 180.0, "filler_ratio": 0.01, "first_word_s": 0.1, "hook_text": "Esto no lo sabías"},
+            "text": {"subtitles": {"count": 40, "band_y": 0.62, "uppercase": 1.0, "words_per_hit": 2.0},
+                     "titles": {"count": 3, "band_y": 0.12, "examples": ["FASE 1"]}},
+            "motion": {"punch_ins": 6, "punch_ins_per_min": 12.0}, "transitions": {"share": {"cut": 0.9, "flash": 0.1}},
+            "color": {"palette": [{"hex": "#111111", "share": 0.5}]}, "audio": {"music_bed": True}}
+
+
+def test_style_doc_numbers_come_only_from_measures():
+    from studio.benchmark.profile import prompt, style_doc, style_md
+    from studio.models import StyleProfile
+
+    claimed = {"summary": "Reel didáctico rápido", "tone": "cercano", "energy": "high", "asl_s": 0.5,
+               "graphic_elements": [{"kind": "pill", "description": "titular arriba", "position": "top"}],
+               "moves_to_steal": ["punch-in en cada palabra clave"]}
+    prof = StyleProfile.model_validate(claimed).model_dump(mode="json")
+    assert "asl_s" not in prof                                  # el modelo no tiene dónde poner cifras
+    doc = style_doc("ref1", MEASURES, prof, ["silver/_references/ref1/sheets/sheet_01.jpg"])
+    md = style_md(doc)
+    assert "ASL 1.5 s" in md and "**pill** (top" in md and "punch-in en cada palabra clave" in md
+    pr = prompt(MEASURES, "s001 [0.00–1.00] Hola", [Path("/x/sheet_01.jpg")], note="creador de tecnología")
+    assert "/x/sheet_01.jpg" in pr and "ASL 1.5 s" in pr and "creador de tecnología" in pr
+
+
+@ffmpeg
+def test_contact_sheets_tile_frames_with_time(tmp_path):
+    pytest.importorskip("PIL")
+    from studio.benchmark.profile import contact_sheets
+
+    clip = tmp_path / "c.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=540x960:rate=30:duration=4",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip)], check=True)
+    sheets = contact_sheets(clip, [i * 0.4 for i in range(10)], tmp_path / "s")
+    assert len(sheets) == 2 and all(p.exists() and p.stat().st_size > 1000 for p in sheets)
+
+
+def test_style_profile_activity_writes_style_and_cleans_up(monkeypatch, tmp_path):
+    import asyncio
+    import json
+
+    from temporalio.testing import ActivityEnvironment
+
+    from studio.edge import benchmark_worker as bw
+    from studio.models import CapabilityJob, StyleProfile
+
+    out = "silver/_references/ref1"
+    files = {f"{out}/measures.json": json.dumps(MEASURES), f"{out}/transcript.md": "s001 [0.00–1.00] Hola",
+             f"{out}/sheets/sheet_01.jpg": "jpg"}
+    seen = {}
+
+    class Store:
+        def get_file(self, ref, dest):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(files[ref.path])
+            return dest
+
+        def list(self, prefix, branch, limit=1000):
+            return [p for p in files if p.startswith(prefix)]
+
+        def put_json(self, data, path, branch):
+            from studio.models import AssetRef
+            files[path] = json.dumps(data)
+            return AssetRef(layer="silver", path=path, branch=branch, kind="json")
+
+        def put_file(self, local, path, branch, kind="video", meta=None):
+            from studio.models import AssetRef
+            files[path] = Path(local).read_text()
+            return AssetRef(layer="silver", path=path, branch=branch, kind=kind)
+
+        def commit(self, *a, **k):
+            return "c"
+
+    class Res:
+        total_cost_usd = 0.2
+
+    async def fake_role(role, prompt, model, feed=None):
+        seen["prompt"], seen["role"] = prompt, role
+        seen["sheet_exists"] = any(Path(x.strip("- ")).exists() for x in prompt.splitlines() if x.endswith(".jpg"))
+        return StyleProfile(summary="rápido", tone="hype", energy="high"), Res()
+
+    monkeypatch.setattr(bw, "MediaStore", lambda: Store())
+    monkeypatch.setattr("studio.agents.runtime.run_role", fake_role)
+    monkeypatch.setattr(bw, "get_settings", lambda: type("S", (), {"repo_root": tmp_path})())
+    job = CapabilityJob(id="j", capability="text.style", branch="main", params={"out_dir": out})
+    r = asyncio.run(ActivityEnvironment().run(bw.style_profile, job))
+    doc = json.loads(files[f"{out}/style.json"])
+    assert seen["role"] == "creative-director" and seen["sheet_exists"]          # el agente puede leer las hojas
+    assert doc["measured"]["rhythm"]["asl_s"] == 1.5 and doc["interpreted"]["tone"] == "hype"
+    assert f"{out}/STYLE.md" in files and r.detail["summary"] == "rápido"
+    assert not (tmp_path / ".work" / "benchmark" / "ref1").exists()                # limpia lo que dejó para leer
+
+
+def test_reference_workflow_measures_then_reads(monkeypatch):
+    import asyncio
+    import uuid
+
+    from temporalio import activity
+    from temporalio.contrib.pydantic import pydantic_data_converter
+    from temporalio.testing import WorkflowEnvironment
+    from temporalio.worker import Worker
+
+    from studio.models import CapabilityJob, CapabilityResult
+    from studio.orchestrator import activities as real
+    from studio.orchestrator.references import ReferenceInput, ReferenceWorkflow
+    from studio.orchestrator.workflows import CapabilityJobWorkflow
+
+    order = []
+
+    @activity.defn(name="measure_reference_job")
+    async def fm(job: CapabilityJob) -> CapabilityResult:
+        order.append("measure")
+        return CapabilityResult(job_id=job.id, capability=job.capability, provider="local", ok=True,
+                                detail={"asl_s": 1.5})
+
+    @activity.defn(name="style_profile_job")
+    async def fs(job: CapabilityJob) -> CapabilityResult:
+        order.append("style")
+        return CapabilityResult(job_id=job.id, capability=job.capability, provider="claude", ok=True,
+                                detail={"summary": "rápido"})
+
+    async def go():
+        from studio.orchestrator.worker import _warm_config
+        _warm_config()
+        async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
+            ws = [Worker(env.client, task_queue=q, activities=[fm, fs, real.route_capability],
+                         workflows=[ReferenceWorkflow, CapabilityJobWorkflow]) for q in ("studio-agents", "studio-media")]
+            async with ws[0], ws[1]:
+                return await env.client.execute_workflow(
+                    ReferenceWorkflow.run, ReferenceInput(ref_id="r1", video_path="bronze/_references/r1/v.mp4",
+                                                          out_dir="silver/_references/r1"),
+                    id=f"ref-{uuid.uuid4().hex[:6]}", task_queue="studio-agents")
+    st = asyncio.run(go())
+    assert order == ["measure", "style"] and st.stage == "done" and st.style["summary"] == "rápido"

@@ -125,6 +125,20 @@ capabilities:
     providers:
       claude: {activity: analyze_transcript_job, queue: studio-agents}
 
+  media.benchmark:
+    description: "Medir el estilo de un vídeo de referencia (ADR-0012): ritmo, habla, subtítulos y rótulos (OCR),
+      punch-ins y zooms, transiciones, color y audio, más hojas de fotogramas para la lectura de diseño"
+    default_provider: local
+    providers:
+      local: {activity: measure_reference_job, queue: studio-media}
+
+  text.style:
+    description: "Leer la línea de diseño y la línea gráfica de una referencia ya medida (hojas de fotogramas +
+      medidas + transcripción): style.json y STYLE.md. Las cifras salen de las medidas, nunca del modelo"
+    default_provider: claude
+    providers:
+      claude: {activity: style_profile_job, queue: studio-agents}
+
   media.color:
     description: "Medir el color de planos del material antes/después de un look (look_v{n}.json): luma, clipping,
       saturación global y del magenta, tono de piel y continuidad entre planos (ΔE, stops), con stills en silver"

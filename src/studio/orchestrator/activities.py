@@ -426,6 +426,14 @@ async def analyze_transcript_job(job: CapabilityJob) -> CapabilityResult:
                                     "cta": sem.cta.text if sem.cta else "", "cost_usd": res.total_cost_usd or 0})
 
 
-ALL_ACTIVITIES = [analyze_transcript_job, resolve_review_targets, route_capability, prepare_campaign_branch,
-                  enrich_to_silver, promote_to_gold, plan_creative, plan_production, run_task, qa_deliverable,
-                  publish_gate_to_kitsu]
+@activity.defn
+async def style_profile_job(job: CapabilityJob) -> CapabilityResult:
+    """text.style (ADR-0012): la lectura de diseño de una referencia medida. params: out_dir, note?."""
+    from studio.edge.benchmark_worker import style_profile
+
+    return await style_profile(job)
+
+
+ALL_ACTIVITIES = [analyze_transcript_job, style_profile_job, resolve_review_targets, route_capability,
+                  prepare_campaign_branch, enrich_to_silver, promote_to_gold, plan_creative, plan_production,
+                  run_task, qa_deliverable, publish_gate_to_kitsu]
