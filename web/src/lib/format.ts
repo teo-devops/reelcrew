@@ -13,13 +13,13 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
 
 const STAGE_LABEL: Record<string, string> = {
   init: "Iniciando",
-  branch: "Preparando rama",
+  branch: "Preparando",
   silver: "Preparando material",
   creative_plan: "Plan creativo",
   production_plan: "Plan de producción",
   producing: "En producción",
   final_review: "Revisión final",
-  promote_gold: "Publicando en gold",
+  promote_gold: "Entregando",
   done: "Terminada",
   completed: "Terminada",
   running: "En marcha",
@@ -225,6 +225,25 @@ export const CAMPAIGN_STAGES = [
   "promote_gold",
   "done",
 ] as const;
+
+/**
+ * Los pasos de un vídeo tal como los vive quien lo crea: las etapas de infraestructura (rama, material) se agrupan
+ * en «Preparar», el plan de producción va con el plan creativo y las rondas de QA con la producción.
+ */
+export const CREATIVE_STEPS = [
+  { key: "prepare", label: "Preparar", hint: "Se ordena tu material y se transcribe lo que se dice", stages: ["init", "branch", "silver"] },
+  { key: "plan", label: "Plan creativo", hint: "El estudio propone idea, gancho y estructura; tú lo apruebas", stages: ["creative_plan", "production_plan"] },
+  { key: "produce", label: "Producción", hint: "Montaje, grafismo, subtítulos y sonido; cada pieza pasa control de calidad", stages: ["producing"] },
+  { key: "review", label: "Revisión final", hint: "Ves el vídeo terminado y das el visto bueno", stages: ["final_review"] },
+  { key: "done", label: "Listo", hint: "Descárgalo para cada red, con las instrucciones para subirlo", stages: ["promote_gold", "done", "completed"] },
+] as const;
+
+/** Índice del paso creativo de una etapa (−1 si no es ninguno: cancelada, fallida…). */
+export function creativeStep(stage: string | null | undefined): number {
+  if (!stage) return -1;
+  const s = stage.startsWith("qa") ? "producing" : stage;
+  return CREATIVE_STEPS.findIndex((st) => (st.stages as readonly string[]).includes(s));
+}
 
 /** Tiempo relativo corto («hace 5 min»). */
 export function ago(iso: string | null | undefined): string {

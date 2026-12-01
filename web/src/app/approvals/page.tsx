@@ -35,9 +35,9 @@ export default function ApprovalsPage() {
   return (
     <AppShell>
       <PageHeader
-        eyebrow="Producción"
-        title="Aprobaciones"
-        description="Los gates humanos de todas las campañas en marcha: planes creativos, tareas con revisión y revisiones finales."
+        eyebrow="Estudio"
+        title="Por revisar"
+        description="Donde el estudio espera tu visto bueno: el plan creativo, las piezas que piden revisión y la versión final de cada vídeo."
       />
       <div className="flex flex-wrap items-center gap-3">
         <FilterTabs

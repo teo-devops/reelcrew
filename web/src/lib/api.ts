@@ -147,8 +147,10 @@ export const api = {
   activityAllUrl: (campaignId = "") =>
     `/api/activity${campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : ""}`,
   platforms: () => call<Platform[]>("/platforms"),
-  assets: (prefix = "bronze/", branch = "") =>
-    call<LakeAsset[]>(`/assets?${new URLSearchParams({ prefix, ...(branch ? { branch } : {}) })}`),
+  assets: (prefix = "bronze/", branch = "", previews = false) =>
+    call<LakeAsset[]>(
+      `/assets?${new URLSearchParams({ prefix, ...(branch ? { branch } : {}), ...(previews ? { previews: "true" } : {}) })}`,
+    ),
   inbox: (status: "pending" | "all" = "pending") => call<InboxGate[]>(`/gates?status=${status}`),
   capabilities: () => call<Record<string, Capability>>("/capabilities"),
   templates: () => call<Templates>("/templates"),

@@ -21,10 +21,13 @@ export function PhoneMockup({
   spec,
   base,
   overlay,
+  emptyText = "Elige una salida como base",
 }: {
   spec: MockupSpec;
   base?: AssetRef;
   overlay?: AssetRef;
+  /** Lo que se lee en el marco sin base. */
+  emptyText?: string;
 }) {
   const [zones, setZones] = useState(true);
   const toggleId = useId();
@@ -40,7 +43,7 @@ export function PhoneMockup({
           <Layer asset={base} label="Base" />
         ) : (
           <p className="absolute inset-0 flex items-center justify-center p-4 text-center text-caption text-text-muted">
-            Elige una salida como base
+            {emptyText}
           </p>
         )}
         {overlay && <Layer asset={overlay} label="Overlay" />}

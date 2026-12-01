@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { FilterTabs } from "@/components/studio/filter-tabs";
 import { PageHeader } from "@/components/studio/page-header";
-import { AppShell } from "@/components/studio/app-shell";
+import { AppShell, CREATE_HREF } from "@/components/studio/app-shell";
 import { StageTrack } from "@/components/studio/stage-track";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
 import { StatusBadge } from "@/components/studio/status-badge";
@@ -42,12 +42,12 @@ export default function CampaignsPage() {
   return (
     <AppShell>
       <PageHeader
-        eyebrow="Producción"
-        title="Campañas"
-        description="Cada campaña es un brief con uno o varios vídeos que el equipo de agentes lleva de bronze a gold."
+        eyebrow="Estudio"
+        title="Mis vídeos"
+        description="Todo lo que el estudio está produciendo o ya ha terminado. Una campaña puede llevar varios vídeos."
         actions={
           <Button asChild>
-            <Link href="/campaigns/new">Nueva campaña</Link>
+            <Link href={CREATE_HREF}>Crear vídeo</Link>
           </Button>
         }
       />
@@ -55,11 +55,11 @@ export default function CampaignsPage() {
       {loading && !data ? (
         <LoadingState rows={5} />
       ) : error && !data ? (
-        <ErrorState title="No se pudieron cargar las campañas" message={error.message} onRetry={retry} />
+        <ErrorState title="No se pudieron cargar tus vídeos" message={error.message} onRetry={retry} />
       ) : !data?.length ? (
-        <EmptyState message="Aún no hay campañas">
+        <EmptyState message="Aún no has creado ningún vídeo.">
           <Button asChild variant="secondary">
-            <Link href="/campaigns/new">Nueva campaña</Link>
+            <Link href={CREATE_HREF}>Crear vídeo</Link>
           </Button>
         </EmptyState>
       ) : (
@@ -101,7 +101,7 @@ export default function CampaignsPage() {
                   <TableHead>Título</TableHead>
                   <TableHead className="w-64">Etapa</TableHead>
                   <TableHead className="text-right">Vídeos</TableHead>
-                  <TableHead className="text-right">Gates pendientes</TableHead>
+                  <TableHead className="text-right">Por revisar</TableHead>
                   <TableHead className="text-right">Coste (USD)</TableHead>
                   <TableHead>Creada</TableHead>
                 </TableRow>
@@ -121,7 +121,7 @@ export default function CampaignsPage() {
                     <TableCell>
                       <div className="flex flex-col gap-1">
                         <span>{stageLabel(c.stage)}</span>
-                        <StageTrack stage={c.stage} compact />
+                        <StageTrack stage={c.stage} waiting={c.pending_gates > 0} compact />
                       </div>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{c.videos}</TableCell>

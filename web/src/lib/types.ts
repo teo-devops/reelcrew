@@ -493,6 +493,7 @@ export interface LakeAsset {
   kind: string;
   layer: "bronze" | "silver" | "gold";
   branch: string;
+  url?: string; // con /assets?previews=true: firmada, para la miniatura
 }
 
 export type HealthStatus = "ok" | "warn" | "fail" | "skip";

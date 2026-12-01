@@ -41,8 +41,8 @@ export default function JobsPage() {
   return (
     <AppShell>
       <PageHeader
-        eyebrow="Producción"
-        title="Jobs"
+        eyebrow="Sistema"
+        title="Trabajos"
         description="Operaciones de producción como jobs durables: generación de imagen, vídeo y voz, previews y conformados de timeline, grafismo y renders de master."
       />
       {loading && !data ? (

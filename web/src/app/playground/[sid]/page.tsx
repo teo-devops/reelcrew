@@ -207,7 +207,7 @@ export default function PlaygroundSessionPage({ params }: { params: Promise<{ si
       ) : data ? (
         <>
           <PageHeader
-            eyebrow="Producción"
+            eyebrow="Estudio"
             title={data.title}
             description={<span className="font-mono">rama {data.branch}</span>}
             actions={
@@ -228,7 +228,7 @@ export default function PlaygroundSessionPage({ params }: { params: Promise<{ si
           <Section
             id="new-run"
             title="Nuevo run"
-            description="Una variante por semilla, cada una es un job normal (se ve en Jobs). Solo con plantillas aprobadas. «Usar como entrada» en una imagen la lleva a una plantilla de vídeo."
+            description="Una variante por semilla, cada una es un job normal (se ve en Trabajos). Solo con plantillas aprobadas. «Usar como entrada» en una imagen la lleva a una plantilla de vídeo."
           >
             <Card className="flex flex-col gap-6">
               <RunForm onLaunch={launch} input={input} />

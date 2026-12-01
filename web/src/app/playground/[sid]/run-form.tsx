@@ -84,7 +84,7 @@ function useProviders(capability: string) {
   // Sin worker = ninguno vivo (misma cuenta que Salud; un aviso por cola atascada no significa que falte)
   const hint =
     worker?.detail.live_workers === 0
-      ? "Ahora no hay ningún worker en la GPU propia: el job esperará en cola hasta que arranque (mira «Empezar»)."
+      ? "Ahora no hay ningún worker en la GPU propia: el job esperará en cola hasta que arranque (mira «Primeros pasos»)."
       : "Por defecto se genera en la GPU propia.";
   return {
     options,
@@ -392,10 +392,10 @@ function TemplateTab({
   if (!list.length || !name)
     return (
       <EmptyState
-        message={`No hay plantillas aprobadas de ${family === "image" ? "imagen" : "vídeo"}. Las añade el equipo técnico; «Empezar» te dice qué falta.`}
+        message={`No hay plantillas aprobadas de ${family === "image" ? "imagen" : "vídeo"}. Las añade el equipo técnico; «Primeros pasos» te dice qué falta.`}
       >
         <Button asChild variant="secondary">
-          <Link href="/start">Empezar</Link>
+          <Link href="/start">Primeros pasos</Link>
         </Button>
       </EmptyState>
     );

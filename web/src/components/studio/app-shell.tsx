@@ -2,7 +2,6 @@
 import {
   Activity,
   Bot,
-  Boxes,
   CircleCheckBig,
   Clapperboard,
   Cpu,
@@ -33,18 +32,11 @@ import { ThemeSwitch } from "./theme-switch";
 type NavItem = { href: string; label: string; icon: LucideIcon; badge?: "approvals" };
 const NAV: { group: string; items: NavItem[] }[] = [
   {
-    group: "",
+    group: "Estudio",
     items: [
-      { href: "/", label: "Resumen", icon: LayoutDashboard },
-      { href: "/start", label: "Empezar", icon: Rocket },
-    ],
-  },
-  {
-    group: "Producción",
-    items: [
-      { href: "/campaigns", label: "Campañas", icon: Clapperboard },
-      { href: "/approvals", label: "Aprobaciones", icon: CircleCheckBig, badge: "approvals" },
-      { href: "/jobs", label: "Jobs", icon: Workflow },
+      { href: "/", label: "Inicio", icon: LayoutDashboard },
+      { href: "/campaigns", label: "Mis vídeos", icon: Clapperboard },
+      { href: "/approvals", label: "Por revisar", icon: CircleCheckBig, badge: "approvals" },
       { href: "/playground", label: "Playground", icon: FlaskConical },
     ],
   },
@@ -52,15 +44,17 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: "Biblioteca",
     items: [
       { href: "/material", label: "Material", icon: Database },
-      { href: "/voices", label: "Voces", icon: Mic },
       { href: "/references", label: "Referencias", icon: Film },
-      { href: "/templates", label: "Plantillas", icon: Layers },
       { href: "/brand", label: "Marca", icon: Palette },
+      { href: "/voices", label: "Voces", icon: Mic },
+      { href: "/templates", label: "Plantillas", icon: Layers },
     ],
   },
   {
     group: "Sistema",
     items: [
+      { href: "/start", label: "Primeros pasos", icon: Rocket },
+      { href: "/jobs", label: "Trabajos", icon: Workflow },
       { href: "/capabilities", label: "Capacidades", icon: Cpu },
       { href: "/platforms", label: "Plataformas", icon: MonitorSmartphone },
       { href: "/agents", label: "Agentes", icon: Bot },
@@ -70,13 +64,16 @@ const NAV: { group: string; items: NavItem[] }[] = [
   },
 ];
 
+/** A dónde lleva «Crear vídeo» (el asistente de un vídeo). */
+export const CREATE_HREF = "/create";
+
 const APPROVALS_POLL_MS = 30_000;
 
 function isActive(path: string, href: string) {
   if (href === "/") return path === "/";
-  // /campaigns/new tiene su propio acceso: no marca «Campañas»
-  if (href === "/campaigns" && path === "/campaigns/new") return false;
-  // un gate se revisa desde Aprobaciones
+  // crear tiene su propio acceso (el botón «Crear vídeo»): no marca «Mis vídeos»
+  if (href === "/campaigns" && path === CREATE_HREF) return false;
+  // un gate se revisa desde «Por revisar»
   if (href === "/approvals" && path.startsWith("/gates/")) return true;
   return path === href || path.startsWith(`${href}/`);
 }
@@ -133,24 +130,28 @@ function NavGroups({ path, approvals, touch, onNavigate }: {
   );
 }
 
+/** La marca: la luz de tally (el punto de «en directo») y el nombre en estrecha, como rotulación de claqueta. */
 function Brand() {
   return (
-    <Link href="/" className="inline-flex items-center gap-2 font-medium text-text">
-      <Boxes className="size-5 text-primary" aria-hidden />
-      Studio
+    <Link href="/" className="inline-flex items-center gap-2 text-text">
+      <span aria-hidden className="size-2 rounded-full bg-primary" />
+      <span className="font-narrow text-lead font-semibold uppercase">
+        Studio
+      </span>
     </Link>
   );
 }
 
+/** La acción principal de toda la web: crear un vídeo. */
 function NewCampaign({ path }: { path: string }) {
   return (
     <Link
-      href="/campaigns/new"
-      aria-current={path === "/campaigns/new" ? "page" : undefined}
-      className="inline-flex h-10 items-center gap-1 rounded-md bg-primary px-3 text-caption font-medium text-on-primary hover:bg-primary-hover lg:h-8"
+      href={CREATE_HREF}
+      aria-current={path === CREATE_HREF ? "page" : undefined}
+      className="inline-flex h-10 items-center gap-1 rounded-md bg-primary px-3 text-caption font-semibold text-on-primary transition-colors hover:bg-primary-hover lg:h-8"
     >
       <Plus className="size-4" aria-hidden />
-      Campaña
+      Crear vídeo
     </Link>
   );
 }

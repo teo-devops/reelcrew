@@ -1,20 +1,21 @@
 /**
- * Tema de la web: Sistema (sigue al sistema operativo), Claro u Oscuro. La elección se guarda en este
- * navegador; el atributo `data-theme` de <html> lo pone THEME_SCRIPT antes de pintar (sin parpadeo).
+ * Tema de la web: Oscuro (por defecto, «sala de montaje»), Claro o Sistema (sigue al sistema operativo). La
+ * elección se guarda en este navegador; el atributo `data-theme` de <html> lo pone THEME_SCRIPT antes de pintar
+ * (sin parpadeo). Sin elección guardada, oscuro.
  */
 export type ThemeChoice = "system" | "light" | "dark";
 export const THEME_KEY = "studio.theme";
 export const THEME_EVENT = "studio:theme";
 
 /** Se inyecta en <head>: resuelve el tema antes del primer pintado. Sin dependencias, a prueba de errores. */
-export const THEME_SCRIPT = `(function(){try{var c=localStorage.getItem("${THEME_KEY}")||"system";var d=c==="dark"||(c==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}})()`;
+export const THEME_SCRIPT = `(function(){try{var c=localStorage.getItem("${THEME_KEY}");var d=c==="light"?false:c==="system"?matchMedia("(prefers-color-scheme: dark)").matches:true;document.documentElement.dataset.theme=d?"dark":"light"}catch(e){document.documentElement.dataset.theme="dark"}})()`;
 
 export function readTheme(): ThemeChoice {
   try {
     const v = localStorage.getItem(THEME_KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    return v === "light" || v === "system" ? v : "dark";
   } catch {
-    return "system";
+    return "dark";
   }
 }
 
@@ -25,7 +26,7 @@ function systemDark(): boolean {
 /** Aplica y recuerda la elección. Los lienzos (forma de onda…) escuchan THEME_EVENT para repintarse. */
 export function applyTheme(choice: ThemeChoice): void {
   try {
-    if (choice === "system") localStorage.removeItem(THEME_KEY);
+    if (choice === "dark") localStorage.removeItem(THEME_KEY); // el de por defecto
     else localStorage.setItem(THEME_KEY, choice);
   } catch {
     /* sin almacenamiento: vale para esta visita */

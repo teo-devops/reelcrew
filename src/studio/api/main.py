@@ -145,8 +145,11 @@ LAYERS = ("bronze/", "silver/", "gold/")
 @app.get("/assets")
 async def list_assets(prefix: str = Query("bronze/", description="prefijo: bronze/, silver/ o gold/…"),
                       branch: str = Query("", description="rama de lakeFS (por defecto main)"),
-                      limit: int = Query(200, le=1000)) -> list[dict]:
-    """Material del lago por capa. Bronze y gold se leen en main; silver, en la rama de la campaña."""
+                      limit: int = Query(200, le=1000),
+                      previews: bool = Query(False, description="añade la URL firmada de cada fichero (miniaturas)"),
+                      ) -> list[dict]:
+    """Material del lago por capa. Bronze y gold se leen en main; silver, en la rama de la campaña. Con
+    `previews`, solo vídeos e imágenes y cada fila lleva `url` (firmada, para la miniatura en el navegador)."""
     if not prefix.startswith(LAYERS) or ".." in prefix:
         raise HTTPException(400, "El prefijo debe empezar por bronze/, silver/ o gold/")
     if branch and not (branch == get_settings().lakefs_main_branch or branch.startswith("campaign-")):
@@ -161,7 +164,11 @@ async def list_assets(prefix: str = Query("bronze/", description="prefijo: bronz
     internal = prefix.split("/")[1:2] and prefix.split("/")[1].startswith("_")
     paths = [p for p in paths if not p.endswith(".probe.json")
              and (internal or not (p.count("/") >= 2 and p.split("/")[1].startswith("_")))]
-    return [{"path": p, "kind": _kind(p), "layer": p.split("/", 1)[0], "branch": ref} for p in paths]
+    rows = [{"path": p, "kind": _kind(p), "layer": p.split("/", 1)[0], "branch": ref} for p in paths]
+    if not previews:
+        return rows
+    rows = [r for r in rows if r["kind"] in ("video", "image")]
+    return await asyncio.to_thread(_with_preview_urls, rows)
 
 
 

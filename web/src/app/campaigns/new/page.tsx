@@ -14,21 +14,12 @@ import { Field, Input, Label, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { EDIT_LABEL, INTENSITY_LABEL, platformLabel, TREATMENT_LABEL } from "@/lib/format";
+import { briefVideo, emptyTreatments, LANGUAGES as BRIEF_LANGUAGES, treatmentsSchema } from "@/lib/brief";
 import { useApi } from "@/lib/use-api";
 import { UploadMaterialDialog } from "@/components/studio/upload-material-dialog";
 
-/** Esquema del formulario (espejo de Brief / VideoTopic / VideoTreatments en studio/models.py). */
-const treatments = z.object({
-  edit: z.enum(["auto", "new_edit", "keep_edit"]),
-  captions: z.boolean(),
-  motion: z.boolean(),
-  voiceover: z.boolean(),
-  genai: z.boolean(),
-  images: z.boolean(),
-  grade_mix: z.boolean(),
-  resolve_session: z.boolean(),
-  intensity: z.enum(["light", "medium", "full"]),
-});
+/** Esquema del formulario (espejo de Brief / VideoTopic en studio/models.py; los tratamientos, en lib/brief.ts). */
+const treatments = treatmentsSchema;
 const video = z
   .object({
     title: z.string().trim().min(1, "Pon un título al vídeo"),
@@ -73,17 +64,7 @@ const emptyVideo = (): FormValues["videos"][number] => ({
   language: "es",
   voice_id: "",
   style_reference: "",
-  treatments: {
-    edit: "auto",
-    captions: false,
-    motion: false,
-    voiceover: false,
-    genai: false,
-    images: false,
-    grade_mix: false,
-    resolve_session: false,
-    intensity: "medium",
-  },
+  treatments: emptyTreatments(),
 });
 const EDIT_OPTIONS = Object.entries(EDIT_LABEL).map(([value, label]) => ({
   value,
@@ -91,10 +72,7 @@ const EDIT_OPTIONS = Object.entries(EDIT_LABEL).map(([value, label]) => ({
 }));
 const INTENSITY_OPTIONS = Object.entries(INTENSITY_LABEL).map(([value, label]) => ({ value, label }));
 const TREATMENT_KEYS = Object.keys(TREATMENT_LABEL) as (keyof typeof TREATMENT_LABEL)[];
-const LANGUAGES = [
-  { value: "es", label: "Español" },
-  { value: "en", label: "English" },
-];
+const LANGUAGES = [...BRIEF_LANGUAGES];
 const INHERIT = "inherit";
 
 function toBrief(v: FormValues, kinds: Record<string, string>) {
@@ -111,17 +89,7 @@ function toBrief(v: FormValues, kinds: Record<string, string>) {
     constraints: v.constraints.split("\n").map((s) => s.trim()).filter(Boolean),
     require_human_gates: v.require_human_gates,
     platforms,
-    videos: v.videos.map((x) => ({
-      title: x.title.trim(),
-      topic: x.topic.trim(),
-      notes: x.notes.trim(),
-      platforms: x.platforms,
-      language: x.language,
-      voice_id: x.voice_id,
-      style_reference: x.style_reference,
-      treatments: x.treatments,
-      source_assets: x.assets.map((path) => ({ layer: "bronze", path, kind: kinds[path] ?? "other" })),
-    })),
+    videos: v.videos.map((x) => briefVideo(x, kinds)),
   };
 }
 
@@ -197,7 +165,7 @@ function NewCampaignView() {
 
   return (
     <AppShell>
-      <h1 className="text-title font-medium">Nueva campaña</h1>
+      <h1 className="text-title font-medium">Campaña con varios vídeos</h1>
 
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-8">
         <Card className="flex flex-col gap-6">

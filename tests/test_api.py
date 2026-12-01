@@ -213,6 +213,28 @@ def test_assets_hide_sidecars_and_internal_libraries(client, monkeypatch):
         "bronze/_voices/ana/v1/reference.wav"]
 
 
+
+def test_assets_previews_bring_signed_urls_for_video_and_images(client, monkeypatch):
+    """El asistente «Crear vídeo» elige material con miniaturas: solo vídeo e imagen, con URL firmada."""
+    from studio.api import deps
+    from studio.medallion import store as store_mod
+
+    paths = ["bronze/x/d/movil/a.mp4", "bronze/x/d/movil/b.jpg", "bronze/x/d/movil/c.wav"]
+
+    class Lake:
+        def list(self, prefix, branch, limit=1000):
+            return [p for p in paths if p.startswith(prefix)]
+
+        def presigned_url(self, ref, expires_s=3600):
+            return f"http://lake/{ref.path}"
+    monkeypatch.setattr(store_mod, "MediaStore", Lake)
+    monkeypatch.setattr(deps, "store", lambda: Lake())
+    rows = client.get("/assets", params={"previews": "true"}).json()
+    assert [(r["path"], r["url"]) for r in rows] == [("bronze/x/d/movil/a.mp4", "http://lake/bronze/x/d/movil/a.mp4"),
+                                                     ("bronze/x/d/movil/b.jpg", "http://lake/bronze/x/d/movil/b.jpg")]
+    assert all("url" not in r for r in client.get("/assets").json())        # sin el parámetro, como siempre
+
+
 def test_final_pieces_pick_latest_master_captions_and_copy():
     """La página de campaña enseña lo que se publica: el master más reciente, sus subtítulos y el copy."""
     from studio.api.main import _final_pieces

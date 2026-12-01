@@ -42,7 +42,7 @@ export function CampaignControl({
 
   const toggle = async () => {
     if (!who.commit()) {
-      setFailure("Indica tu nombre (en Aprobaciones o en cualquier formulario): queda en el historial");
+      setFailure("Indica tu nombre (en «Por revisar» o en cualquier formulario): queda en el historial");
       return;
     }
     const action = paused ? "resume" : "pause";

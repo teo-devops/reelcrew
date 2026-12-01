@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { AppShell } from "@/components/studio/app-shell";
+import { AppShell, CREATE_HREF } from "@/components/studio/app-shell";
 import { PageHeader, Section } from "@/components/studio/page-header";
 import { ErrorState, LoadingState } from "@/components/studio/states";
 import { StatusBadge } from "@/components/studio/status-badge";
@@ -146,7 +146,7 @@ export default function StartPage() {
   return (
     <AppShell>
       <PageHeader
-        title="Empezar"
+        title="Primeros pasos"
         description="De tus vídeos a piezas listas para publicar. Lo más habitual: subes tus vídeos y una campaña los rehace con IA (cortes, subtítulos, gráficos, voz, planos generados) según lo que marques."
       />
       {loading ? (
@@ -208,12 +208,12 @@ export default function StartPage() {
               rows={[
                 {
                   id: "campaign",
-                  title: "Nueva campaña",
+                  title: "Crear vídeo",
                   status: status("llm.auth") === "ok" && videoCount ? "ok" : "warn",
-                  hint: "Por cada vídeo eliges el material y qué hacer con él: montaje nuevo o mantener el tuyo, subtítulos, gráficos y animaciones, voz en off, planos generados con IA, portada, color y sonido, y la intensidad. Lo que marques se hace seguro; tú apruebas el plan, el montaje y la versión final en Aprobaciones.",
+                  hint: "Por cada vídeo eliges el material y qué hacer con él: montaje nuevo o mantener el tuyo, subtítulos, gráficos y animaciones, voz en off, planos generados con IA, portada, color y sonido, y la intensidad. Lo que marques se hace seguro; tú apruebas el plan, el montaje y la versión final en «Por revisar».",
                   action: (
                     <Button asChild size="sm">
-                      <Link href="/campaigns/new">Nueva campaña</Link>
+                      <Link href={CREATE_HREF}>Crear vídeo</Link>
                     </Button>
                   ),
                 },
