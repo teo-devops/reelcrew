@@ -340,3 +340,24 @@ def test_references_upload_list_detail_and_compare(client, monkeypatch):
     assert client.patch("/references/no-existe", json={"archived": True}, headers=h).status_code == 404
     files["silver/_benchmarks/tech/benchmark.json"] = _json.dumps({"title": "Tech", "metrics": []}).encode()
     assert client.get("/references/benchmarks").json()[0]["path"] == "silver/_benchmarks/tech"
+
+
+def test_listing_a_branch_that_does_not_exist_yet_is_empty():
+    """El playground de alguien que nunca lo ha usado: su rama no existe y el lago rechaza el listado (400)."""
+    from botocore.exceptions import ClientError
+
+    from studio.config import Settings
+    from studio.medallion.store import MediaStore
+
+    s = MediaStore(Settings(lakefs_endpoint="http://lakefs:8000"))
+    bad = ClientError({"Error": {"Code": "BadRequest", "Message": "400"}}, "ListObjectsV2")
+
+    def boom(**kw):
+        raise bad
+    s._s3.list_objects_v2 = boom
+    status = {"code": 404}
+    s._api = type("Api", (), {"get": lambda self, url: type("R", (), {"status_code": status["code"]})()})()
+    assert s.list("playground/", "playground-persona-nueva") == []
+    status["code"] = 200                                        # la rama existe: el error es real y se propaga
+    with pytest.raises(ClientError):
+        s.list("playground/", "playground-ana")
