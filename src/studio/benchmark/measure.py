@@ -283,28 +283,103 @@ def _norm(t: str) -> str:
     return re.sub(r"[^\wáéíóúüñ ]", "", t.lower()).strip()
 
 
+def _geom(box: list[list[float]]) -> tuple[float, float, float, float]:
+    xs, ys = [float(p[0]) for p in box], [float(p[1]) for p in box]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _rect(x0: float, y0: float, x1: float, y1: float) -> list[list[float]]:
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+def join_lines(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Une los trozos que el OCR separa de una misma línea («ESTO NO LO» + «SABIAS»): misma altura y huecos
+    horizontales de menos de 1,5 alturas de letra."""
+    rows: list[list[dict[str, Any]]] = []
+    for it in sorted(items, key=lambda i: (_geom(i["box"])[1] + _geom(i["box"])[3]) / 2):
+        x0, y0, x1, y1 = _geom(it["box"])
+        h, yc = y1 - y0, (y0 + y1) / 2
+        for row in rows:
+            rx0, ry0, rx1, ry1 = _geom(row[-1]["box"])
+            if abs((ry0 + ry1) / 2 - yc) < 0.5 * max(h, ry1 - ry0) and any(
+                    max(x0 - _geom(o["box"])[2], _geom(o["box"])[0] - x1) < 1.5 * max(h, ry1 - ry0) for o in row):
+                row.append(it)
+                break
+        else:
+            rows.append([it])
+    out = []
+    for row in rows:
+        row.sort(key=lambda i: _geom(i["box"])[0])
+        g = [_geom(i["box"]) for i in row]
+        box = _rect(min(a[0] for a in g), min(a[1] for a in g), max(a[2] for a in g), max(a[3] for a in g))
+        out.append({**row[0], "text": " ".join(i["text"].strip() for i in row),
+                    "score": min(i["score"] for i in row), "box": box})
+    return out
+
+
+def _same_place(a: list[list[float]], b: list[list[float]], loose: bool = False) -> bool:
+    """Mismo sitio: cajas que se solapan (IoU ≥ 0,3). `loose` (cifras): la caja crece o encoge con el número de
+    dígitos, así que basta con la misma línea (solape vertical ≥ 50 %) y algún solape horizontal."""
+    ax0, ay0, ax1, ay1 = _geom(a)
+    bx0, by0, bx1, by1 = _geom(b)
+    iw, ih = max(0.0, min(ax1, bx1) - max(ax0, bx0)), max(0.0, min(ay1, by1) - max(ay0, by0))
+    if loose:
+        return iw > 0 and ih >= 0.5 * min(ay1 - ay0, by1 - by0)
+    inter = iw * ih
+    union = (ax1 - ax0) * (ay1 - ay0) + (bx1 - bx0) * (by1 - by0) - inter
+    return union > 0 and inter / union >= 0.3
+
+
+DIGITS = re.compile(r"^[\d\s:.,%/+-]+$")
+
+
+def _similar(a: str, b: str) -> bool:
+    """Misma lectura con ruido de OCR: muy parecidas o una contiene a la otra (texto que se va revelando)."""
+    from difflib import SequenceMatcher
+
+    return a in b or b in a or SequenceMatcher(None, a, b).ratio() >= 0.6
+
+
 def text_events(samples: list[tuple[float, list[dict[str, Any]]]], step: float) -> list[dict[str, Any]]:
-    """Agrupa lecturas OCR por fotograma en eventos (mismo texto en fotogramas seguidos = un golpe)."""
+    """Agrupa lecturas OCR por fotograma en eventos (un rótulo o un golpe de subtítulo).
+
+    Se sigue cada texto por su posición: en el mismo sitio y con texto parecido es el mismo evento (el OCR lee
+    distinto de un fotograma a otro); en el mismo sitio y solo cifras que cambian es un contador (un evento,
+    `dynamic`); en el mismo sitio con otro texto es un golpe nuevo (así se cuentan los subtítulos)."""
     events: list[dict[str, Any]] = []
-    open_: dict[str, dict[str, Any]] = {}
-    for t, items in samples:
-        seen = set()
-        for it in items:
+    for t, raw in samples:
+        live = [e for e in events if t - e["end"] <= step * 1.5]
+        taken: set[int] = set()
+        for it in join_lines(raw):
             key = _norm(it["text"])
             if not key:
                 continue
-            seen.add(key)
-            ev = open_.get(key)
-            if ev and t - ev["end"] <= step * 1.5:
-                ev["end"] = t + step
-                ev["boxes"].append(it)
-            else:
-                ev = {"text": it["text"], "key": key, "start": t, "end": t + step, "boxes": [it]}
-                open_[key] = ev
-                events.append(ev)
-        for k in [k for k in open_ if k not in seen and t - open_[k]["end"] > step * 1.5]:
-            open_.pop(k)
-    return events
+            match = None
+            for e in live:
+                counter = bool(DIGITS.match(key)) and bool(DIGITS.match(e["key"]))
+                if id(e) in taken or not _same_place(e["boxes"][-1]["box"], it["box"], loose=counter):
+                    continue
+                if counter or any(_similar(key, k) for k in e["readings"]):
+                    match = e
+                    e["dynamic"] = e["dynamic"] or (counter and key not in e["readings"])
+                    break
+            if match is None:
+                match = {"start": t, "end": t + step, "boxes": [], "readings": {}, "texts": {}, "dynamic": False}
+                events.append(match)
+            taken.add(id(match))
+            match["end"] = t + step
+            match["boxes"].append(it)
+            match["readings"][key] = match["readings"].get(key, 0) + 1
+            match["texts"].setdefault(key, it["text"].strip())
+            # la lectura más repetida es el texto del evento
+            match["key"] = max(match["readings"], key=lambda k: (match["readings"][k], len(k)))
+            match["text"] = match["texts"][match["key"]]
+            if match["dynamic"]:                              # un contador: se enseña su recorrido
+                first, last = next(iter(match["texts"].values())), it["text"].strip()
+                match["text"] = f"{first} … {last}"
+    # una cifra suelta en un solo fotograma es ruido del OCR (texturas que parecen números), no un rótulo
+    keep = [e for e in events if not (len(e["boxes"]) == 1 and DIGITS.match(e["key"]))]
+    return sorted(keep, key=lambda e: (e["start"], _geom(e["boxes"][0]["box"])[1]))   # por tiempo y de arriba abajo
 
 
 def is_subtitle(ev: dict[str, Any], words: list[dict[str, Any]]) -> bool:
@@ -352,7 +427,8 @@ def on_screen_text(video: Path, words: list[dict[str, Any]], width: int = 720, f
         sync = sum(any(abs(w["s"] - s) <= 0.35 for w in words) for s in starts) / len(starts)
         cols = [c for e in es[:20] if (fr := frames.get(round(e["start"], 3))) is not None
                 and (c := _text_color(fr, e["boxes"][0]["box"]))]
-        return {"count": len(es), "band_y": round(statistics.median(ys), 3),
+        return {"count": len(es), "dynamic": sum(bool(e.get("dynamic")) for e in es),
+                "band_y": round(statistics.median(ys), 3),
                 "band_y_range": [round(min(ys), 3), round(max(ys), 3)], "text_height": round(statistics.median(hs), 4),
                 "uppercase": round(upper, 2),
                 "words_per_hit": round(statistics.median(len(t.split()) for t in texts), 1),
@@ -360,7 +436,7 @@ def on_screen_text(video: Path, words: list[dict[str, Any]], width: int = 720, f
                 "word_sync": round(sync, 2), "colors": sorted(set(cols))[:6], "examples": texts[:12]}
 
     return {"subtitles": stats(subs), "titles": stats(titles),
-            "title_events": [{"t": round(e["start"], 2), "text": e["text"],
+            "title_events": [{"t": round(e["start"], 2), "text": e["text"], "dynamic": bool(e.get("dynamic")),
                               "y": round(statistics.mean(p[1] for p in e["boxes"][0]["box"]) / e["boxes"][0]["h"], 3)}
                              for e in titles[:30]]}
 

@@ -48,15 +48,15 @@ def test_transition_classes():
 
 
 def test_text_events_group_frames_and_tell_subtitles_from_titles():
-    box = [[10, 700], [200, 700], [200, 740], [10, 740]]
-    item = lambda t: {"text": t, "score": 0.9, "box": box, "h": 960, "w": 540}   # noqa: E731
-    samples = [(0.0, [item("HOLA MUNDO"), item("FASE 1")]), (0.33, [item("HOLA MUNDO"), item("FASE 1")]),
-               (0.66, [item("FASE 1")]), (1.0, [item("ADIÓS")])]
+    def item(t, y=700):  # cada texto en su sitio: el subtítulo abajo, el rótulo arriba
+        return {"text": t, "score": 0.9, "box": [[10, y], [200, y], [200, y + 40], [10, y + 40]], "h": 960, "w": 540}
+    samples = [(0.0, [item("HOLA MUNDO"), item("FASE 1", 100)]), (0.33, [item("HOLA MUNDO"), item("FASE 1", 100)]),
+               (0.66, [item("FASE 1", 100)]), (1.0, [item("ADIÓS")])]
     evs = text_events(samples, 1 / 3)
-    assert [e["text"] for e in evs] == ["HOLA MUNDO", "FASE 1", "ADIÓS"]
-    assert evs[1]["end"] == pytest.approx(1.0, abs=0.01)
+    assert [e["text"] for e in evs] == ["FASE 1", "HOLA MUNDO", "ADIÓS"]      # por tiempo y de arriba abajo
+    assert evs[0]["end"] == pytest.approx(1.0, abs=0.01)
     words = [{"s": 0.1, "e": 0.4, "w": "hola"}, {"s": 0.45, "e": 0.8, "w": "mundo"}]
-    assert is_subtitle(evs[0], words) and not is_subtitle(evs[1], words)
+    assert is_subtitle(evs[1], words) and not is_subtitle(evs[0], words)
 
 
 def test_palette_finds_the_dominant_colours():
@@ -392,3 +392,28 @@ def test_style_match_qa_check_lists_deviations_by_name(monkeypatch):
     c = style_match(Path("/x.mp4"), "creador-1", Store())
     assert c.items == [] and "Se parece a «Creador Tech»" in c.detail
     assert style_match(Path("/x.mp4"), "otra", Store()).detail.startswith("la referencia otra no está")
+
+
+def _it(text, x0, y0, x1, y1):
+    return {"text": text, "score": 0.9, "box": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], "h": 1280, "w": 720}
+
+
+def test_text_events_follow_text_by_place_not_by_exact_reading():
+    from studio.benchmark.measure import join_lines, text_events
+
+    # el OCR parte una línea en trozos: se unen (misma altura, hueco pequeño); otra línea más abajo no
+    joined = join_lines([_it("SABIAS", 420, 900, 560, 940), _it("ESTO NO LO", 160, 902, 400, 942),
+                         _it("OTRA", 300, 1000, 400, 1040)])
+    assert sorted(j["text"] for j in joined) == ["ESTO NO LO SABIAS", "OTRA"]
+    step = 1 / 3
+    title = [(i * step, [_it(t, 160, 100, 560, 140)]) for i, t in enumerate(
+        ["FASE UNO", "FASE UN0", "FASE UNO", "FASE UNO"])]                  # lectura con ruido: un rótulo
+    assert [e["text"] for e in text_events(title, step)] == ["FASE UNO"]
+    counter = [(i * step, [_it(str(10 * i + 4), 100 - (5 if i > 9 else 0), 25, 136, 48)]) for i in range(15)]
+    evs = text_events(counter, step)                                         # contador que crece de dígitos
+    assert len(evs) == 1 and evs[0]["dynamic"] and evs[0]["text"] == "4 … 144"
+    subs = [(0.0, [_it("HOY MONTAMOS", 200, 900, 520, 950)]), (step, [_it("HOY MONTAMOS", 200, 900, 520, 950)]),
+            (2 * step, [_it("EL RACK", 260, 900, 460, 950)])]               # mismo sitio, otro texto: otro golpe
+    assert [e["text"] for e in text_events(subs, step)] == ["HOY MONTAMOS", "EL RACK"]
+    noise = [(0.0, [_it("82", 460, 816, 590, 851)])]                         # cifra suelta: ruido
+    assert text_events(noise, step) == []
