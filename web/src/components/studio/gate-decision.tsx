@@ -12,7 +12,7 @@ type Choice = "approve" | "reject" | "retry" | "skip" | "abort";
 /** Lo decidido, en las palabras que se leen al volver a la campaña. */
 const DECISION_WORD: Record<string, string> = {
   approve: "aprobado",
-  reject: "rechazado",
+  reject: "cambios pedidos",
   retry: "tarea reintentada",
   skip: "tarea saltada",
   abort: "entregable abortado",
@@ -23,7 +23,7 @@ const DECISION_WORD: Record<string, string> = {
 };
 
 /**
- * Decisión de un gate: aprobar, o rechazar con notas (obligatorias: son el feedback del agente).
+ * Decisión de una revisión: aprobar, o pedir cambios con notas (obligatorias: son lo que el estudio rehace).
  * Gate de fallo: reintentar, saltar la tarea (solo si nada depende de ella) o abortar el entregable.
  * Gate de presupuesto: ampliar o parar (con notas). Quien revisa se identifica por nombre hasta que haya SSO.
  */
@@ -62,7 +62,7 @@ export function GateDecision({
           ? "Para parar hacen falta notas: quedan en el historial"
           : choice === "abort"
             ? "Para abortar hace falta un motivo: queda en el historial"
-            : "Para rechazar hacen falta notas: son el feedback que recibe el agente";
+            : "Para pedir cambios hacen falta notas: son lo que el estudio rehace";
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setSending(choice);
@@ -73,7 +73,7 @@ export function GateDecision({
       invalidate("inbox");
       invalidate("campaigns");
       const word = kind === "budget" || kind === "resolve-session" ? `${kind}-${choice}` : choice;
-      onDecided(approved, DECISION_WORD[word] ?? (approved ? "aprobado" : "rechazado"));
+      onDecided(approved, DECISION_WORD[word] ?? (approved ? "aprobado" : "cambios pedidos"));
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && onStale) {
         onStale();
@@ -106,7 +106,7 @@ export function GateDecision({
               ? "Obligatorias al parar: quedan en el historial."
               : kind === "resolve-session"
                 ? "Opcionales: quedan en el historial con la decisión."
-                : "Obligatorias al rechazar: el agente rehará el trabajo con ellas."
+                : "Obligatorias al pedir cambios: di qué y dónde (el segundo del vídeo); el estudio lo rehará con ellas."
         }
         error={errors.notes}
       >
@@ -141,8 +141,18 @@ export function GateDecision({
           <Button type="submit" disabled={sending !== null}>
             {sending === "approve" ? (kind === "budget" ? "Ampliando…" : "Aprobando…") : kind === "budget" ? "Ampliar presupuesto" : "Aprobar"}
           </Button>
-          <Button variant="danger" disabled={sending !== null} onClick={() => void decide("reject")}>
-            {sending === "reject" ? (kind === "budget" ? "Parando…" : "Rechazando…") : kind === "budget" ? "Parar con notas" : "Rechazar con notas"}
+          <Button
+            variant={kind === "budget" ? "danger" : "secondary"}
+            disabled={sending !== null}
+            onClick={() => void decide("reject")}
+          >
+            {sending === "reject"
+              ? kind === "budget"
+                ? "Parando…"
+                : "Enviando…"
+              : kind === "budget"
+                ? "Parar con notas"
+                : "Pedir cambios"}
           </Button>
         </div>
       )}

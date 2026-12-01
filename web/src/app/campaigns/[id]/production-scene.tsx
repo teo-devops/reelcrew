@@ -93,9 +93,13 @@ export function ProductionScene({
         ) : first ? (
           <NextStep
             title={
-              pending.length === 1
-                ? `Te toca: ${first.kind === "task" ? first.title : GATE_KIND_LABEL[first.kind].toLowerCase()}`
-                : `Te tocan ${pending.length} revisiones`
+              pending.length > 1
+                ? `Te tocan ${pending.length} revisiones`
+                : first.kind === "task-failed"
+                  ? "Algo falló: decide cómo seguir"
+                  : first.kind === "budget"
+                    ? "Se acabó el presupuesto: decide si sigue"
+                    : `Te toca: ${first.kind === "task" ? first.title : GATE_KIND_LABEL[first.kind].toLowerCase()}`
             }
             href={first.review_in === "kitsu" && first.kitsu_url ? undefined : `/gates/${encodeURIComponent(first.id)}`}
             action="Revisar ahora"

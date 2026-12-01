@@ -38,15 +38,15 @@ const STAGE_LABEL: Record<string, string> = {
 
 export function stageLabel(stage: string | null | undefined): string {
   if (!stage) return "—";
-  if (stage.startsWith("qa#")) return `QA (ronda ${Number(stage.slice(3)) + 1})`;
+  if (stage.startsWith("qa#")) return `Control de calidad (ronda ${Number(stage.slice(3)) + 1})`;
   return STAGE_LABEL[stage] ?? stage;
 }
 
 export const GATE_KIND_LABEL: Record<GateKind, string> = {
   "creative-plan": "Plan creativo",
-  task: "Tarea",
+  task: "Pieza para revisar",
   "final-review": "Revisión final",
-  "task-failed": "Tarea fallida",
+  "task-failed": "Algo falló",
   budget: "Presupuesto agotado",
   "resolve-session": "Sesión en Resolve",
 };
@@ -130,7 +130,7 @@ export const GATE_TONE: Record<string, TaskStatus> = {
 export const GATE_STATUS_LABEL: Record<string, string> = {
   pending: "Pendiente",
   approved: "Aprobado",
-  rejected: "Rechazado",
+  rejected: "Cambios pedidos",
   timeout: "Caducado",
   cancelled: "Cancelado",
 };

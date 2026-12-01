@@ -5,6 +5,7 @@ import { use, useState } from "react";
 import { AppShell } from "@/components/studio/app-shell";
 import { Tag } from "@/components/studio/layer-badge";
 import { MediaPreview } from "@/components/studio/media-preview";
+import { StepTimeline } from "@/components/studio/step-timeline";
 import { PageHeader, Section } from "@/components/studio/page-header";
 import { Stat, StatRow } from "@/components/studio/stat";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
@@ -14,7 +15,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, ApiError } from "@/lib/api";
 import type { ReferenceDetail } from "@/lib/types";
 import { invalidate, useApi } from "@/lib/use-api";
-import { cn } from "@/lib/utils";
 import { ReferenceBadge } from "../reference-badge";
 import { EditReferenceDialog, ReanalyzeDialog, RestoreDialog } from "./edit-dialog";
 import { get, plainSummary, say } from "./summary";
@@ -224,33 +224,11 @@ const STEPS = ["Subida", "Medir", "Describir", "Lista"] as const;
 /** Pasos del análisis (mismo dibujo que el riel de etapas de una campaña): hechos, el actual y los que faltan. */
 function AnalysisSteps({ measured, analyzed, stage }: { measured: boolean; analyzed: boolean; stage?: string }) {
   const at = analyzed ? 4 : stage === "measuring" || (!measured && stage !== "reading") ? 1 : 2;
-  const broken = stage === "failed";
   // Un paso solo está «en curso» si hay trabajo de verdad (o acaba de fallar); si no, queda pendiente
-  const active = stage === "measuring" || stage === "reading" || broken;
-  const now = STEPS[Math.min(at, 3)];
+  const state = analyzed ? "done" : stage === "failed" ? "failed" : stage === "measuring" || stage === "reading" ? "active" : "idle";
   return (
     <div className="flex flex-col gap-2">
-      <ol aria-label={`Análisis: ${active ? now : analyzed ? "listo" : "pendiente"}`} className="flex w-full items-center gap-1">
-        {STEPS.map((st, i) => {
-          const state = i < at ? "done" : i === at && active ? "current" : "todo";
-          return (
-            <li key={st} aria-current={state === "current" ? "step" : undefined} className="flex min-w-0 flex-1 flex-col gap-1">
-              <span
-                className={cn(
-                  "h-1 rounded-sm",
-                  state === "done" && "bg-primary",
-                  state === "current" && (broken ? "bg-danger" : "bg-status-awaiting-fg"),
-                  state === "todo" && "bg-border",
-                )}
-              />
-              <span className={cn("truncate text-caption", state === "current" ? "font-medium text-text" : "text-text-muted")}>
-                {st}
-              </span>
-              <span className="sr-only">{state === "done" ? "hecho" : state === "current" ? (broken ? "falló" : "en curso") : "pendiente"}</span>
-            </li>
-          );
-        })}
-      </ol>
+      <StepTimeline steps={STEPS.map((label) => ({ label }))} current={at} state={state} label="Análisis de la referencia" />
       {stage && STAGE[stage] && (
         <p role="status" className="text-caption text-text-muted">
           {STAGE[stage]} Suele tardar unos minutos; esta página se actualiza sola.

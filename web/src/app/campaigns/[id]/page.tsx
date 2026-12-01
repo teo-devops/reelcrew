@@ -258,7 +258,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
       />
       {decision && (
         <p role="status" className="rounded-md border border-border bg-surface p-4">
-          Decisión enviada: {decision}. El agente continúa con ella.
+          Decisión enviada: {decision}. El estudio sigue con ella.
         </p>
       )}
       {status.error && (
