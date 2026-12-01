@@ -7,8 +7,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from studio.benchmark.measure import (classify_transition, is_subtitle, keyframe_times, palette, rhythm, speech,
-                                      text_events)
+from studio.benchmark.measure import (
+    classify_transition,
+    is_subtitle,
+    keyframe_times,
+    palette,
+    rhythm,
+    speech,
+    text_events,
+)
 
 ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="necesita ffmpeg")
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
