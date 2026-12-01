@@ -79,7 +79,10 @@ export default function HomePage() {
 
   const all = campaigns.data ?? [];
   const producing = all.filter((c) => c.temporal_status === "RUNNING");
-  const finished = all.filter((c) => c.temporal_status === "COMPLETED").slice(0, SHOW);
+  // Terminados de verdad: el flujo acaba también al cancelar o rechazar, pero eso no deja nada que descargar
+  const finished = all
+    .filter((c) => c.temporal_status === "COMPLETED" && (c.stage === "done" || c.stage === "completed"))
+    .slice(0, SHOW);
   const pending = inbox.data ?? [];
   const failing = health.data?.counts.fail ?? 0;
 
