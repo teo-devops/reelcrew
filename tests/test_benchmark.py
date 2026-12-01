@@ -265,7 +265,8 @@ def test_reference_workflow_measures_then_reads(monkeypatch):
         _warm_config()
         async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
             ws = [Worker(env.client, task_queue=q, activities=[fm, fs, real.route_capability],
-                         workflows=[ReferenceWorkflow, CapabilityJobWorkflow]) for q in ("studio-agents", "studio-media")]
+                         workflows=[ReferenceWorkflow, CapabilityJobWorkflow])
+                  for q in ("studio-agents", "studio-media")]
             async with ws[0], ws[1]:
                 return await env.client.execute_workflow(
                     ReferenceWorkflow.run, ReferenceInput(ref_id="r1", video_path="bronze/_references/r1/v.mp4",
