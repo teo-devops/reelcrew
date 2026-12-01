@@ -1,12 +1,13 @@
 "use client";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { FilterTabs } from "@/components/studio/filter-tabs";
 import { applyTheme, followSystem, readTheme, THEME_EVENT, type ThemeChoice } from "@/lib/theme";
 
-const OPTIONS: { value: ThemeChoice; label: string }[] = [
-  { value: "system", label: "Sistema" },
-  { value: "light", label: "Claro" },
-  { value: "dark", label: "Oscuro" },
+const OPTIONS = [
+  { value: "system" as ThemeChoice, label: "Tema del sistema", icon: Monitor },
+  { value: "light" as ThemeChoice, label: "Tema claro", icon: Sun },
+  { value: "dark" as ThemeChoice, label: "Tema oscuro", icon: Moon },
 ];
 
 function subscribe(onChange: () => void) {
@@ -15,10 +16,11 @@ function subscribe(onChange: () => void) {
 }
 
 /**
- * Selector de tema (Sistema / Claro / Oscuro), recordado en este navegador. Lee la elección guardada al
+ * Selector de tema (sistema / claro / oscuro) con iconos, recordado en este navegador. Lee la elección guardada al
  * montarse (cada página monta la barra lateral): sin pasar por «Sistema» antes de marcar la buena.
  */
-export function ThemeSwitch() {
+/** `touch`: botones de 40 px para el dedo (menú móvil). */
+export function ThemeSwitch({ touch }: { touch?: boolean }) {
   const choice = useSyncExternalStore(subscribe, readTheme, () => "system" as ThemeChoice);
   useEffect(() => followSystem(), []);
   return (
@@ -27,7 +29,8 @@ export function ThemeSwitch() {
       value={choice}
       onChange={applyTheme}
       options={OPTIONS}
-      className="grid w-full grid-cols-3"
+      iconOnly
+      large={touch}
     />
   );
 }
