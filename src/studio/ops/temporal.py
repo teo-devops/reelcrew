@@ -34,7 +34,7 @@ def expected_queues() -> dict[str, dict[str, Any]]:
     Imprescindibles: la de workflows, la de cada rol y la del proveedor por defecto de cada capacidad.
     Opcionales: las de otros proveedores configurados (se usan si alguien los elige o como desborde).
     """
-    from studio.platforms import capabilities, provider_available, routing
+    from studio.platforms import capabilities, provider_available, queue_for_role, routing
 
     s = get_settings()
     q: dict[str, dict[str, Any]] = {}
@@ -45,12 +45,14 @@ def expected_queues() -> dict[str, dict[str, Any]]:
         e["required"] = e["required"] or required
 
     add(s.queue_agents, "workflows de campaña y jobs", True)
-    for role, r in (routing().get("roles") or {}).items():
-        add((r or {}).get("queue", s.queue_agents), f"rol {role}", True)
+    for role in routing().get("roles") or {}:
+        add(queue_for_role(role), f"rol {role}", True)   # con Resolve deshabilitado, su cola de respaldo
     for cap, c in capabilities().items():
         for p, spec in c.get("providers", {}).items():
             if provider_available(spec):
                 add(spec["queue"], f"{cap} · {p}", p == c.get("default_provider"))
+    if s.resolve_session_enabled:   # ADR-0010: sin worker, cada sesión espera 30 min y sigue con el master ffmpeg
+        add(s.queue_resolve_jobs, "sesión interactiva en Resolve", False)
     return q
 
 
@@ -153,7 +155,8 @@ async def queue_checks(client: Client) -> list[Check]:
                 area="workers",
                 status=status,
                 summary=summary,
-                detail={**d, "needed_by": meta["needed_by"], "required": meta["required"], "backlog": backlog},
+                detail={**d, "needed_by": meta["needed_by"], "required": meta["required"], "backlog": backlog,
+                        "live_workers": pollers},
                 hint=hint,
             )
         )

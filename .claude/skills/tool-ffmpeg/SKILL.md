@@ -19,3 +19,9 @@ scripts en `vendor/ffmpeg-skill/scripts/`). Sin claves ni red: Python 3.10+ y FF
 - Montaje: el corte es un OTIO (`editing-otio-decisions`), no un MP4 editado directamente.
 
 Reporta siempre el valor medido (no el objetivo) y la ruta lakeFS del fichero comprobado.
+
+## ffmpeg 7.x en los pods (sintaxis que cambia)
+- `amix=inputs=N` (no existe `n=`); `normalize=0` para que no baje el nivel de cada entrada.
+- Grafo desde fichero: `-/filter_complex grafo.txt` (`-filter_complex_script` ya no existe).
+- SFX con retardo: `adelay=1500:all=1` (ms, todas las pistas); `apad` + `atrim` para cuadrar duración.
+- Medir: `-af ebur128=peak=true -f null -` (integrado `I:` y `Peak:` en el resumen final).

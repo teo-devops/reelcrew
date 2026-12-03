@@ -75,6 +75,9 @@ class BrandKit(BaseModel):
     audio: dict[str, Any] = Field(default_factory=dict)          # voice_id, music_lufs, ducking_db, estilo
     generation: dict[str, str] = Field(default_factory=dict)     # prompt_prefix, negative_prompt
     consistency_anchors: list[str] = Field(default_factory=list)  # "el logo siempre arriba a la izquierda"...
+    # Palabras que la marca dice y Whisper no conoce (nombres, productos, jerga): van a la transcripción como
+    # pistas y su grafía es la canónica en subtítulos y rótulos (ADR-0011).
+    vocabulary: list[str] = Field(default_factory=list)
     source: Source = Field(default_factory=Source)
 
     @field_validator("id")

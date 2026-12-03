@@ -1,5 +1,5 @@
 "use client";
-import { Archive, ArchiveRestore, Layers, Smartphone } from "lucide-react";
+import { Archive, ArchiveRestore, ImagePlay, Layers, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
 import { AppShell } from "@/components/studio/app-shell";
@@ -34,13 +34,17 @@ function RunCard({
   run,
   onBase,
   onOverlay,
+  onInput,
 }: {
   sid: string;
   run: PlaygroundRun;
+  onInput: (a: AssetRef) => void;
   onBase: (a: AssetRef) => void;
   onOverlay: (a: AssetRef) => void;
 }) {
   const outputs = run.job_views.flatMap((j) => (j.status === "COMPLETED" ? (j.result?.outputs ?? []) : []));
+  const templates = useApi(api.templates, [], { key: "templates", refetchOnFocus: false });
+  const templateLabel = run.template ? templates.data?.generation[run.template]?.label : undefined;
   const items: CompareItem[] = run.job_views.map((j, i) => ({
     id: j.job,
     title: <span className="font-mono">seed {run.seeds[i] ?? "—"}</span>,
@@ -67,6 +71,12 @@ function RunCard({
                     <Layers className="size-4" aria-hidden />
                     Overlay
                   </Button>
+                  {o.kind === "image" && (
+                    <Button variant="ghost" size="sm" onClick={() => onInput(o)}>
+                      <ImagePlay className="size-4" aria-hidden />
+                      Usar como entrada
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
@@ -84,10 +94,16 @@ function RunCard({
         <div className="flex min-w-0 flex-col gap-1">
           <h3 className="text-lead font-medium">
             {capabilityLabel(run.capability)}
-            {run.template && <span className="font-mono text-text-muted"> · {run.template}</span>}
+            {run.template &&
+              (templateLabel && templateLabel !== run.template ? (
+                <span className="text-text-muted"> · {templateLabel}</span>
+              ) : (
+                <span className="font-mono text-text-muted"> · {run.template}</span>
+              ))}
             {run.kind === "voice" && <span className="font-mono text-text-muted"> · {String(run.params.voice_id)}</span>}
           </h3>
           <p className="font-mono text-caption text-text-muted">
+            {templateLabel && templateLabel !== run.template && `${run.template} · `}
             {run.run_id} · {run.by} · {ago(run.created)}
           </p>
           {summary && <p className="max-w-prose text-text-muted">«{summary}»</p>}
@@ -129,6 +145,11 @@ export default function PlaygroundSessionPage({ params }: { params: Promise<{ si
   );
   const [base, setBase] = useState<AssetRef>();
   const [overlay, setOverlay] = useState<AssetRef>();
+  const [input, setInput] = useState<AssetRef>();
+  const chooseInput = (a: AssetRef) => {
+    setInput({ ...a }); // objeto nuevo en cada clic: volver a pulsar vuelve a aplicarla
+    document.getElementById("new-run-title")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const [archiveFailure, setArchiveFailure] = useState<string>();
   const [archiving, setArchiving] = useState(false);
 
@@ -186,7 +207,7 @@ export default function PlaygroundSessionPage({ params }: { params: Promise<{ si
       ) : data ? (
         <>
           <PageHeader
-            eyebrow="Producción"
+            eyebrow="Estudio"
             title={data.title}
             description={<span className="font-mono">rama {data.branch}</span>}
             actions={
@@ -207,10 +228,10 @@ export default function PlaygroundSessionPage({ params }: { params: Promise<{ si
           <Section
             id="new-run"
             title="Nuevo run"
-            description="Una variante por semilla, cada una es un job normal (se ve en Jobs). Solo con plantillas aprobadas."
+            description="Una variante por semilla, cada una es un job normal (se ve en Trabajos). Solo con plantillas aprobadas. «Usar como entrada» en una imagen la lleva a una plantilla de vídeo."
           >
             <Card className="flex flex-col gap-6">
-              <RunForm onLaunch={launch} />
+              <RunForm onLaunch={launch} input={input} />
             </Card>
           </Section>
           <Section id="runs" title="Runs" description="Los más recientes primero. Elige una salida como base u overlay para verla en el mockup.">
@@ -220,7 +241,7 @@ export default function PlaygroundSessionPage({ params }: { params: Promise<{ si
               <ul className="flex flex-col gap-6">
                 {[...data.runs].reverse().map((r) => (
                   <li key={r.run_id}>
-                    <RunCard sid={sid} run={r} onBase={setBase} onOverlay={setOverlay} />
+                    <RunCard sid={sid} run={r} onBase={setBase} onOverlay={setOverlay} onInput={chooseInput} />
                   </li>
                 ))}
               </ul>

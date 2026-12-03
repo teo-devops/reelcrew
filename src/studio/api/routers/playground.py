@@ -43,14 +43,14 @@ async def _run(fn: Any, *args: Any, **kw: Any) -> Any:
 @router.get("/platforms/{platform}/mockup")
 async def platform_mockup(platform: str) -> dict:
     """Marco de una red: resolución y zonas que tapa su interfaz (de config/platforms.yaml, fuente única)."""
-    from studio.platforms import platform_spec
+    from studio.platforms import platform_spec, safe_zone_px
 
     try:
         spec = platform_spec(platform)
     except KeyError as e:
         raise HTTPException(404, str(e).strip("'\"")) from e
     w, h = spec.get("resolution", [1080, 1920])
-    sz = spec.get("safe_zone") or {}
+    sz = safe_zone_px(spec)   # safe_zone va en la referencia 1080: a píxeles de esta resolución
     zones = [z for z in (
         {"id": "top", "label": "Cabecera de la app", "x": 0, "y": 0, "w": w, "h": sz.get("top_px", 0)},
         {"id": "bottom", "label": "Texto, música y CTA", "x": 0, "y": h - sz.get("bottom_px", 0), "w": w,

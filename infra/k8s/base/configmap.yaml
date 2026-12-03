@@ -15,12 +15,18 @@ data:
   STUDIO_LANGFUSE_URL: https://langfuse.studio.example.com
   STUDIO_TEMPORAL_UI_URL: https://temporal.studio.example.com
   STUDIO_LAKEFS_UI_URL: https://lakefs.studio.example.com
+  STUDIO_API_PUBLIC_URL: https://api.studio.example.com  # la API vista desde el navegador (enlace a /docs)
+  STUDIO_COMFYUI_UI_URL: ""                 # interfaz de ComfyUI para el navegador; vacío = sin enlace
   STUDIO_WEB_ORIGINS: https://studio.example.com
   STUDIO_KITSU_URL: http://kitsu.internal.example.com
   STUDIO_KITSU_PUBLIC_URL: https://kitsu.studio.example.com
   STUDIO_LLM_PROVIDER: anthropic          # anthropic | bedrock | vertex (lo cambian los overlays)
   # Proveedores de pago disponibles (no secreto). Ponlos a "true" cuando existan sus claves en el gestor.
   STUDIO_HIGGSFIELD_ENABLED: "false"
+  # Acabado en DaVinci Resolve (workstation con worker resolve-edge). false = acabado ffmpeg en el cluster.
+  STUDIO_RESOLVE_ENABLED: "false"
+  # Sesión interactiva en Resolve antes del QA (ADR-0010): "true" si hay estación con `make resolve-jobs`.
+  STUDIO_RESOLVE_SESSION_ENABLED: "false"
   STUDIO_RUNPOD_ENABLED: "false"
   STUDIO_RUNPOD_ENDPOINT_IMAGE: ""          # ids de endpoint de RunPod (no secretos)
   STUDIO_RUNPOD_ENDPOINT_VIDEO: ""

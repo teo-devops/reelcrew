@@ -13,6 +13,48 @@ export interface AssetRef {
   url?: string; // presignada (1 h), la añade la API para reproducir o descargar
 }
 
+/** Entregable promovido a gold: su manifiesto y las piezas que se publican (GET /campaigns/{id}/results). */
+export interface CampaignResult {
+  deliverable_id: string;
+  video_id: string;
+  platform: string;
+  version: number;
+  manifest_path: string;
+  qa: QAReport | null;
+  outputs: AssetRef[];
+  final: { master: AssetRef | null; captions: AssetRef | null; copy: AssetRef | null };
+  /** Paquete de publicación (fase 5); null en campañas anteriores. */
+  publish?: PublishPackage | null;
+}
+
+/** Una variante del paquete: fabricada (con medidas y fichero) o saltada (con motivo). */
+export interface PublishVariant {
+  id: string;
+  label?: string; // paquetes anteriores no lo traen: se muestra el id
+  profile: string;
+  recommended?: boolean;
+  optional?: boolean;
+  why: string;
+  path: string;
+  file?: AssetRef;
+  width?: number;
+  height?: number;
+  fps?: number;
+  codec?: string;
+  video_mbps?: number;
+  size_mb?: number;
+  problems?: string[];
+  skipped?: string;
+}
+
+export interface PublishPackage {
+  platform: string;
+  network: string;
+  recommended: string;
+  variants: PublishVariant[];
+  guide: string[];
+}
+
 export interface VideoTopic {
   id: string;
   title: string;
@@ -22,6 +64,20 @@ export interface VideoTopic {
   platforms: string[];
   language?: "es" | "en" | null; // el estado la trae ya heredada de la campaña
   voice_id?: string; // "" = sin voz
+  treatments?: VideoTreatments; // campañas anteriores a ADR-0009 no la traen
+}
+
+/** Qué pidió la persona que se haga con el vídeo (ADR-0009). false / "auto" = lo decide la IA. */
+export interface VideoTreatments {
+  edit: "auto" | "new_edit" | "keep_edit";
+  captions: boolean;
+  motion: boolean;
+  voiceover: boolean;
+  genai: boolean;
+  images: boolean;
+  grade_mix: boolean;
+  resolve_session?: boolean; // ADR-0010: solo si la instalación tiene estación de Resolve
+  intensity: "light" | "medium" | "full";
 }
 
 export interface DeliverableSpec {
@@ -33,6 +89,15 @@ export interface DeliverableSpec {
   aspect: string;
   hook: string;
   narrative: string;
+  needs_genai?: boolean;
+  needs_voiceover?: boolean;
+  needs_motion?: boolean;
+  needs_captions?: boolean;
+  needs_thumbnail?: boolean;
+  needs_grade_mix?: boolean;
+  resolve_session?: boolean;
+  edit_mode?: "full_edit" | "overlay_on_base";
+  intensity?: "light" | "medium" | "full";
 }
 
 export interface CreativePlan {
@@ -57,7 +122,7 @@ export interface TaskSpec {
 export interface QAReport {
   deliverable_id: string;
   passed: boolean;
-  checks: { name: string; passed: boolean; detail: string }[];
+  checks: { name: string; passed: boolean; detail: string; items?: string[] }[];
   blocking_issues: string[];
 }
 
@@ -98,7 +163,7 @@ export interface CampaignRow {
   cost_usd: number | null;
 }
 
-export type GateKind = "creative-plan" | "task" | "final-review" | "task-failed" | "budget";
+export type GateKind = "creative-plan" | "task" | "final-review" | "task-failed" | "budget" | "resolve-session";
 
 export interface Gate {
   id: string;
@@ -131,6 +196,44 @@ export interface Links {
   lakefs: string;
   langfuse: string;
   kitsu: string;
+  api_docs: string;
+  comfyui: string;
+}
+
+/** Servicios de la plataforma y dónde vive el material (GET /services). */
+export interface ServiceInfo {
+  id: string;
+  name: string;
+  url: string;
+  purpose: string;
+  /** ids de comprobaciones de /ops/health que dicen si funciona */
+  checks: string[];
+  endpoint?: string;
+  enabled?: boolean;
+  /** Solo en `resolve`: hay estación para la sesión interactiva (ADR-0010). */
+  session?: boolean;
+}
+
+export interface StorageLayer {
+  layer: "bronze" | "silver" | "gold";
+  branch: string;
+  pattern: string;
+  what: string;
+  url: string;
+}
+
+export interface ServicesReport {
+  services: ServiceInfo[];
+  storage: {
+    repo: string;
+    bucket: string;
+    lakefs_url: string;
+    main_branch: string;
+    campaign_branch: string;
+    persistent: boolean;
+    data_dir: string;
+    layers: StorageLayer[];
+  };
 }
 
 /** Gate en la bandeja global (GET /gates): sin payload, con el título de su campaña. */
@@ -161,6 +264,7 @@ export interface TemplateParam {
 
 export interface GenerationTemplate {
   family: "image" | "video" | "voice" | string;
+  label?: string; // nombre legible ("Imagen → vídeo"); el id de la plantilla es la clave
   description: string;
   params: Record<string, TemplateParam>;
   implementations: string[];
@@ -389,6 +493,7 @@ export interface LakeAsset {
   kind: string;
   layer: "bronze" | "silver" | "gold";
   branch: string;
+  url?: string; // con /assets?previews=true: firmada, para la miniatura
 }
 
 export type HealthStatus = "ok" | "warn" | "fail" | "skip";
@@ -511,4 +616,89 @@ export interface MaterialUpload {
   /** Ya existía en esa ruta: bronze es inmutable, no se reemplazó. */
   skipped: boolean;
   probe: { duration_s?: number; width?: number; height?: number };
+}
+
+/** Referencia de estilo (ADR-0012): tarjeta de la biblioteca. Las cifras salen de las medidas. */
+export interface ReferenceCard {
+  ref_id: string;
+  video: string;
+  name: string;
+  note: string;
+  archived: boolean;
+  /** Medida (cifras disponibles). */
+  measured: boolean;
+  /** Con lectura de la línea gráfica (necesita al modelo). */
+  analyzed: boolean;
+  /** Etapa del análisis en curso o del último: measuring | reading | done | failed ("" si no hay). */
+  stage: string;
+  summary: string;
+  tone: string;
+  energy: string;
+  duration_s: number | null;
+  asl_s: number | null;
+  wpm: number | null;
+  subtitles: boolean;
+  palette: string[];
+}
+
+export interface GraphicElement {
+  kind: string;
+  description: string;
+  position: string;
+  frequency: string;
+}
+
+export interface StyleInterpreted {
+  summary: string;
+  tone: string;
+  energy: string;
+  visual_references: string[];
+  graphic_elements: GraphicElement[];
+  font_class: string;
+  caption_animation: string;
+  caption_highlight: string;
+  caption_background: string;
+  transitions_notes: string;
+  hook_pattern: string;
+  structure: string[];
+  moves_to_steal: string[];
+  avoid: string[];
+}
+
+export interface ReferenceStatus {
+  ref_id: string;
+  stage: "measuring" | "reading" | "done" | "failed";
+  error: string;
+}
+
+export interface ReferenceDetail extends ReferenceCard {
+  // measured: medidas tal cual (secciones rhythm, speech, text, motion, transitions, color, audio, format)
+  // interpreted null: solo lo medido (la lectura de diseño aún no está o falló)
+  style: { ref_id: string; measured: Record<string, Record<string, unknown>>; interpreted: StyleInterpreted | null } | null;
+  style_md: string;
+  sheets: AssetRef[];
+  video_asset: AssetRef;
+  status: ReferenceStatus | null;
+}
+
+export interface BenchmarkRow {
+  metric: string;
+  label: string;
+  unit: string;
+  values: Record<string, number>;
+  mean: number;
+  min: number;
+  max: number;
+  cv: number;
+}
+
+export interface Benchmark {
+  title: string;
+  references: string[];
+  metrics: BenchmarkRow[];
+  shared: string[];
+  distinct: string[];
+  common_graphic_elements: string[];
+  missing: string[];
+  path: string;
 }

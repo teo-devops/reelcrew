@@ -1,11 +1,15 @@
 /** Cliente de la API (vía el proxy /api de este mismo servidor). */
 import type {
   Agent,
+  Benchmark,
+  ReferenceCard,
+  ReferenceDetail,
   AgentsState,
   BrandChecks,
   BrandImport,
   BrandKit,
   BrandKitDetail,
+  CampaignResult,
   CampaignRow,
   CampaignStatus,
   Capability,
@@ -22,6 +26,7 @@ import type {
   PlaygroundRunRequest,
   PlaygroundSession,
   PlaygroundSessionRow,
+  ServicesReport,
   Templates,
   Voice,
   VoiceBatch,
@@ -127,6 +132,8 @@ export const api = {
   submit: (brief: unknown) =>
     call<{ campaign_id: string }>("/campaigns", { method: "POST", body: JSON.stringify(brief) }),
   gate: (id: string) => call<Gate>(`/gates/${encodeURIComponent(id)}`),
+  campaignResults: (id: string) =>
+    call<{ results: CampaignResult[] }>(`/campaigns/${encodeURIComponent(id)}/results`),
   campaignGates: (id: string) => call<{ gates: Gate[] }>(`/campaigns/${encodeURIComponent(id)}/gates?all=true`),
   decide: (id: string, approved: boolean, notes: string, action = "") =>
     call<{ ok: boolean }>(`/gates/${encodeURIComponent(id)}`, {
@@ -140,8 +147,10 @@ export const api = {
   activityAllUrl: (campaignId = "") =>
     `/api/activity${campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : ""}`,
   platforms: () => call<Platform[]>("/platforms"),
-  assets: (prefix = "bronze/", branch = "") =>
-    call<LakeAsset[]>(`/assets?${new URLSearchParams({ prefix, ...(branch ? { branch } : {}) })}`),
+  assets: (prefix = "bronze/", branch = "", previews = false) =>
+    call<LakeAsset[]>(
+      `/assets?${new URLSearchParams({ prefix, ...(branch ? { branch } : {}), ...(previews ? { previews: "true" } : {}) })}`,
+    ),
   inbox: (status: "pending" | "all" = "pending") => call<InboxGate[]>(`/gates?status=${status}`),
   capabilities: () => call<Record<string, Capability>>("/capabilities"),
   templates: () => call<Templates>("/templates"),
@@ -163,6 +172,15 @@ export const api = {
   uploadMaterial: (form: FormData, onProgress?: (f: number) => void) =>
     upload<MaterialUpload>("/assets/upload", form, onProgress),
   materialProjects: () => call<string[]>("/assets/projects"),
+  references: (archived = false) => call<ReferenceCard[]>(`/references${archived ? "?archived=true" : ""}`),
+  updateReference: (id: string, body: { name?: string; note?: string; archived?: boolean }) =>
+    call<{ name: string; note: string; archived: boolean }>(`/references/${encodeURIComponent(id)}`, json("PATCH", body)),
+  benchmarks: () => call<Benchmark[]>("/references/benchmarks"),
+  reference: (id: string) => call<ReferenceDetail>(`/references/${encodeURIComponent(id)}`),
+  uploadReference: (form: FormData, onProgress?: (f: number) => void) =>
+    upload<{ ref_id: string; video: string; workflow_id: string }>("/references", form, onProgress),
+  reanalyzeReference: (id: string) => call<{ ref_id: string; workflow_id: string }>(`/references/${encodeURIComponent(id)}/analyze`, json("POST", {})),
+  compareReferences: (body: { ref_ids: string[]; title: string }) => call<Benchmark>("/references/compare", json("POST", body)),
   voices: () => call<Voice[]>("/voices"),
   voice: (id: string) => call<VoiceDetail>(v(id)),
   createVoice: (form: FormData, onProgress?: (f: number) => void) =>
@@ -201,5 +219,6 @@ export const api = {
   health: () => call<HealthReport>("/ops/health"),
   job: (id: string) => call<JobDetail>(`/jobs/${encodeURIComponent(id)}`),
   links: () => call<Links>("/links"),
+  services: () => call<ServicesReport>("/services"),
   activityUrl: (id: string) => `/api/campaigns/${encodeURIComponent(id)}/activity`,
 };

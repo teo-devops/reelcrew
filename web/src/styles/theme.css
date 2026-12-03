@@ -5,36 +5,39 @@
  *
  * Espaciado: base 4 px (--spacing). Los saltos usados: 1, 2, 3, 4, 6, 8, 12 unidades.
  *
- * Temas: claro (:root) y oscuro ([data-theme="dark"], abajo). Solo cambian los colores; cada pareja de
- * texto y fondo cumple WCAG AA (≥ 4,5:1) en los dos. El atributo lo pone app/layout.tsx antes de pintar,
- * según la elección guardada (Sistema / Claro / Oscuro) o el sistema operativo.
+ * Dirección: «sala de montaje». Oscuro por defecto como un editor de vídeo; el vídeo 9:16 es el protagonista
+ * y el único color de marca es el tally (naranja de luz de cámara) para la acción principal.
+ *
+ * Temas: claro (:root) y oscuro ([data-theme="dark"], abajo, el de por defecto). Solo cambian los colores;
+ * cada pareja de texto y fondo cumple WCAG AA (≥ 4,5:1) en los dos, medida. El atributo lo pone app/layout.tsx
+ * antes de pintar, según la elección guardada (Oscuro por defecto / Claro / Sistema).
  */
 :root {
   color-scheme: light;
 
-  /* Superficies y texto */
+  /* Superficies y texto · claro: mesa de luz fría */
   --color-surface: #ffffff;
-  --color-surface-muted: #f5f6f8;
-  --color-text: #15171a;
-  --color-text-muted: #5b6270;
-  --color-border: #dfe2e7;
-  --color-focus: #2f5fd0;
+  --color-surface-muted: #eef0f2;
+  --color-text: #121417;
+  --color-text-muted: #555c66;
+  --color-border: #d9dde2;
+  --color-focus: #b83c0a;
 
-  /* Acción principal y peligro */
-  --color-primary: #2f5fd0;
-  --color-primary-hover: #284fae;
+  /* Acción principal: el «tally» (la luz de cámara en directo). Es el único color de marca. */
+  --color-primary: #b83c0a;
+  --color-primary-hover: #9a3208;
   --color-on-primary: #ffffff;
-  --color-danger: #b42318;
-  --color-danger-surface: #fdecea;
+  --color-danger: #be123c;
+  --color-danger-surface: #fdecef;
   --color-on-danger: #ffffff;
 
   /* Estados de tarea (los 6 TaskStatus): fondo + texto, siempre en pareja */
-  --color-status-pending-bg: #eef0f3;
+  --color-status-pending-bg: #eceef1;
   --color-status-pending-fg: #3d4452;
   --color-status-running-bg: #e6efff;
   --color-status-running-fg: #1f4bb0;
-  --color-status-awaiting-bg: #fff3d6;
-  --color-status-awaiting-fg: #8a5a00;
+  --color-status-awaiting-bg: #fff1d1;
+  --color-status-awaiting-fg: #7a4f00;
   --color-status-done-bg: #e3f5e9;
   --color-status-done-fg: #1d6b3a;
   --color-status-failed-bg: #fdecea;
@@ -50,81 +53,87 @@
   --color-layer-gold-bg: #fbf1cf;
   --color-layer-gold-fg: #74560a;
 
-  /* Media: lienzos de audio y vídeo (espectrograma, forma de onda, mockups) y velo de visores */
-  --color-media: #0b0d12;
+  /* Media: el lienzo del vídeo (siempre negro, como un monitor), forma de onda y velo de visores */
+  --color-media: #050607;
   --color-on-media: #e8ebf0;
-  --color-waveform: #9aa6b8;
-  --color-waveform-played: #2f5fd0;
-  --color-scrim: rgb(10 12 16 / 0.85);
+  --color-waveform: #c4c9d0;
+  --color-waveform-played: #b83c0a;
+  --color-scrim: rgb(8 9 11 / 0.85);
   --color-on-scrim: #ffffff;
-  /* Safe zones de plataforma (zonas tapadas por la interfaz de la red) */
-  --color-safe-zone: rgb(180 35 24 / 0.28);
-  --color-safe-zone-line: #b42318;
+  /* Safe zones de plataforma (zonas tapadas por la interfaz de la red): color de aviso, no de marca */
+  --color-safe-zone: rgb(190 18 60 / 0.25);
+  --color-safe-zone-line: #be123c;
 
   /* Maquetación */
   --layout-max: 1280px;      /* ancho máximo del contenido */
   --layout-nav: 232px;       /* barra lateral de navegación */
   --layout-aside: 360px;     /* columna lateral (actividad en vivo) */
-  --layout-mockup: 300px;    /* ancho del marco de móvil del playground */
+  --layout-mockup: 300px;    /* ancho del marco de móvil (lienzo 9:16) */
 
-  /* Forma */
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  /* Forma: contenida en controles, más suave en paneles; el marco de móvil es el único muy redondeado */
+  --radius-sm: 4px;          /* badges, etiquetas */
+  --radius-md: 6px;          /* botones, campos */
+  --radius-lg: 10px;         /* tarjetas, paneles, diálogos */
+  --radius-xl: 18px;         /* marco de móvil */
 
-  /* Tipografía: roles de texto de la web */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  /* Tipografía: Archivo (interfaz y titulares, con eje de anchura) e IBM Plex Mono (timecode y cifras).
+     Autoalojadas en public/fonts (OFL), declaradas en globals.css. */
+  --font-sans: "Archivo", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-stretch-display: 82%;   /* titulares estrechos, como rotulación de claqueta */
   --text-caption: 0.75rem;   /* 12 px — metadatos, badges */
   --text-body: 0.875rem;     /* 14 px — texto, tablas, formularios */
-  --text-lead: 1rem;         /* 16 px — títulos de sección pequeños (h3) */
-  --text-section: 1.125rem;  /* 18 px — títulos de sección (h2) */
-  --text-title: 1.5rem;      /* 24 px — título de página (h1) */
-  --leading-tight: 1.25;
+  --text-lead: 1rem;         /* 16 px — títulos pequeños (h3) */
+  --text-section: 1.25rem;   /* 20 px — títulos de sección (h2) */
+  --text-title: 1.75rem;     /* 28 px — título de página (h1) */
+  --text-display: 2.5rem;    /* 40 px — una sola cifra o titular protagonista por página */
+  --leading-tight: 1.2;
   --leading-normal: 1.5;
 }
 
-/* Tema oscuro: mismos roles, colores propios (contraste comprobado por pareja, mínimo 5,3:1). */
-/* No se redefinen los de media (lienzos, velo, forma de onda): ya son oscuros o neutros en los dos temas. */
+/* Tema oscuro («sala de montaje», el de por defecto): grafito neutro, el vídeo manda.
+   Contraste por pareja ≥ 6:1 salvo el apagado sobre superficie elevada (6,3:1). El tally lleva texto oscuro
+   encima (6,8:1): el blanco sobre naranja no llega a 4,5. */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --color-surface: #15181d;
-  --color-surface-muted: #1c2027;
-  --color-text: #e7eaef;
-  --color-text-muted: #9aa3b2;
-  --color-border: #2c323c;
-  --color-focus: #7aa2ff;
+  --color-surface: #16181c;
+  --color-surface-muted: #0f1113;
+  --color-text: #ecedef;
+  --color-text-muted: #9ba1aa;
+  --color-border: #2a2e35;
+  --color-focus: #ffb38a;
 
-  /* En oscuro la acción principal es clara con texto oscuro (sirve igual como botón y como enlace) */
-  --color-primary: #7aa2ff;
-  --color-primary-hover: #9bb9ff;
-  --color-on-primary: #0b1020;
-  --color-danger: #f26d61;
-  --color-danger-surface: #3a1a18;
+  --color-primary: #ff6b2c;
+  --color-primary-hover: #ff8a55;
+  --color-on-primary: #1a0a02;
+  --color-danger: #ff6b8a;
+  --color-danger-surface: #3a1520;
   --color-on-danger: #1a0b0a;
 
-  --color-status-pending-bg: #262b33;
-  --color-status-pending-fg: #c3cad5;
-  --color-status-running-bg: #16264a;
-  --color-status-running-fg: #9dbcff;
-  --color-status-awaiting-bg: #3a2c0d;
+  --color-status-pending-bg: #23262c;
+  --color-status-pending-fg: #c3c8d0;
+  --color-status-running-bg: #142337;
+  --color-status-running-fg: #8fc1ff;
+  --color-status-awaiting-bg: #33280f;
   --color-status-awaiting-fg: #f2c66d;
-  --color-status-done-bg: #12301e;
+  --color-status-done-bg: #10291b;
   --color-status-done-fg: #7fd6a0;
-  --color-status-failed-bg: #3a1a18;
-  --color-status-failed-fg: #ff9b91;
-  --color-status-rejected-bg: #33172f;
+  --color-status-failed-bg: #3a1712;
+  --color-status-failed-fg: #ff9b8a;
+  --color-status-rejected-bg: #2f1630;
   --color-status-rejected-fg: #e7a3e1;
 
   --color-layer-bronze-bg: #3a2516;
   --color-layer-bronze-fg: #e6b48a;
-  --color-layer-silver-bg: #262b33;
+  --color-layer-silver-bg: #23262c;
   --color-layer-silver-fg: #c3cad5;
   --color-layer-gold-bg: #3a300f;
   --color-layer-gold-fg: #f0cf6a;
 
-  --color-waveform-played: #7aa2ff;
-  --color-safe-zone: rgb(242 109 97 / 0.3);
-  --color-safe-zone-line: #f26d61;
+  /* Forma de onda: lo reproducido se distingue también por luminancia (2,9:1), no solo por el tono */
+  --color-waveform: #4a4f57;
+  --color-waveform-played: #ff6b2c;
+  --color-safe-zone: rgb(255 107 138 / 0.25);
+  --color-safe-zone-line: #ff6b8a;
 }

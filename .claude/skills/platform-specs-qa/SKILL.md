@@ -10,8 +10,14 @@ python .claude/skills/platform-specs-qa/scripts/check_master.py master.mp4 tikto
 # entregable overlay_on_base: pasa también la base para comprobar que quedó intacta
 python .claude/skills/platform-specs-qa/scripts/check_master.py master.mp4 instagram_reels base.mp4
 ```
-Resolución · fps · duración · codec · loudness integrado · true peak · frames negros · bitrate mínimo
-(`min_bitrate_mbps`) · base intacta (si se pasa la base; los negros heredados de la base no cuentan).
+Resolución · fps (admitidos por la red y **nunca por encima de la fuente**: no se inventan fotogramas) ·
+duración · códec y `yuv420p` 8 bit · loudness integrado · true peak · frames negros · bitrate entre
+`min_bitrate_mbps` y `max_bitrate_mbps` · base intacta (si se pasa la base; los negros heredados no cuentan).
+Es la misma medida que el QA determinista de la plataforma (`studio.platforms.spec_check`): si el script falla,
+el QA automático también; no lo des por bueno "a ojo".
+
+Perfiles de entrega: Instagram se entrega en **2K (1440×2560) a los fps de la fuente** (`instagram_reels`) y
+hay una variante ligera 1080p30 (`instagram_reels_1080`); por qué, en `docs/SOCIAL-DELIVERY.md`.
 
 ## 2. Creativo
 - Hook en 0-3 s presente y coherente con el plan.

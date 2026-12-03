@@ -385,3 +385,53 @@ def test_provider_flags_come_from_config_not_keys():
     assert Settings(higgsfield_enabled=True).higgsfield_enabled          # sin claves en este pod
     assert Settings(higgsfield_api_key_id="a", higgsfield_api_key_secret="b").higgsfield_enabled   # compose
     assert not Settings().higgsfield_enabled and not Settings().runpod_enabled
+
+
+# ------------------------------------------------------------------ acabado sin NLE (ADR-0009)
+def test_finishing_without_resolve_runs_in_cluster(monkeypatch):
+    from studio.config import get_settings
+    from studio.platforms import queue_for_role
+    monkeypatch.setattr(get_settings(), "resolve_enabled", False)
+    assert choose_route("timeline.conform")["provider"] == "ffmpeg"
+    assert choose_route("render.master")["provider"] == "ffmpeg"
+    assert {queue_for_role(r) for r in ("colorist", "sound-designer", "finishing-editor")} == {"studio-agents"}
+    with pytest.raises(ValueError):
+        choose_route("timeline.conform", explicit="resolve")
+    monkeypatch.setattr(get_settings(), "resolve_enabled", True)
+    assert queue_for_role("colorist") == "resolve-edge"
+    # los jobs de Resolve van a su cola (resolve-jobs); resolve-edge queda para los agentes (ADR-0010)
+    assert choose_route("timeline.conform", explicit="resolve")["queue"] == "resolve-jobs"
+
+
+def test_litellm_is_its_own_provider_and_never_sends_the_anthropic_key(monkeypatch):
+    from studio import llm
+    from studio.config import Settings
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-real")
+    s = Settings(llm_provider="litellm", litellm_base_url="https://llm.example.com/", litellm_api_key="sk-proxy")
+    env = llm.llm_env(s)
+    assert env == {"ANTHROPIC_BASE_URL": "https://llm.example.com", "ANTHROPIC_AUTH_TOKEN": "sk-proxy",
+                   "ANTHROPIC_API_KEY": "sk-proxy"}
+    assert not [i for i in llm.check(s) if i.startswith("ERROR")]
+    assert any(i.startswith("ERROR") for i in llm.check(Settings(llm_provider="litellm")))
+    assert any("presupuesto" in i for i in llm.check(s.model_copy(update={"default_model": "mi-alias"})))
+    assert llm.llm_env(Settings(llm_provider="anthropic", litellm_api_key="sk-proxy")) == {}   # no se mezclan
+
+
+def test_subscription_uses_the_oauth_token_and_never_the_api_key(monkeypatch):
+    from studio import llm
+    from studio.agents.registry import get_role
+    from studio.agents.runtime import build_options
+    from studio.config import Settings
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-real")
+    env = llm.llm_env(Settings(llm_provider="subscription", claude_oauth_token="token-de-prueba"))
+    # La clave de API se vacía: Claude Code la usaría antes que el token y cobraría por API
+    assert env == {"CLAUDE_CODE_OAUTH_TOKEN": "token-de-prueba", "ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": ""}
+    assert any(i.startswith("ERROR") for i in llm.check(Settings(llm_provider="subscription")))
+    assert not llm.check(Settings(llm_provider="subscription", claude_oauth_token="t"))
+    # Las dos credenciales conviven: con anthropic el token no llega al agente
+    assert llm.llm_env(Settings(llm_provider="anthropic", claude_oauth_token="t")) == {}
+    s = get_settings()
+    monkeypatch.setattr(s, "llm_provider", "subscription")
+    monkeypatch.setattr(s, "claude_oauth_token", "token-de-prueba")
+    opts = build_options(get_role("colorist"), None).env
+    assert opts["CLAUDE_CODE_OAUTH_TOKEN"] == "token-de-prueba" and opts["ANTHROPIC_API_KEY"] == ""

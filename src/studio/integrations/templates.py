@@ -69,7 +69,8 @@ def list_templates() -> dict[str, dict[str, Any]]:
         for m in impls.values():
             for k, v in (m.get("params") or {}).items():
                 params.setdefault(k, {kk: vv for kk, vv in v.items() if kk != "target"})
-        out[name] = {"family": first.get("family", "image"), "description": first.get("description", ""),
+        out[name] = {"family": first.get("family", "image"), "label": first.get("label") or name,
+                     "description": first.get("description", ""),
                      "params": params, "implementations": sorted(impls),
                      "preferred_provider": preferred}
     return out

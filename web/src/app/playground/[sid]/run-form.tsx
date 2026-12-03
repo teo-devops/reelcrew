@@ -1,7 +1,8 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { FlaskConical } from "lucide-react";
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
@@ -12,7 +13,7 @@ import { Field, Input, Label, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
-import type { GenerationTemplate, PlaygroundRunRequest, TemplateParam, VoiceFunction } from "@/lib/types";
+import type { AssetRef, GenerationTemplate, PlaygroundRunRequest, TemplateParam, VoiceFunction } from "@/lib/types";
 import { VOICE_FUNCTIONS } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
@@ -22,6 +23,13 @@ const AUTO = "auto";
 const NONE = "none";
 const FUNCTION_LABEL: Record<VoiceFunction, string> = { hook: "Hook (gancho)", desarrollo: "Desarrollo", cierre: "Cierre / CTA" };
 const LONG_TEXT = new Set(["prompt", "negative", "negative_prompt"]);
+const OTHER = "__other";
+/** Cola de la GPU propia por capacidad: si no tiene worker, el job espera (lo mide el diagnóstico de Salud). */
+const OWN_QUEUE: Record<string, string> = {
+  "gen.image": "comfy-image",
+  "gen.video": "comfy-video",
+  "gen.voice": "comfy-voice",
+};
 
 /** "42, 7" -> [42, 7]; null si alguna no es un entero ≥ 0. */
 function parseSeeds(text: string): number[] | null {
@@ -68,7 +76,102 @@ function useProviders(capability: string) {
       disabled: !p.available,
     })),
   ];
-  return { options, isPaid: (id: string) => Boolean(providers[id]?.paid) };
+  const health = useApi(api.health, [], {
+    key: "ops:health",
+    refetchOnFocus: false,
+  });
+  const worker = health.data?.checks.find((c) => c.id === `workers.${OWN_QUEUE[capability]}`);
+  // Sin worker = ninguno vivo (misma cuenta que Salud; un aviso por cola atascada no significa que falte)
+  const hint =
+    worker?.detail.live_workers === 0
+      ? "Ahora no hay ningún worker en la GPU propia: el job esperará en cola hasta que arranque (mira «Primeros pasos»)."
+      : "Por defecto se genera en la GPU propia.";
+  return {
+    options,
+    hint,
+    isPaid: (id: string) => Boolean(providers[id]?.paid),
+  };
+}
+
+/** Qué tipo de fichero espera un parámetro de entrada, por su nombre (input_image, source_audio…). */
+function wantedKind(param: string): string {
+  return ["image", "audio", "video"].find((k) => param.includes(k)) ?? "";
+}
+const KIND_WORD: Record<string, string> = {
+  image: "imágenes",
+  audio: "audios",
+  video: "vídeos",
+};
+
+/** Entrada de una plantilla: del material subido, la salida de un run («Usar como entrada») u otra ruta. */
+function InputPicker({
+  param,
+  label,
+  value,
+  error,
+  chosen,
+  onChange,
+}: {
+  param: string;
+  label: string;
+  value: string;
+  error?: string;
+  chosen?: AssetRef;
+  onChange: (v: string) => void;
+}) {
+  const assets = useApi(() => api.assets("bronze/"), [], {
+    key: "assets",
+    refetchOnFocus: false,
+  });
+  const want = wantedKind(param);
+  const material = (assets.data ?? []).filter((a) => !want || a.kind === want);
+  const options = [
+    ...(chosen
+      ? [
+          {
+            value: chosen.path,
+            label: `Salida de un run · ${chosen.path.split("/").pop()}`,
+          },
+        ]
+      : []),
+    ...material.map((a) => ({ value: a.path, label: a.path })),
+    { value: OTHER, label: "Otra ruta del lago…" },
+  ];
+  const known = options.some((o) => o.value === value && o.value !== OTHER);
+  const [other, setOther] = useState(Boolean(value) && !known);
+  useEffect(() => {
+    if (known) setOther(false); // llega una entrada de fuera («Usar como entrada») que está en la lista
+  }, [known, value]);
+  const hint = assets.error
+    ? "No se pudo leer el material: escribe la ruta con «Otra ruta del lago…»."
+    : !material.length && !chosen
+      ? `No hay ${KIND_WORD[want] ?? "ficheros"} en tu material: súbelos en Material o usa «Usar como entrada» en una salida.`
+      : "De tu material o de una salida de este playground.";
+  return (
+    <div className="flex flex-col gap-4 md:col-span-2">
+      <Field label={label} hint={hint} error={other ? undefined : error}>
+        {(a) => (
+          <Select
+            {...a}
+            value={other ? OTHER : known ? value : ""}
+            placeholder={assets.loading && !assets.data ? "Cargando material…" : "Elige un fichero"}
+            onValueChange={(v) => {
+              setOther(v === OTHER);
+              onChange(v === OTHER ? "" : v);
+            }}
+            options={options}
+          />
+        )}
+      </Field>
+      {other && (
+        <Field label="Ruta del lago" hint="silver/… o bronze/…" error={error}>
+          {(a) => (
+            <Input {...a} value={value} onChange={(e) => onChange(e.target.value)} className="font-mono" autoComplete="off" />
+          )}
+        </Field>
+      )}
+    </div>
+  );
 }
 
 function PaidConfirm({ checked, onChange, provider }: { checked: boolean; onChange: (v: boolean) => void; provider: string }) {
@@ -92,10 +195,12 @@ function PaidConfirm({ checked, onChange, provider }: { checked: boolean; onChan
 function TemplateForm({
   name,
   template,
+  input,
   onLaunch,
 }: {
   name: string;
   template: GenerationTemplate;
+  input?: AssetRef;
   onLaunch: (body: PlaygroundRunRequest) => Promise<void>;
 }) {
   const who = useWho();
@@ -105,7 +210,7 @@ function TemplateForm({
   const schema = useMemo(() => schemaFor(template), [template]);
   type Values = z.infer<typeof schema>;
   const entries = Object.entries(template.params).filter(([k]) => k !== "seed");
-  const { register, control, handleSubmit, watch, formState } = useForm<Values>({
+  const { register, control, handleSubmit, watch, setValue, formState } = useForm<Values>({
     resolver: zodResolver(schema),
     mode: "onChange",
     defaultValues: {
@@ -121,6 +226,14 @@ function TemplateForm({
   const provider = watch("provider");
   const paid = provider !== AUTO && providers.isPaid(provider);
   const confirmed = watch("confirm_paid");
+  // «Usar como entrada»: la salida elegida en un run va a la primera entrada de la plantilla
+  const firstInput = entries.find(([, p]) => p.type === "input")?.[0];
+  useEffect(() => {
+    if (input && firstInput)
+      setValue(`params.${firstInput}` as const, input.path, {
+        shouldValidate: true,
+      });
+  }, [input, firstInput, setValue]);
   const seedCount = parseSeeds(watch("seeds"))?.length ?? 0;
 
   const onSubmit = handleSubmit(async (v) => {
@@ -157,10 +270,25 @@ function TemplateForm({
       <div className="grid gap-6 md:grid-cols-2">
         {entries.map(([k, p]) => {
           const label = p.required ? k : `${k} (opcional)`;
-          const hint =
-            p.type === "input"
-              ? "Ruta del lago (silver/… o bronze/…) del fichero de entrada."
-              : (p.description ?? (p.default != null ? `Por defecto ${String(p.default)}.` : undefined));
+          if (p.type === "input")
+            return (
+              <Controller
+                key={k}
+                control={control}
+                name={`params.${k}` as const}
+                render={({ field }) => (
+                  <InputPicker
+                    param={k}
+                    label={label}
+                    value={String(field.value ?? "")}
+                    onChange={field.onChange}
+                    chosen={input}
+                    error={(err.params as Record<string, { message?: string }> | undefined)?.[k]?.message}
+                  />
+                )}
+              />
+            );
+          const hint = p.description ?? (p.default != null ? `Por defecto ${String(p.default)}.` : undefined);
           const error = (err.params as Record<string, { message?: string }> | undefined)?.[k]?.message;
           return (
             <Field key={k} label={label} hint={hint} error={error} className={LONG_TEXT.has(k) ? "md:col-span-2" : undefined}>
@@ -172,7 +300,7 @@ function TemplateForm({
                     {...a}
                     {...register(`params.${k}` as const)}
                     inputMode={isNumeric(p) ? "decimal" : undefined}
-                    className={p.type === "input" || isNumeric(p) ? "font-mono" : undefined}
+                    className={isNumeric(p) ? "font-mono" : undefined}
                     autoComplete="off"
                   />
                 )
@@ -206,7 +334,7 @@ function TemplateForm({
           control={control}
           name="provider"
           render={({ field }) => (
-            <Field label="Proveedor" hint="Por defecto se genera en la GPU propia.">
+            <Field label="Proveedor" hint={providers.hint}>
               {(a) => <Select {...a} value={field.value} onValueChange={field.onChange} options={providers.options} />}
             </Field>
           )}
@@ -241,22 +369,43 @@ function TemplateForm({
   );
 }
 
-function TemplateTab({ family, onLaunch }: { family: "image" | "video"; onLaunch: (b: PlaygroundRunRequest) => Promise<void> }) {
+function TemplateTab({
+  family,
+  input,
+  onLaunch,
+}: {
+  family: "image" | "video";
+  input?: AssetRef;
+  onLaunch: (b: PlaygroundRunRequest) => Promise<void>;
+}) {
   const { data, error, loading, retry } = useApi(api.templates, [], { key: "templates", refetchOnFocus: false });
   const list = Object.entries(data?.generation ?? {}).filter(([, t]) => t.family === family);
   const [chosen, setChosen] = useState<string>();
-  const name = chosen ?? list[0]?.[0];
+  useEffect(() => {
+    if (input) setChosen(undefined); // una entrada nueva vuelve a la plantilla que la acepta
+  }, [input]);
+  // Con una entrada elegida («Usar como entrada»), la primera plantilla que acepta una
+  const withInput = list.find(([, t]) => Object.values(t.params).some((p) => p.type === "input"))?.[0];
+  const name = chosen ?? (input && withInput) ?? list[0]?.[0];
   if (loading && !data) return <LoadingState rows={2} />;
   if (error && !data) return <ErrorState title="No se pudieron leer las plantillas" message={error.message} onRetry={retry} />;
   if (!list.length || !name)
-    return <EmptyState message={`No hay plantillas aprobadas de ${family === "image" ? "imagen" : "vídeo"}. Se dan de alta en Plantillas.`} />;
+    return (
+      <EmptyState
+        message={`No hay plantillas aprobadas de ${family === "image" ? "imagen" : "vídeo"}. Las añade el equipo técnico; «Primeros pasos» te dice qué falta.`}
+      >
+        <Button asChild variant="secondary">
+          <Link href="/start">Primeros pasos</Link>
+        </Button>
+      </EmptyState>
+    );
   return (
     <div className="flex flex-col gap-6">
       <Field label="Plantilla aprobada" hint="Solo se exponen los parámetros que el equipo aprobó.">
-        {(a) => <Select {...a} value={name} onValueChange={setChosen} options={list.map(([n]) => ({ value: n, label: n }))} />}
+        {(a) => <Select {...a} value={name} onValueChange={setChosen} options={list.map(([n, t]) => ({ value: n, label: t.label && t.label !== n ? `${t.label} (${n})` : n }))} />}
       </Field>
       {/* key: cada plantilla tiene su propio formulario y esquema */}
-      <TemplateForm key={name} name={name} template={data!.generation[name]} onLaunch={onLaunch} />
+      <TemplateForm key={name} name={name} template={data!.generation[name]} input={input} onLaunch={onLaunch} />
     </div>
   );
 }
@@ -360,7 +509,7 @@ function VoiceTab({ onLaunch }: { onLaunch: (b: PlaygroundRunRequest) => Promise
           control={control}
           name="provider"
           render={({ field }) => (
-            <Field label="Proveedor" hint="Por defecto se genera en la GPU propia.">
+            <Field label="Proveedor" hint={providers.hint}>
               {(a) => <Select {...a} value={field.value} onValueChange={field.onChange} options={providers.options} />}
             </Field>
           )}
@@ -394,20 +543,24 @@ function VoiceTab({ onLaunch }: { onLaunch: (b: PlaygroundRunRequest) => Promise
   );
 }
 
-/** Formulario de un run nuevo: una pestaña por capacidad. */
-export function RunForm({ onLaunch }: { onLaunch: (b: PlaygroundRunRequest) => Promise<void> }) {
+/** Formulario de un run nuevo: una pestaña por capacidad. `input` = salida elegida con «Usar como entrada». */
+export function RunForm({ onLaunch, input }: { onLaunch: (b: PlaygroundRunRequest) => Promise<void>; input?: AssetRef }) {
+  const [tab, setTab] = useState("image");
+  useEffect(() => {
+    if (input) setTab("video"); // imagen -> vídeo: el caso para el que se elige una entrada
+  }, [input]);
   return (
-    <Tabs defaultValue="image">
+    <Tabs value={tab} onValueChange={setTab}>
       <TabsList aria-label="Capacidad">
         <TabsTrigger value="image">Imagen</TabsTrigger>
         <TabsTrigger value="video">Vídeo</TabsTrigger>
         <TabsTrigger value="voice">Voz</TabsTrigger>
       </TabsList>
       <TabsContent value="image">
-        <TemplateTab family="image" onLaunch={onLaunch} />
+        <TemplateTab family="image" input={input} onLaunch={onLaunch} />
       </TabsContent>
       <TabsContent value="video">
-        <TemplateTab family="video" onLaunch={onLaunch} />
+        <TemplateTab family="video" input={input} onLaunch={onLaunch} />
       </TabsContent>
       <TabsContent value="voice">
         <VoiceTab onLaunch={onLaunch} />

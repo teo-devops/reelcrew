@@ -14,4 +14,4 @@ description: Diseño de miniaturas de YouTube y portadas de Reels/TikTok - compo
 1. Extrae 5 frames candidatos del master (picos de emoción/acción) o genera un fondo con la capacidad `gen.image`.
 2. Compón: sujeto en tercio, texto en el lado opuesto, color de marca como acento.
 3. Exporta: YouTube 1280x720 < 2 MB · Reels/TikTok 1080x1920.
-4. Sube a `silver/{campaign}/{deliverable}/thumb_v{n}.png`.
+4. Sube a `silver/{campaign}/{video_id}/{deliverable}/thumb_v{n}.png`.

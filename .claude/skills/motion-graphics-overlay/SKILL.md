@@ -30,7 +30,7 @@ El entregable es un overlay con canal alfa en silver + su `cues_v{n}.json`; el m
 - Los estados cambian de color, no de sitio (pregunta = acento cálido, correcto = verde, error = rojo).
 - Prohibido: shakes, giros, zooms > 6 %, mover el vídeo base.
 
-## 3. Zonas protegidas (1080×1920)
+## 3. Zonas protegidas (referencia 1080×1920; se escalan a la resolución de entrega)
 - **Cara**: franja `face_zone` de la plantilla (por defecto y 545-1345): ningún elemento la cruza.
 - **UI de la plataforma**: `platform_spec.safe_zone` (top/bottom/right px).
 - **Subtítulos**: franja de subtítulos de la base (≈ y 1380-1560). Si la base trae subtítulos quemados,
@@ -47,5 +47,12 @@ las marcas mencionadas aparecen como texto en chips.
 ## 5. Verificación antes del render final
 - Hoja de contacto con un fotograma por cue importante: nada toca cara, UI ni subtítulos; todo legible
   a tamaño móvil; cada estado aparece en su palabra.
-- Overlay: misma duración que la base ± 0,1 s, 1080×1920, fps de la plataforma, con alfa.
+- Overlay: misma duración que la base ± 0,1 s, a la resolución de entrega de la plataforma (diseñado en la
+  referencia 1080×1920), a los fps del master (los de la fuente), con alfa.
 - Reporta en `summary`: plantilla y versión, cues con su palabra y segundo, rutas de overlay y hoja.
+
+## Desde la transcripción (ADR-0011)
+Antes de planificar: transcripción del conform y `capabilities.analyze_transcript` (semantics.json). Con ella,
+`plan_overlay` colorea los términos por clase, escribe los nombres en su grafía canónica y lleva los capítulos.
+Para subtítulo palabra a palabra con pastillas por capítulo, motor `ass` (skill `tool-ass`). Si el vídeo trae un
+.ass/.srt hecho fuera (`overlay_assets`), no lo dupliques: revísalo con `lint_overlay` y quémalo como overlay.

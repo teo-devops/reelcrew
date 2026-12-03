@@ -98,8 +98,18 @@ class MediaStore:
         except self._s3.exceptions.ClientError:
             return False
 
+    def branch_exists(self, branch: str) -> bool:
+        return self._api.get(f"/repositories/{self.s.lakefs_repo}/branches/{branch}").status_code == 200
+
     def list(self, prefix: str, branch: str, limit: int = 1000) -> list[str]:
-        resp = self._s3.list_objects_v2(Bucket=self.s.lakefs_repo, Prefix=f"{branch}/{prefix}", MaxKeys=limit)
+        """Rutas bajo `prefix` en `branch`. Una rama que aún no existe (p. ej. el playground de alguien que nunca lo
+        ha usado) está vacía, no es un error: el lago la rechaza con 400 y aquí se devuelve []."""
+        try:
+            resp = self._s3.list_objects_v2(Bucket=self.s.lakefs_repo, Prefix=f"{branch}/{prefix}", MaxKeys=limit)
+        except self._s3.exceptions.ClientError:
+            if not self.branch_exists(branch):
+                return []
+            raise
         return [o["Key"].split("/", 1)[1] for o in resp.get("Contents", [])]
 
     def presigned_url(self, ref: AssetRef, expires_s: int = 3600) -> str:

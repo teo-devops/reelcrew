@@ -126,6 +126,24 @@ def test_llm_auth_checks_key_without_leaking_it(monkeypatch, code, status):
     assert c.status == status and "secreta" not in c.model_dump_json()
 
 
+@pytest.mark.parametrize(("code", "status"), [(200, "ok"), (401, "fail")])
+def test_subscription_auth_checks_token_without_leaking_it(monkeypatch, code, status):
+    from studio.config import Settings
+
+    async def fake_http(url, **kw):
+        assert kw["headers"]["authorization"] == "Bearer token-de-prueba-secreto"
+        assert "x-api-key" not in kw["headers"]
+        return _Resp(code)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-otra")
+    monkeypatch.setattr(checks, "_http", fake_http)
+    s = Settings(llm_provider="subscription", claude_oauth_token="token-de-prueba-secreto")
+    [c] = asyncio.run(checks.check_llm_auth(s))
+    assert c.status == status and "secreto" not in c.model_dump_json()
+    [cfg] = checks.check_llm(s)
+    assert cfg.status == "ok" and "secreto" not in cfg.model_dump_json()
+
+
 def test_llm_auth_skipped_without_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     [c] = asyncio.run(checks.check_llm_auth(get_settings()))
@@ -219,3 +237,33 @@ def test_live_workers_ignores_dead_pods():
         "activity": {"pollers": [{"identity": "1@nuevo", "last_access": iso(2)}]},
     }
     assert live_workers(d, now) == 1
+
+
+def test_litellm_auth_checks_proxy_and_models(monkeypatch):
+    from studio.config import Settings
+    s = Settings(llm_provider="litellm", litellm_base_url="https://llm.example.com", litellm_api_key="sk-proxy",
+                 default_model="claude-sonnet-5-5", planning_model="claude-opus-5-5")
+    seen = {}
+
+    class R:
+        def __init__(self, code, ids):
+            self.status_code, self._ids = code, ids
+
+        def json(self):
+            return {"data": [{"id": i} for i in self._ids]}
+
+    def fake(code, ids):
+        async def _f(url, **kw):
+            seen.update(url=url, auth=kw["headers"]["Authorization"])
+            return R(code, ids)
+        return _f
+
+    monkeypatch.setattr(checks, "_http", fake(200, ["claude-sonnet-5-5", "claude-opus-5-5"]))
+    [c] = asyncio.run(checks.check_llm_auth(s))
+    assert c.status == "ok" and seen == {"url": "https://llm.example.com/v1/models", "auth": "Bearer sk-proxy"}
+    monkeypatch.setattr(checks, "_http", fake(200, ["claude-sonnet-5-5"]))
+    [c] = asyncio.run(checks.check_llm_auth(s))
+    assert c.status == "fail" and "claude-opus-5-5" in c.summary
+    monkeypatch.setattr(checks, "_http", fake(401, []))
+    [c] = asyncio.run(checks.check_llm_auth(s))
+    assert c.status == "fail" and "sk-proxy" not in c.model_dump_json()

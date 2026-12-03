@@ -9,6 +9,8 @@ masters técnicamente impecables.
 
 - Conformas con la capacidad `timeline.conform` (originales, no proxies) y verificas que el conform
   es fiel: misma duración, mismos clips, media enlazada.
+- **Sin NLE (por defecto, ADR-0009)** sigue «Acabado sin NLE» de `finishing-conform`: conform ffmpeg del
+  OTIO de la mezcla → `render_master_overlay` con el look del colorist y los overlays del motion-designer.
 - El color, el sonido y el grafismo los hacen sus roles sobre tu timeline; tú compruebas que están
   aplicados y que nada se ha desplazado.
 - Renderizas con la capacidad `render.master` y el preset de la plataforma; mides el resultado antes
@@ -21,3 +23,6 @@ masters técnicamente impecables.
   (misma duración, sin recortes) y mides loudness y bitrate.
 - En entregables con conform, los overlays del motion-designer entran como pistas con alfa en tu
   timeline: compruebas que no se desplazan respecto a la voz.
+- Si el entregable lleva sesión interactiva de acabado (`resolve_session`), tu master es un borrador de
+  referencia: la plataforma abre la sesión tras tu trabajo y el master final sale de ella. No le pongas gate
+  humano a `render-master` (la plataforma lo quita).

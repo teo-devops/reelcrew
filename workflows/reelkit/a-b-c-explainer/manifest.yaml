@@ -4,14 +4,16 @@ description: "Explainer A → B → C: gancho con tres nodos, un panel por conce
 params:
   hook:       {type: object, required: true, description: "series (texto pequeño) + nodes [[ETIQUETA, cue] x3]"}
   blocks:     {type: array, required: true,
-               description: "[{key: b1|b2|b3, label (contador), start: {word, after}, title, subtitle?, points: [{text, cue, tone?: tech|local|ok|error}]}]"}
+               description: "[{key: b1|b2|b3, label (nombre corto junto al contador 1/3, p.ej. LLM; no repitas el número), start: {word, after}, title, subtitle?, points: [{text, cue, tone?: tech|local|ok|error}]}]"}
   cues:       {type: object, required: true, description: "nombre -> {word, after?, offset?} | {at: close, offset}"}
   close_card: {type: object, required: true, description: "title, items [[ETIQUETA, VALOR] x3], cta [GUARDAR, SEGUIR]"}
   glossary:   {type: object, description: "fixes / seq_fixes / cond_fixes"}
   keywords:   {type: array, description: "términos técnicos (no se parten en subtítulos)"}
   colombian:  {type: array, description: "expresiones locales"}
   overlay:    {type: object, description: "k (escala, 0.62), top (px, 182)"}
-  brand:      {type: string, description: "config/brand/<marca>.yaml"}
+  brand:      {type: string, description: "id del brand kit, p.ej. colombianizando (o colombianizando@N para una versión publicada)"}
+  cuts:       {type: array, description: "segundos de cada corte del montaje (timeline): un golpe de subtítulo nunca cruza un corte"}
+  captions:   {type: object, description: "burn: true quema los subtítulos (golpes del plan) en la franja subtitle_band del kit; solo si la base NO trae subtítulos quemados. size (px, 64), band [y0, y1]"}
 defaults:
   brand: colombianizando
   close_after_last_word: 0.05

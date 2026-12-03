@@ -10,7 +10,8 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     // suppressHydrationWarning: THEME_SCRIPT pone data-theme antes de que React hidrate
-    <html lang="es" suppressHydrationWarning>
+    // data-theme="dark" de partida: el tema por defecto, también sin JS o sin almacenamiento
+    <html lang="es" data-theme="dark" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>

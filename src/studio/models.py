@@ -54,6 +54,31 @@ class AssetRef(BaseModel):
 
 
 # ---------------------------------------------------------------- Brief / Plan
+class VideoTreatments(BaseModel):
+    """Qué pide la persona que se haga con un vídeo (ADR-0009). Lo marcado es obligatorio para el plan;
+    lo no marcado (False / "auto") lo decide la dirección creativa."""
+
+    # auto: lo decide la IA · new_edit: montaje nuevo con cortes · keep_edit: se mantiene el montaje subido
+    # y se trabaja encima (grafismo como capa, la base no se toca)
+    edit: Literal["auto", "new_edit", "keep_edit"] = "auto"
+    captions: bool = False          # subtítulos
+    motion: bool = False            # gráficos y animaciones
+    voiceover: bool = False         # voz en off generada
+    genai: bool = False             # planos generados con IA
+    images: bool = False            # imágenes y portada
+    grade_mix: bool = False         # color y sonido
+    # Sesión interactiva en DaVinci Resolve (ADR-0010): antes del QA, la persona ajusta color y mezcla en la
+    # NLE con un agente y el master sale de ahí. Solo con montaje nuevo y si la instalación la habilita.
+    resolve_session: bool = False
+    # Cuánto se transforma: light = pulir lo que hay · medium = equilibrio · full = rehacer a fondo
+    intensity: Literal["light", "medium", "full"] = "medium"
+
+    def requested(self) -> list[str]:
+        """Lo pedido explícitamente, para prompts y para la web."""
+        names = ("captions", "motion", "voiceover", "genai", "images", "grade_mix", "resolve_session")
+        return ([self.edit] if self.edit != "auto" else []) + [n for n in names if getattr(self, n)]
+
+
 class VideoTopic(BaseModel):
     """Un vídeo de la campaña con su temática (p.ej. un episodio de vlog). Se publica en varias plataformas."""
 
@@ -66,6 +91,15 @@ class VideoTopic(BaseModel):
     # Idioma del vídeo (locución, copy y subtítulos) y su voz. Vacíos => los de la campaña (ADR-0008).
     language: Literal["es", "en"] | None = None
     voice_id: str = Field(default="", pattern=r"^$|^[a-z0-9][a-z0-9-]{1,47}$")
+    treatments: VideoTreatments = Field(default_factory=VideoTreatments)
+    # Estilo de referencia (ADR-0012): id de una referencia analizada (Biblioteca → Referencias). Vacío = el del brief
+    style_reference: str = Field(default="", pattern=r"^$|^[a-z0-9][a-z0-9-]{1,63}$")
+
+    @model_validator(mode="after")
+    def _keep_edit_needs_material(self) -> VideoTopic:
+        if self.treatments.edit == "keep_edit" and not any(a.kind == "video" for a in self.source_assets):
+            raise ValueError(f"«Mantener mi montaje» en el vídeo '{self.title}' necesita un vídeo subido como material")
+        return self
 
 
 class Brief(BaseModel):
@@ -77,6 +111,11 @@ class Brief(BaseModel):
     source_assets: list[AssetRef] = Field(default_factory=list)
     brand: str = "default"                         # id del brand kit (web → Marca); "default" = sin kit propio
     brand_version: int = Field(default=0, ge=0)     # versión fijada del kit; 0 = la última al lanzar la campaña
+    # Nombres propios, productos y jerga de ESTA campaña (los de la marca ya están en su kit): ayudan a la
+    # transcripción y fijan cómo se escriben en subtítulos y rótulos (ADR-0011).
+    vocabulary: list[str] = Field(default_factory=list)
+    # Estilo de referencia para toda la campaña (ADR-0012); cada vídeo puede llevar el suyo
+    style_reference: str = Field(default="", pattern=r"^$|^[a-z0-9][a-z0-9-]{1,63}$")
     tone: str = ""
     deadline: datetime | None = None
     constraints: list[str] = Field(default_factory=list)
@@ -104,11 +143,12 @@ class Brief(BaseModel):
         if self.videos:
             return [v.model_copy(update={"platforms": v.platforms or list(self.platforms),
                                          "language": v.language or self.language,
-                                         "voice_id": v.voice_id or self.voice_id})
+                                         "voice_id": v.voice_id or self.voice_id,
+                                         "style_reference": v.style_reference or self.style_reference})
                     for v in self.videos]
         return [VideoTopic(id=f"vid_{self.id.removeprefix('brf_')}", title=self.title, topic=self.objective,
                            source_assets=list(self.source_assets), platforms=list(self.platforms),
-                           language=self.language, voice_id=self.voice_id)]
+                           language=self.language, voice_id=self.voice_id, style_reference=self.style_reference)]
 
     def all_source_assets(self) -> list[AssetRef]:
         """Material de la campaña y de todos sus vídeos, sin duplicados (por ruta)."""
@@ -130,10 +170,18 @@ class DeliverableSpec(BaseModel):
     needs_genai: bool = False
     needs_voiceover: bool = False                   # lleva voz en off generada (rol voice-artist)
     needs_motion: bool = False
+    needs_captions: bool = False                    # subtítulos (quemados o SRT según la plataforma)
+    needs_thumbnail: bool = False                   # portada / miniatura
+    needs_grade_mix: bool = False                   # color y mezcla de sonido (full_edit)
+    resolve_session: bool = False                   # sesión interactiva en Resolve antes del QA (ADR-0010)
+    intensity: Literal["light", "medium", "full"] = "medium"
     # full_edit: montaje desde material (OTIO -> conform -> master). overlay_on_base: la base ya llega
     # montada (p.ej. con subtítulos quemados): grafismo como capa + master sin NLE, la base no se toca.
     edit_mode: Literal["full_edit", "overlay_on_base"] = "full_edit"
     base_asset: str = ""                            # ruta lakeFS de la base montada (overlay_on_base)
+    # Grafismo o subtítulos hechos fuera (.ass/.srt subidos con el vídeo, ADR-0011): capa obligatoria del master
+    overlay_assets: list[str] = Field(default_factory=list)
+    style_reference: str = ""                       # estilo de referencia del vídeo (ADR-0012)
     notes: str = ""
 
 
@@ -192,10 +240,116 @@ class TaskResult(BaseModel):
     session_id: str | None = None
 
 
+class PackageInput(BaseModel):
+    """Entrada del paquete de publicación (activity package_deliverable, cola studio-media)."""
+    campaign_id: str
+    branch: str
+    deliverable: DeliverableSpec
+    results: list[TaskResult]
+    include_optional: bool = False      # variantes opcionales (p. ej. el archivo 4K)
+
+
+# Iconos que los motores de grafismo saben pintar (pastillas de capítulo): vocabulario cerrado
+CHAPTER_ICONS = ("none", "rack", "server", "chip", "fan", "heat", "check", "warning", "users", "tools", "book",
+                 "plug", "box", "star", "money", "clock", "idea", "arrow")
+
+
+class Chapter(BaseModel):
+    start: float
+    end: float
+    headline: str                       # ≤ 4 palabras: es el rótulo de la pastilla
+    detail: str = ""                    # subtítulo de la pastilla (opcional, ≤ 5 palabras)
+    icon: str = "none"                  # de CHAPTER_ICONS
+
+
+class Term(BaseModel):
+    text: str                           # tal como se dice (aparece en la transcripción)
+    cls: Literal["tech", "slang", "emphasis", "negative", "positive"]
+    canonical: str = ""                 # cómo se escribe (vacío = text)
+
+
+class Entity(BaseModel):
+    canonical: str                      # «Home lab», «Raspberry Pi», «TECMOJO»
+    variants: list[str] = Field(default_factory=list)   # como lo transcribió Whisper («homelab», «raspberri»)
+
+
+class HookCandidate(BaseModel):
+    sentence_id: str
+    why: str
+
+
+class SpokenCTA(BaseModel):
+    text: str
+    start: float = 0.0
+
+
+class TranscriptSemantics(BaseModel):
+    """Lo que dice un vídeo, estructurado una vez y usado por todos (ADR-0011): capítulos para las pastillas,
+    términos por clase para colorear subtítulos, grafía canónica, ganchos y el CTA hablado."""
+    summary: str = ""                   # una frase
+    chapters: list[Chapter] = Field(default_factory=list)
+    terms: list[Term] = Field(default_factory=list)
+    entities: list[Entity] = Field(default_factory=list)
+    hook_candidates: list[HookCandidate] = Field(default_factory=list)
+    cta: SpokenCTA | None = None
+
+
+class GraphicElement(BaseModel):
+    kind: Literal["pill", "lower_third", "title_card", "arrow", "callout", "emoji", "sticker", "progress_bar",
+                  "icon", "frame", "logo", "counter", "other"]
+    description: str
+    position: Literal["top", "middle", "bottom", "left", "right", "full", "varies"] = "varies"
+    frequency: Literal["rare", "regular", "constant"] = "regular"
+
+
+class StyleProfile(BaseModel):
+    """Lectura de diseño de un vídeo (ADR-0012). SOLO lo cualitativo: las cifras (ritmo, banda y tamaño del
+    subtítulo, colores, transiciones, zooms, WPM…) vienen de las medidas y aquí no tienen campo, para que el
+    modelo no pueda contradecirlas."""
+    summary: str                                   # 2-3 frases: qué estilo es
+    tone: str                                      # «didáctico cercano», «hype», «documental»…
+    energy: Literal["low", "medium", "high"]
+    visual_references: list[str] = Field(default_factory=list)
+    graphic_elements: list[GraphicElement] = Field(default_factory=list)
+    font_class: Literal["sans_bold", "sans_regular", "condensed", "serif", "display", "handwritten", "mono",
+                        "mixed"] = "sans_bold"
+    caption_animation: Literal["none", "pop", "fade", "typewriter", "bounce", "karaoke", "slide", "other"] = "none"
+    caption_highlight: str = ""                    # regla de resaltado: «palabra clave en verde», «palabra activa»…
+    caption_background: Literal["none", "box", "outline", "shadow", "mixed"] = "outline"
+    transitions_notes: str = ""
+    hook_pattern: str = ""                         # qué pasa en los 3 primeros segundos y por qué funciona
+    structure: list[str] = Field(default_factory=list)      # beats en orden
+    moves_to_steal: list[str] = Field(default_factory=list)  # lo concreto que conviene copiar
+    avoid: list[str] = Field(default_factory=list)            # lo que no conviene copiar (o no encaja con la marca)
+
+
+class ResolveSession(BaseModel):
+    """Lo que preparó la estación: dónde está la sesión y con qué se rehace el master."""
+    project: str
+    timeline: str
+    width: int
+    height: int
+    fps: float
+    overlays: list[dict] = Field(default_factory=list)    # [{path, start}] de la receta del master ffmpeg
+    master_path: str = ""          # el master del entregable al que sustituye (para versionar el siguiente)
+    notes: list[str] = Field(default_factory=list)        # lo que no se pudo trasladar (p. ej. `selective`)
+
+
+class ResolveSessionInput(BaseModel):
+    """Entrada de las activities de la sesión en Resolve (cola resolve-jobs, ADR-0010)."""
+    campaign_id: str
+    branch: str
+    deliverable: DeliverableSpec
+    results: list[TaskResult]
+    revision: int = 1
+    session: ResolveSession | None = None      # la que preparó la estación (para renderizarla)
+
+
 class QACheck(BaseModel):
     name: str
     passed: bool
     detail: str = ""
+    items: list[str] = Field(default_factory=list)      # hallazgos uno a uno (p. ej. desvíos de style_match)
 
 
 class QAReport(BaseModel):
@@ -213,6 +367,7 @@ class GateKind(StrEnum):
     FINAL_REVIEW = "final-review"
     TASK_FAILED = "task-failed"     # una tarea falló: reintentar, saltar o abortar el entregable
     BUDGET = "budget"               # el entregable agotó su parte del presupuesto: ampliar o parar
+    RESOLVE_SESSION = "resolve-session"   # la persona termina el acabado en Resolve (o sigue sin Resolve)
 
 
 class GateInfo(BaseModel):

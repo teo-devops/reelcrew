@@ -10,7 +10,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from studio.medallion import can_write, media
+from studio.medallion import can_write
 from studio.medallion.layers import layer_of
 from studio.medallion.store import MediaStore
 from studio.platforms import platform_spec
@@ -42,24 +42,32 @@ def read_json(path: str, branch: str = "main") -> Any:
 def write_json(path: str, data: Any, branch: str) -> dict:
     """Escribe un JSON (EDL, notas de color, copy, etc.) en la rama de campaña."""
     if not can_write(ROLE, path):
-        raise PermissionError(f"Rol '{ROLE}' no puede escribir en {layer_of(path)}")
-    return MediaStore().put_json(data, path, branch).model_dump(mode="json")
+        raise PermissionError(f"Rol '{ROLE}' no puede escribir en {layer_of(path)} ({path})")
+    try:
+        return MediaStore().put_json(data, path, branch).model_dump(mode="json")
+    except Exception as e:  # noqa: BLE001 - el agente necesita el motivo, no "Error executing tool"
+        raise RuntimeError(f"No se pudo escribir {path} en {branch}: {type(e).__name__}: {e}") from e
 
 
 @server.tool()
 def upload_local_file(local_path: str, path: str, branch: str, kind: str = "video") -> dict:
     """Sube un fichero local (p.ej. un render de Resolve) a la rama de campaña."""
     if not can_write(ROLE, path):
-        raise PermissionError(f"Rol '{ROLE}' no puede escribir en {layer_of(path)}")
-    return MediaStore().put_file(Path(local_path), path, branch, kind).model_dump(mode="json")
+        raise PermissionError(f"Rol '{ROLE}' no puede escribir en {layer_of(path)} ({path})")
+    try:
+        return MediaStore().put_file(Path(local_path), path, branch, kind).model_dump(mode="json")
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"No se pudo subir {local_path} a {path} en {branch}: {type(e).__name__}: {e}") from e
 
 
 @server.tool()
-def download_to_local(path: str, branch: str, dest_dir: str) -> str:
-    """Descarga un asset a disco local (p.ej. para importarlo en el Media Pool de Resolve)."""
+def download_to_local(path: str, branch: str = "main", dest_dir: str = "") -> str:
+    """Descarga un asset a disco local y devuelve su ruta (p.ej. para medirlo con check_against_platform
+    o importarlo en el Media Pool de Resolve). Sin dest_dir, va a una carpeta temporal."""
     from studio.models import AssetRef
     ref = AssetRef(layer=layer_of(path), path=path, branch=branch)
-    return str(MediaStore().get_file(ref, Path(dest_dir) / Path(path).name))
+    dest = Path(dest_dir) if dest_dir else Path(tempfile.mkdtemp(prefix="medallion-"))
+    return str(MediaStore().get_file(ref, dest / Path(path).name))
 
 
 @server.tool()
@@ -70,22 +78,29 @@ def presigned_url(path: str, branch: str = "main", expires_s: int = 3600) -> str
 
 
 @server.tool()
-def check_against_platform(local_path: str, platform: str) -> dict:
-    """Mide resolución, duración y loudness de un fichero local contra la spec de la plataforma."""
+def check_against_platform(local_path: str, platform: str, base_path: str = "") -> dict:
+    """Mide un master local contra la spec de la plataforma: resolución, fps, códec, bitrate, duración,
+    loudness, true peak y tramos en negro. base_path (local): la base de un overlay_on_base; sus negros
+    no cuentan. `problems` vacío = cumple (la misma medida que el QA determinista)."""
+    from studio.gfx.composite import measure
+    from studio.platforms import spec_check
+
     spec = platform_spec(platform)
-    p = media.probe(Path(local_path))
-    v = next((s for s in p["streams"] if s["codec_type"] == "video"), {})
-    return {"spec": spec, "measured": {"resolution": [v.get("width"), v.get("height")],
-                                       "duration_s": float(p["format"].get("duration", 0)),
-                                       **media.loudness(Path(local_path))}}
+    m = measure(Path(local_path), blacks=True, base=Path(base_path) if base_path else None)
+    checks = spec_check(m, spec)
+    return {"spec": spec, "measured": m, "passed": not any(checks.values()),
+            "problems": {k: v for k, v in checks.items() if v}}
 
 
 @server.tool()
 def validate_timeline(path: str, branch: str) -> dict:
     """Valida un timeline OTIO de silver y devuelve su resumen (duración, clips, in/out, marcadores)."""
     from studio.timeline.otio_tools import loads, summarize
-    data = read_json(path, branch)
-    return summarize(loads(json.dumps(data)))
+    try:
+        data = read_json(path, branch)
+        return {"valid": True, **summarize(loads(json.dumps(data)))}
+    except Exception as e:  # noqa: BLE001 - el agente necesita el motivo, no "Error executing tool"
+        return {"valid": False, "error": f"{type(e).__name__}: {e}"}
 
 
 @server.tool()

@@ -78,6 +78,16 @@ def test_submit_brief_with_videos(client):
     assert [v.topic for v in b.effective_videos()] == ["Elegir zapatilla", "Primer trail"]
 
 
+def test_submit_brief_with_treatments(client):
+    vid = {"title": "Ep 1", "topic": "t", "treatments": {"edit": "keep_edit", "captions": True, "intensity": "light"}}
+    r = client.post("/campaigns", json={"title": "x", "objective": "o", "videos": [vid]})
+    assert r.status_code == 422 and "Mantener mi montaje" in r.text           # sin vídeo subido
+    vid["source_assets"] = [{"layer": "bronze", "path": "bronze/p/2026-11-25/movil/a.mp4", "kind": "video"}]
+    assert client.post("/campaigns", json={"title": "x", "objective": "o", "videos": [vid]}).status_code == 200
+    t = client.fake.submitted[-1].videos[0].treatments
+    assert (t.edit, t.captions, t.intensity) == ("keep_edit", True, "light")
+
+
 def test_submit_validates_generation_providers(client, monkeypatch):
     from studio.config import get_settings
     monkeypatch.setattr(get_settings(), "higgsfield_enabled", False)
@@ -124,7 +134,7 @@ def test_kitsu_and_resolved_gates_cannot_be_decided_here(client):
 def test_platforms_and_links(client):
     ids = [p["id"] for p in client.get("/platforms").json()]
     assert "tiktok" in ids and "youtube_shorts" in ids
-    assert set(client.get("/links").json()) == {"temporal", "lakefs", "langfuse", "kitsu"}
+    assert set(client.get("/links").json()) == {"temporal", "lakefs", "langfuse", "kitsu", "api_docs", "comfyui"}
 
 
 def test_assets_only_lake_layers(client):
@@ -201,3 +211,175 @@ def test_assets_hide_sidecars_and_internal_libraries(client, monkeypatch):
     assert [a["path"] for a in client.get("/assets").json()] == ["bronze/x/2026-11-20/movil/a.mp4"]
     assert [a["path"] for a in client.get("/assets", params={"prefix": "bronze/_voices/"}).json()] == [
         "bronze/_voices/ana/v1/reference.wav"]
+
+
+
+def test_assets_previews_bring_signed_urls_for_video_and_images(client, monkeypatch):
+    """El asistente «Crear vídeo» elige material con miniaturas: solo vídeo e imagen, con URL firmada."""
+    from studio.api import deps
+    from studio.medallion import store as store_mod
+
+    paths = ["bronze/x/d/movil/a.mp4", "bronze/x/d/movil/b.jpg", "bronze/x/d/movil/c.wav"]
+
+    class Lake:
+        def list(self, prefix, branch, limit=1000):
+            return [p for p in paths if p.startswith(prefix)]
+
+        def presigned_url(self, ref, expires_s=3600):
+            return f"http://lake/{ref.path}"
+    monkeypatch.setattr(store_mod, "MediaStore", Lake)
+    monkeypatch.setattr(deps, "store", lambda: Lake())
+    rows = client.get("/assets", params={"previews": "true"}).json()
+    assert [(r["path"], r["url"]) for r in rows] == [("bronze/x/d/movil/a.mp4", "http://lake/bronze/x/d/movil/a.mp4"),
+                                                     ("bronze/x/d/movil/b.jpg", "http://lake/bronze/x/d/movil/b.jpg")]
+    assert all("url" not in r for r in client.get("/assets").json())        # sin el parámetro, como siempre
+
+
+def test_final_pieces_pick_latest_master_captions_and_copy():
+    """La página de campaña enseña lo que se publica: el master más reciente, sus subtítulos y el copy."""
+    from studio.api.main import _final_pieces
+
+    base = "silver/c/v/d/"
+    outs = [{"path": base + p, "layer": "silver", "kind": "video"} for p in (
+        "master_v1.mp4", "master_v3.mp4", "master_v2.mp4", "gfx/overlay_v3.mov", "gfx/captions_v1.srt",
+        "gfx/captions_v2.srt", "copy_v1.json", "color/look_v3.json", "finish/conform_v2.mp4")]
+    f = _final_pieces(outs)
+    assert f["master"]["path"].endswith("master_v3.mp4")
+    assert f["captions"]["path"].endswith("captions_v2.srt")
+    assert f["copy"]["path"].endswith("copy_v1.json")
+    assert _final_pieces([])["master"] is None
+
+
+
+def test_services_describe_each_service_and_where_material_lives(client):
+    d = client.get("/services").json()
+    ids = {x["id"] for x in d["services"]}
+    assert {"api", "temporal", "lakefs", "s3", "postgres", "comfyui"} <= ids
+    assert all(x["purpose"] for x in d["services"])
+    st = d["storage"]
+    assert st["repo"] and st["bucket"] and [layer["layer"] for layer in st["layers"]] == ["bronze", "silver", "gold"]
+    assert all(layer["url"].startswith(st["lakefs_url"]) for layer in st["layers"])
+
+
+def test_publish_package_exposes_each_variant_as_a_lake_file(tmp_path):
+    """La web pinta el paquete de publicación: cada variante fabricada lleva su fichero (para firmar la URL);
+    sin paquete (campañas anteriores a la fase 5) no hay nada."""
+    import json as _json
+
+    from studio.api.main import _publish_package
+
+    pkg = {"recommended": "2k", "variants": [{"id": "2k", "path": "silver/c/v/d/master_v1.mp4"},
+                                             {"id": "archivo-4k", "path": "", "skipped": "base 1080"}]}
+
+    class Lake:
+        def get_file(self, ref, dest):
+            dest.write_text(_json.dumps(pkg))
+            return dest
+
+    outs = [{"layer": "silver", "path": "silver/c/v/d/publish/publish.json", "branch": "campaign-c"}]
+    got = _publish_package(Lake(), outs)
+    assert got["variants"][0]["file"] == {"layer": "silver", "path": "silver/c/v/d/master_v1.mp4",
+                                          "branch": "campaign-c", "kind": "video"}
+    assert "file" not in got["variants"][1]
+    assert _publish_package(Lake(), []) is None
+
+
+def test_references_upload_list_detail_and_compare(client, monkeypatch):
+    import json as _json
+    from pathlib import Path
+
+    from studio.medallion import store as store_mod
+    from studio.orchestrator import references as refs
+
+    files: dict[str, bytes] = {}
+    started = []
+
+    class Lake:
+        def list(self, prefix, branch, limit=1000):
+            return [p for p in files if p.startswith(prefix)]
+
+        def exists(self, path, branch):
+            return path in files
+
+        def put_file(self, local, path, branch, kind="video", meta=None):
+            files[path] = Path(local).read_bytes()
+
+        def put_json(self, data, path, branch):
+            files[path] = _json.dumps(data).encode()
+
+        def get_file(self, ref, dest):
+            dest.write_bytes(files[ref.path])
+            return dest
+
+        def commit(self, *a, **k):
+            return "c"
+
+        def presigned_url(self, ref, expires_s=3600):
+            return f"http://lake/{ref.path}"
+
+    async def start(ref_id, video_path, **kw):
+        started.append((ref_id, video_path))
+        return f"reference-{ref_id}"
+
+    async def status(ref_id):
+        return None
+    monkeypatch.setattr(store_mod, "MediaStore", Lake)
+    monkeypatch.setattr(refs, "start_reference", start)
+    monkeypatch.setattr(refs, "reference_status", status)
+    mp4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 64
+    h = {"X-Studio-User": "ana"}
+    assert client.post("/references", files={"file": ("reel.mp4", mp4)}, data={"name": "x"}).status_code == 401
+    r = client.post("/references", files={"file": ("reel.mp4", mp4)}, data={"name": "Creador Tech", "note": "ritmo"},
+                    headers=h).json()
+    assert "ref_id" in r, r
+    assert r["ref_id"].startswith("creador-tech-") and started == [(r["ref_id"], r["video"])]
+    ref = r["ref_id"]
+    lst = client.get("/references").json()
+    assert [x["ref_id"] for x in lst] == [ref] and lst[0]["analyzed"] is False
+    style = {"ref_id": ref, "measured": {"rhythm": {"asl_s": 1.5}, "color": {"palette": [{"hex": "#111111"}]}},
+             "interpreted": {"summary": "rápido", "tone": "hype", "energy": "high"}}
+    files[f"silver/_references/{ref}/style.json"] = _json.dumps(style).encode()
+    files[f"silver/_references/{ref}/STYLE.md"] = b"# Estilo"
+    files[f"silver/_references/{ref}/sheets/sheet_01.jpg"] = b"jpg"
+    d = client.get(f"/references/{ref}").json()
+    assert d["analyzed"] and d["asl_s"] == 1.5 and d["style_md"] == "# Estilo"
+    assert d["sheets"][0]["url"].endswith("sheet_01.jpg") and d["palette"] == ["#111111"]
+    assert client.get("/references/no-existe").status_code == 404
+    bad = client.post("/references/compare", json={"ref_ids": [ref, "otra-1"], "title": "Tech"}, headers=h)
+    assert bad.status_code == 422 and "al menos 2" in bad.json()["detail"]
+    assert d["name"] == "Creador Tech" and d["video_asset"]["url"].endswith(".mp4")
+    # solo medido (sin lectura de diseño): la ficha sale igual, con interpreted None
+    del files[f"silver/_references/{ref}/style.json"], files[f"silver/_references/{ref}/STYLE.md"]
+    files[f"silver/_references/{ref}/measures.json"] = _json.dumps({"rhythm": {"asl_s": 2.0}}).encode()
+    d = client.get(f"/references/{ref}").json()
+    assert d["measured"] and not d["analyzed"] and d["style"]["interpreted"] is None
+    assert "Solo lo medido" in d["style_md"]
+    # renombrar y archivar: sale de la lista y entra en la de archivadas
+    r = client.patch(f"/references/{ref}", json={"name": "Creador X", "archived": True}, headers=h).json()
+    assert r["name"] == "Creador X" and r["archived"]
+    assert client.get("/references").json() == []
+    assert [x["name"] for x in client.get("/references?archived=true").json()] == ["Creador X"]
+    assert client.patch("/references/no-existe", json={"archived": True}, headers=h).status_code == 404
+    files["silver/_benchmarks/tech/benchmark.json"] = _json.dumps({"title": "Tech", "metrics": []}).encode()
+    assert client.get("/references/benchmarks").json()[0]["path"] == "silver/_benchmarks/tech"
+
+
+def test_listing_a_branch_that_does_not_exist_yet_is_empty():
+    """El playground de alguien que nunca lo ha usado: su rama no existe y el lago rechaza el listado (400)."""
+    from botocore.exceptions import ClientError
+
+    from studio.config import Settings
+    from studio.medallion.store import MediaStore
+
+    s = MediaStore(Settings(lakefs_endpoint="http://lakefs:8000"))
+    bad = ClientError({"Error": {"Code": "BadRequest", "Message": "400"}}, "ListObjectsV2")
+
+    def boom(**kw):
+        raise bad
+    s._s3.list_objects_v2 = boom
+    status = {"code": 404}
+    s._api = type("Api", (), {"get": lambda self, url: type("R", (), {"status_code": status["code"]})()})()
+    assert s.list("playground/", "playground-persona-nueva") == []
+    status["code"] = 200                                        # la rama existe: el error es real y se propaga
+    with pytest.raises(ClientError):
+        s.list("playground/", "playground-ana")

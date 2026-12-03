@@ -1,0 +1,58 @@
+# GPU de ESTA máquina para la plataforma en kind (lo arranca `make kind-up` si hay una GPU NVIDIA).
+# ComfyUI + un worker edge por cola (imagen, vídeo y voz) contra la misma GPU: ComfyUI serializa los jobs.
+# Hablan con el kind por los puertos que publica en localhost (Temporal 7233, lakeFS 8000).
+#
+#   docker compose -p studio-gpu -f infra/gpu-box/docker-compose.local.yml up -d
+#   docker compose -p studio-gpu -f infra/gpu-box/docker-compose.local.yml logs -f comfyui
+name: studio-gpu
+
+x-worker: &worker
+  image: ${STUDIO_AGENTS_IMAGE:-studio-agents:kind}
+  command: ["studio-comfy-edge"]
+  env_file: [{path: ../../.env, required: false}]
+  network_mode: host
+  restart: unless-stopped
+  depends_on:
+    comfyui: {condition: service_healthy}
+
+x-env: &env
+  STUDIO_COMFYUI_URL: http://127.0.0.1:8188
+  STUDIO_TEMPORAL_ADDRESS: localhost:7233
+  STUDIO_LAKEFS_ENDPOINT: http://localhost:8000
+  STUDIO_OTEL_ENDPOINT: ""                     # como el kind: sin Langfuse local no hay a dónde enviar trazas
+
+services:
+  comfyui:
+    image: ${COMFYUI_IMAGE:-studio-comfyui:kind}
+    command: ${COMFYUI_ARGS:---normalvram}       # --lowvram con 8 GB o menos (lo decide kind-up)
+    network_mode: host
+    volumes:
+      # En escritura: el nodo de Chatterbox descarga sus pesos ahí en el primer job de voz
+      - ${MODELS_DIR:-~/.cache/studio/comfy-models}:/opt/ComfyUI/models
+      - comfy-out:/opt/ComfyUI/output
+      - comfy-in:/opt/ComfyUI/input
+    environment: {HF_HOME: /opt/ComfyUI/models/.hf}
+    deploy:
+      resources:
+        reservations: {devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8188/system_stats', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+    restart: unless-stopped
+
+  worker-image:
+    <<: *worker
+    environment: {<<: *env, STUDIO_WORKER_QUEUE: comfy-image}
+
+  worker-video:
+    <<: *worker
+    environment: {<<: *env, STUDIO_WORKER_QUEUE: comfy-video}
+
+  worker-voice:
+    <<: *worker
+    environment: {<<: *env, STUDIO_WORKER_QUEUE: comfy-voice}
+
+volumes: {comfy-out: {}, comfy-in: {}}

@@ -23,10 +23,14 @@ roles:
   data-wrangler:      {queue: studio-media,  model: default,  mcp: [medallion, capabilities]}
   # El montaje de decisiones (OTIO) no necesita la NLE: corre en el cluster y previsualiza con ffmpeg.
   story-editor:       {queue: studio-agents, model: default,  mcp: [medallion, capabilities]}
-  # Acabado: sesión interactiva con la NLE -> el agente corre en la workstation.
-  colorist:           {queue: resolve-edge,  model: default,  mcp: [medallion, capabilities, davinci-resolve]}
-  sound-designer:     {queue: resolve-edge,  model: default,  mcp: [medallion, capabilities, davinci-resolve]}
-  finishing-editor:   {queue: resolve-edge,  model: default,  mcp: [medallion, capabilities, davinci-resolve]}
+  # Acabado: con Resolve habilitado (STUDIO_RESOLVE_ENABLED) el agente corre en la workstation con la NLE;
+  # si no, en el cluster (fallback_queue) y acaba con ffmpeg vía capacidades (ADR-0009).
+  colorist:           {queue: resolve-edge,  fallback_queue: studio-agents, requires: [resolve_enabled],
+                       model: default,  mcp: [medallion, capabilities, davinci-resolve]}
+  sound-designer:     {queue: resolve-edge,  fallback_queue: studio-agents, requires: [resolve_enabled],
+                       model: default,  mcp: [medallion, capabilities, davinci-resolve]}
+  finishing-editor:   {queue: resolve-edge,  fallback_queue: studio-agents, requires: [resolve_enabled],
+                       model: default,  mcp: [medallion, capabilities, davinci-resolve]}
   # Grafismo como capa (overlay con alfa vía gfx.overlay): no necesita la NLE, corre en el cluster.
   motion-designer:    {queue: studio-agents, model: default,  mcp: [medallion, capabilities]}
   # La GPU la usa vía jobs: el agente puede estar en cualquier sitio.

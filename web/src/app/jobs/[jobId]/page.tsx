@@ -25,7 +25,7 @@ export default function JobPage({ params }: { params: Promise<{ jobId: string }>
     <AppShell>
       <nav aria-label="Migas de pan" className="text-caption text-text-muted">
         <Link href="/jobs" className="hover:text-text">
-          Jobs
+          Trabajos
         </Link>{" "}
         / <span className="font-mono">{jobId}</span>
       </nav>

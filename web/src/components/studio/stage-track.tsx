@@ -1,51 +1,42 @@
-import { CAMPAIGN_STAGES, stageLabel } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { CREATIVE_STEPS, creativeStep, stageLabel } from "@/lib/format";
+import { StatusBadge } from "./status-badge";
+import { StepTimeline } from "./step-timeline";
 
 /**
- * Riel de etapas de una campaña: de la rama de lakeFS a gold. Las etapas hechas, la actual y las que
- * faltan se distinguen por relleno y texto (la actual va marcada con aria-current), nunca solo por color.
+ * Los pasos de un vídeo (Preparar → Plan creativo → Producción → Revisión final → Listo) a partir de la etapa de
+ * su campaña. `waiting`: hay una revisión pendiente de una persona (el paso actual se marca «te toca»).
  */
-export function StageTrack({ stage, compact, className }: { stage: string | null; compact?: boolean; className?: string }) {
-  const s = stage?.startsWith("qa") ? "producing" : stage === "rejected" || stage === "failed" ? null : stage;
+export function StageTrack({
+  stage,
+  waiting,
+  paused,
+  compact,
+  className,
+}: {
+  stage: string | null;
+  waiting?: boolean;
+  /** Pausada por una persona: el paso actual se ve, sin animación de «trabajando». */
+  paused?: boolean;
+  compact?: boolean;
+  className?: string;
+}) {
+  const at = creativeStep(stage);
   const finished = stage === "done" || stage === "completed";
-  const at = s ? CAMPAIGN_STAGES.indexOf(s as (typeof CAMPAIGN_STAGES)[number]) : -1;
-  const broken = stage === "rejected" || stage === "failed";
+  // Detenida, cancelada o rechazada: no se sabe en qué paso iba; se dice con palabras en vez de pintar pasos vacíos
+  if (at < 0 && !finished && stage)
+    return (
+      <div className={className}>
+        <StatusBadge status={stage === "rejected" ? "rejected" : "failed"}>{stageLabel(stage)}</StatusBadge>
+      </div>
+    );
   return (
-    <ol
-      aria-label={`Etapa: ${stageLabel(stage)}`}
-      className={cn("flex w-full items-center gap-1", className)}
-    >
-      {CAMPAIGN_STAGES.map((st, i) => {
-        const state = finished || i < at ? "done" : i === at ? "current" : "todo";
-        return (
-          <li
-            key={st}
-            aria-current={state === "current" ? "step" : undefined}
-            className="flex min-w-0 flex-1 flex-col gap-1"
-            title={stageLabel(st)}
-          >
-            <span
-              className={cn(
-                "h-1 rounded-sm",
-                state === "done" && "bg-primary",
-                state === "current" && (broken ? "bg-danger" : "bg-status-awaiting-fg"),
-                state === "todo" && "bg-border",
-              )}
-            />
-            {!compact && (
-              <span
-                className={cn(
-                  "truncate text-caption",
-                  state === "current" ? "font-medium text-text" : "text-text-muted",
-                )}
-              >
-                {stageLabel(st)}
-              </span>
-            )}
-            <span className="sr-only">{state === "done" ? "hecha" : state === "current" ? "en curso" : "pendiente"}</span>
-          </li>
-        );
-      })}
-    </ol>
+    <StepTimeline
+      steps={CREATIVE_STEPS}
+      current={at}
+      state={finished ? "done" : waiting ? "waiting" : paused ? "paused" : at < 0 ? "idle" : "active"}
+      compact={compact}
+      label={`Etapa: ${stageLabel(stage)}`}
+      className={className}
+    />
   );
 }

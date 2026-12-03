@@ -1,5 +1,5 @@
 /** Textos y formatos de la interfaz (español). */
-import type { GateKind, TaskStatus } from "./types";
+import type { DeliverableSpec, GateKind, TaskStatus, VideoTreatments } from "./types";
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
   pending: "Pendiente",
@@ -13,13 +13,13 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
 
 const STAGE_LABEL: Record<string, string> = {
   init: "Iniciando",
-  branch: "Preparando rama",
+  branch: "Preparando",
   silver: "Preparando material",
   creative_plan: "Plan creativo",
   production_plan: "Plan de producción",
   producing: "En producción",
   final_review: "Revisión final",
-  promote_gold: "Publicando en gold",
+  promote_gold: "Entregando",
   done: "Terminada",
   completed: "Terminada",
   running: "En marcha",
@@ -30,27 +30,31 @@ const STAGE_LABEL: Record<string, string> = {
   failed: "Fallida",
   qa_passed: "QA superado",
   qa_failed: "QA fallido",
+  packaging: "Preparando la publicación",
+  resolve_session: "Sesión en Resolve",
   cancelled: "Cancelada",
   budget: "Presupuesto agotado",
 };
 
 export function stageLabel(stage: string | null | undefined): string {
   if (!stage) return "—";
-  if (stage.startsWith("qa#")) return `QA (ronda ${Number(stage.slice(3)) + 1})`;
+  if (stage.startsWith("qa#")) return `Control de calidad (ronda ${Number(stage.slice(3)) + 1})`;
   return STAGE_LABEL[stage] ?? stage;
 }
 
 export const GATE_KIND_LABEL: Record<GateKind, string> = {
   "creative-plan": "Plan creativo",
-  task: "Tarea",
+  task: "Pieza para revisar",
   "final-review": "Revisión final",
-  "task-failed": "Tarea fallida",
+  "task-failed": "Algo falló",
   budget: "Presupuesto agotado",
+  "resolve-session": "Sesión en Resolve",
 };
 
 export const PLATFORM_LABEL: Record<string, string> = {
   tiktok: "TikTok",
   instagram_reels: "Instagram Reels",
+  instagram_reels_1080: "Instagram Reels · 1080p ligera",
   youtube_shorts: "YouTube Shorts",
   youtube: "YouTube",
   linkedin: "LinkedIn",
@@ -126,7 +130,7 @@ export const GATE_TONE: Record<string, TaskStatus> = {
 export const GATE_STATUS_LABEL: Record<string, string> = {
   pending: "Pendiente",
   approved: "Aprobado",
-  rejected: "Rechazado",
+  rejected: "Cambios pedidos",
   timeout: "Caducado",
   cancelled: "Cancelado",
 };
@@ -161,6 +165,55 @@ export const roleLabel = (r: string) => ROLE_LABEL[r] ?? r;
 
 export const LAYER_LABEL = { bronze: "Bronze", silver: "Silver", gold: "Gold" } as const;
 
+/** Tratamientos por vídeo (ADR-0009): Nueva campaña, revisión del plan y detalle de campaña. */
+export const EDIT_LABEL: Record<VideoTreatments["edit"], string> = {
+  auto: "Que decida la IA",
+  new_edit: "Montaje nuevo con cortes",
+  keep_edit: "Mantener mi montaje",
+};
+export const TREATMENT_LABEL = {
+  captions: "Subtítulos",
+  motion: "Gráficos y animaciones",
+  voiceover: "Voz en off",
+  genai: "Planos generados con IA",
+  images: "Imágenes y portada",
+  grade_mix: "Color y sonido",
+  resolve_session: "Terminar en Resolve conmigo",
+} as const;
+export const INTENSITY_LABEL: Record<VideoTreatments["intensity"], string> = {
+  light: "Ligero",
+  medium: "Medio",
+  full: "A fondo",
+};
+
+/** Lo que pidió la persona para un vídeo, en palabras (vacío si no marcó nada). */
+export function treatmentsSummary(t: Partial<VideoTreatments> | undefined): string[] {
+  if (!t) return [];
+  const out = t.edit && t.edit !== "auto" ? [EDIT_LABEL[t.edit]] : [];
+  for (const [k, label] of Object.entries(TREATMENT_LABEL)) if (t[k as keyof typeof TREATMENT_LABEL]) out.push(label);
+  return out;
+}
+
+/** Una línea para la revisión del plan y el detalle: "Pediste: Subtítulos · Voz en off · Intensidad: Medio". */
+export function treatmentsLine(t: Partial<VideoTreatments>): string {
+  const asked = treatmentsSummary(t);
+  const intensity = `Intensidad: ${(t.intensity && INTENSITY_LABEL[t.intensity]) ?? INTENSITY_LABEL.medium}`;
+  return asked.length ? `Pediste: ${asked.join(" · ")} · ${intensity}` : `${EDIT_LABEL.auto} · ${intensity}`;
+}
+
+/** Lo que lleva un entregable del plan, en palabras. */
+export function deliverableWork(d: DeliverableSpec): string[] {
+  const out = [d.edit_mode === "overlay_on_base" ? EDIT_LABEL.keep_edit : EDIT_LABEL.new_edit];
+  if (d.needs_captions) out.push(TREATMENT_LABEL.captions);
+  if (d.needs_motion) out.push(TREATMENT_LABEL.motion);
+  if (d.needs_voiceover) out.push(TREATMENT_LABEL.voiceover);
+  if (d.needs_genai) out.push(TREATMENT_LABEL.genai);
+  if (d.needs_thumbnail) out.push(TREATMENT_LABEL.images);
+  if (d.needs_grade_mix) out.push(TREATMENT_LABEL.grade_mix);
+  if (d.resolve_session) out.push(TREATMENT_LABEL.resolve_session);
+  return out;
+}
+
 /** Etapas de una campaña en orden: el riel de la página de campaña y del resumen. */
 export const CAMPAIGN_STAGES = [
   "branch",
@@ -172,6 +225,25 @@ export const CAMPAIGN_STAGES = [
   "promote_gold",
   "done",
 ] as const;
+
+/**
+ * Los pasos de un vídeo tal como los vive quien lo crea: las etapas de infraestructura (rama, material) se agrupan
+ * en «Preparar», el plan de producción va con el plan creativo y las rondas de QA con la producción.
+ */
+export const CREATIVE_STEPS = [
+  { key: "prepare", label: "Preparar", hint: "Se ordena tu material y se transcribe lo que se dice", stages: ["init", "branch", "silver"] },
+  { key: "plan", label: "Plan creativo", hint: "El estudio propone idea, gancho y estructura; tú lo apruebas", stages: ["creative_plan", "production_plan"] },
+  { key: "produce", label: "Producción", hint: "Montaje, grafismo, subtítulos y sonido; cada pieza pasa control de calidad", stages: ["producing"] },
+  { key: "review", label: "Revisión final", hint: "Ves el vídeo terminado y das el visto bueno", stages: ["final_review"] },
+  { key: "done", label: "Listo", hint: "Descárgalo para cada red, con las instrucciones para subirlo", stages: ["promote_gold", "done", "completed"] },
+] as const;
+
+/** Índice del paso creativo de una etapa (−1 si no es ninguno: cancelada, fallida…). */
+export function creativeStep(stage: string | null | undefined): number {
+  if (!stage) return -1;
+  const s = stage.startsWith("qa") ? "producing" : stage;
+  return CREATIVE_STEPS.findIndex((st) => (st.stages as readonly string[]).includes(s));
+}
 
 /** Tiempo relativo corto («hace 5 min»). */
 export function ago(iso: string | null | undefined): string {

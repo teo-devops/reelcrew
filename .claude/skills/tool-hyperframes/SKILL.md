@@ -29,7 +29,7 @@ Donde las skills upstream digan `<SKILLS>/hyperframes/...`, `<SKILLS>` es `tool-
   tipografías al proyecto y lo enlaza desde `index.html` (`capabilities.brand_css` para verlo antes). Zonas de
   `motion-graphics-overlay` (cara, UI, subtítulos).
 - El proyecto vive en `workflows/hyperframes/<plantilla>/` (plantilla aprobada) o se genera en el job;
-  el overlay resultante va a `silver/{campaign}/{deliverable}/gfx/overlay_hf_v{n}.mov`.
+  el overlay resultante va a `silver/{campaign}/{video_id}/{deliverable}/gfx/overlay_hf_v{n}.mov`.
 - Telemetría desactivada: el worker define `HYPERFRAMES_NO_TELEMETRY=1`. No uses `auth login`,
   `share` ni `cloud render`: el render es local y el resultado entra al medallón.
 

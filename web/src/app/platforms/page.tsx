@@ -27,7 +27,7 @@ export default function PlatformsPage() {
       <PageHeader
         eyebrow="Sistema"
         title="Plataformas"
-        description="Especificaciones técnicas por red social: la fuente única que usan el render de masters y el QA (config/platforms.yaml)."
+        description="Especificaciones técnicas por red social: la fuente única que usan el render de masters y el QA (config/platforms.yaml). Por qué cada perfil, en docs/SOCIAL-DELIVERY.md."
       />
       {loading && !data ? (
         <LoadingState rows={4} />

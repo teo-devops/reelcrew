@@ -1,0 +1,15 @@
+# Pesos que necesitan las plantillas de workflows/comfyui, por familia (scripts/models.py los descarga a
+# MODELS_DIR, que se monta como /opt/ComfyUI/models). Un test comprueba que cada checkpoint o codificador
+# que nombra una plantilla está aquí.
+#   dest: carpeta dentro de models/ · repo/file: Hugging Face · size_gb: para avisar antes de descargar
+models:
+  image:
+    - {dest: checkpoints, repo: stabilityai/stable-diffusion-xl-base-1.0, file: sd_xl_base_1.0.safetensors, size_gb: 6.9}
+  video:
+    - {dest: checkpoints, repo: Lightricks/LTX-Video, file: ltx-video-2b-v0.9.5.safetensors, size_gb: 6.3}
+    - {dest: text_encoders, repo: comfyanonymous/flux_text_encoders, file: t5xxl_fp8_e4m3fn_scaled.safetensors, size_gb: 5.2}
+  # voice: los paquetes de Chatterbox los descarga su propio nodo en el primer job de cada uno, dentro de
+  # models/tts/chatterbox/ (deduplica ficheros compartidos, por eso no se replican aquí): chatterbox (inglés y
+  # conversión de voz, ~5 GB), chatterbox-multilingual-es-es (~3 GB), -es-mx-latam (~2 GB); pt-br / pt-pt
+  # solo si se registra una voz con ese acento.
+  voice: []

@@ -12,6 +12,20 @@ Despliegue por defecto para ComfyUI (ver `docs/adr/0002-gpu-y-desacople.md`).
 - **Uso interactivo del artista:** abre ComfyUI en esa máquina vía túnel/VPN. Para que el agente
   no le pise, para el worker mientras trabaja (`docker compose stop worker-0`) o usa otra GPU.
 
+## En tu propia máquina (lo hace `make kind-up`)
+
+Si la máquina tiene una GPU NVIDIA que Docker pueda usar, `make kind-up` deja también la GPU funcionando:
+1. descarga los pesos que piden las plantillas (`config/models.yaml`, ~18 GB la primera vez) a
+   `MODELS_DIR` (por defecto `~/.cache/studio/comfy-models`; se conservan al borrar el clúster);
+2. construye la imagen de ComfyUI (`infra/docker/comfyui.Dockerfile`, versión y nodos fijados) si cambió;
+3. arranca `infra/gpu-box/docker-compose.local.yml` (proyecto `studio-gpu`): ComfyUI en
+   `127.0.0.1:8188` (`--lowvram` con 12 GB o menos) y un worker por cola: `comfy-image`, `comfy-video` y
+   `comfy-voice`, que hablan con el kind por `localhost:7233` (Temporal) y `localhost:8000` (lakeFS).
+
+Ajustes en `.env`: `STUDIO_GPU=off` (no arrancarla), `STUDIO_GPU_MODELS=image,video,voice` (qué pesos),
+`MODELS_DIR=…`. Logs: `docker compose -p studio-gpu -f infra/gpu-box/docker-compose.local.yml logs -f`.
+Con una sola GPU de 8 GB, los jobs de imagen, vídeo y voz se turnan: es normal que esperen en cola.
+
 ## Voz en off (`gen.voice`)
 
 El worker `worker-voice-0` atiende la cola `comfy-voice` contra el mismo ComfyUI. La imagen de ComfyUI

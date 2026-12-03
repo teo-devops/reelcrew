@@ -41,6 +41,12 @@ def chunk(ws: list[dict], pj: dict) -> list[list[dict]]:
         if " " in ws[i]["w"]: glue[i] = True
     hard = [bool(re.search(r"[,.:;?!]$", w["w"])) or (i + 1 < len(ws) and ws[i + 1]["s"] - w["e"] > 0.45)
             for i, w in enumerate(ws)]
+    # cortes del montaje (s): un golpe nunca junta palabras de dos planos ("para | Sígueme")
+    for c in sorted(float(x) for x in pj.get("cuts", []) or []):
+        for i in range(len(ws) - 1):
+            if ws[i]["s"] < c <= ws[i + 1]["s"] + 0.04:
+                hard[i] = True
+                break
     ok = lambda j: not glue[j] and toks[j].rstrip(".") not in FUNC
     out, a = [], 0
     while a < len(ws):
@@ -86,7 +92,8 @@ def build_plan(params: dict[str, Any], words: list[dict[str, Any]], duration: fl
     for g in chunk(ws, params):
         txt = " ".join(x["w"] for x in g)
         chunks.append({"seg": seg_of(g[0]["s"]), "text": tag(txt, params), "cue": None,
-                       "start": g[0]["s"], "end": g[-1]["e"]})
+                       "start": g[0]["s"], "end": g[-1]["e"],
+                       "words": [{"s": x["s"], "e": x["e"], "w": x["w"]} for x in g]})
     for i, c in enumerate(chunks):
         nxt = chunks[i + 1]["start"] if i + 1 < len(chunks) else c["end"] + 0.6
         c["show"] = max(0.0, c["start"] - 0.05)

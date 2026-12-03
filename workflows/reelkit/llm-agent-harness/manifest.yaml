@@ -24,7 +24,7 @@ params:
     description: k (escala), top (px)
   brand:
     type: string
-    description: config/brand/<marca>.yaml
+    description: "id del brand kit, p.ej. colombianizando (o colombianizando@N para una versión publicada)"
 defaults:
   hook:
     series: COLOMBIANIZANDO EL LENGUAJE DE IA & ML

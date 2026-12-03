@@ -15,7 +15,8 @@ x-worker: &worker
 
 services:
   comfyui-0:
-    image: ${COMFYUI_IMAGE:-ghcr.io/your-org/comfyui:latest}
+    image: ${COMFYUI_IMAGE:-studio-comfyui:latest}
+    build: {context: ../docker, dockerfile: comfyui.Dockerfile}   # ComfyUI + nodos fijados
     command: ["--listen", "127.0.0.1", "--port", "8188"]
     network_mode: host
     environment: {CUDA_VISIBLE_DEVICES: "0"}
@@ -45,7 +46,7 @@ services:
 
   # --- segunda GPU (descomenta): otra familia de modelos en el puerto 8189
   # comfyui-1:
-  #   image: ${COMFYUI_IMAGE:-ghcr.io/your-org/comfyui:latest}
+  #   image: ${COMFYUI_IMAGE:-studio-comfyui:latest}
   #   command: ["--listen", "127.0.0.1", "--port", "8189"]
   #   network_mode: host
   #   environment: {CUDA_VISIBLE_DEVICES: "1"}

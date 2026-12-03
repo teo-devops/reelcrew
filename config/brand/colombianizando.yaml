@@ -31,3 +31,7 @@ overlay:
   card_alpha: 0.74
   face_zone: [545, 1345]
   subtitle_band: [1380, 1560]
+# Palabras que Whisper no conoce y la marca dice a menudo: van a la transcripción como pistas (ADR-0011).
+# Salen de los errores que el glosario de la primera campaña tuvo que corregir a mano.
+vocabulary: [Anthropic, OpenAI, Qwen, LangGraph, Claude, LLM, large language model, framework, arnés, harness,
+             agente de IA, machine learning, parce, bejuco]

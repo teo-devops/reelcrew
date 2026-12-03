@@ -7,5 +7,5 @@ export function Card({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) 
 }
 
 export function Skeleton({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div aria-hidden className={cn("animate-pulse rounded-md bg-surface-muted", className)} {...p} />;
+  return <div aria-hidden className={cn("animate-pulse rounded-md bg-border", className)} {...p} />;
 }

@@ -1,5 +1,9 @@
-# Especificaciones técnicas por plataforma. Las usa el QA supervisor (skill platform-specs-qa)
-# y los presets de render. Revisa periódicamente: las plataformas cambian límites a menudo.
+# Especificaciones técnicas por plataforma. Las usa el QA supervisor (skill platform-specs-qa), el QA
+# determinista (studio.platforms.spec_problems) y el render de masters.
+# Claves de entrega: resolution, fps (admitidos), fps_policy (source = el de la fuente, nunca por encima),
+# bitrate_mbps ({30: objetivo, 60: objetivo}; si falta, CRF), min/max_bitrate_mbps, audio_kbps, profile.
+# safe_zone en px de la referencia 1080 de ancho (layout_px); se escala a la resolución de entrega.
+# Revisa periódicamente: las plataformas cambian límites a menudo.
 tiktok:
   min_bitrate_mbps: 10
   aspect: "9:16"
@@ -14,18 +18,74 @@ tiktok:
   safe_zone: {top_px: 150, bottom_px: 420, right_px: 140}
   captions: burned_in_recommended
 instagram_reels:
-  min_bitrate_mbps: 10
+  # Entrega recomendada (Instagram Creators, 2026): 2K a los fps de la fuente (60 si se grabó a 60; nunca se
+  # inventan fotogramas). Instagram prioriza la reproducción hasta 2K; el 4K solo sirve de archivo. Ver
+  # docs/SOCIAL-DELIVERY.md. safe_zone y las coordenadas del grafismo van en la referencia 1080x1920 (layout_px)
+  # y se escalan a la resolución de entrega.
   aspect: "9:16"
-  resolution: [1080, 1920]
-  fps: [24, 25, 30]
+  resolution: [1440, 2560]
+  fps: [23.976, 24, 25, 29.97, 30, 50, 59.94, 60]
+  fps_policy: source            # el ritmo de la fuente si está en la lista; nunca por encima de la fuente
   max_duration_s: 180
   ideal_duration_s: [7, 30]
   codec: h264
-  max_bitrate_mbps: 25
+  profile: high
+  bitrate_mbps: {30: 24, 60: 36}  # objetivo por clase de fps (≤30 / >30), ABR con techo max_bitrate_mbps
+  min_bitrate_mbps: 14
+  max_bitrate_mbps: 45
+  audio_kbps: 320
   loudness_lufs: -14
   true_peak_dbtp: -1
   safe_zone: {top_px: 220, bottom_px: 450, right_px: 120}
   cover: {resolution: [1080, 1920], grid_crop: "4:5"}
+  publish:
+    network: Instagram
+    variants:
+      - {id: 2k, label: "2K · fps de la grabación", profile: instagram_reels, recommended: true,
+         why: "Instagram prioriza la reproducción hasta 2K; a los fps grabados (60 si se grabó a 60)."}
+      - {id: 1080p30, label: "1080p · 30 fps (ligera)", profile: instagram_reels_1080,
+         why: "La mitad de peso: si la subida tarda demasiado o el vídeo tiene poco movimiento."}
+      - {id: archivo-4k, label: "Archivo 4K (ProRes)", profile: archive_4k_vertical, optional: true,
+         why: "Master de archivo para reeditar; no se sube a la red."}
+    guide:
+      - "Publica desde el móvil con la app oficial; evita pasarlo antes por apps que recompriman."
+      - "Activa «Subir con la máxima calidad»: Perfil → ☰ → Tu app y contenido multimedia → Calidad de contenido multimedia."
+      - "Para llevar el fichero al móvil, envíalo como archivo (Drive, o Telegram como documento), nunca como vídeo de chat."
+      - "HDR solo si se grabó en HDR; estos masters son SDR Rec.709."
+      - "Pega el copy y los hashtags del paquete; la portada sale del fotograma o de la imagen de portada."
+instagram_reels_1080:
+  # Variante ligera: subida lenta o vídeo con poco movimiento. Mismo encuadre, 1080p a 30 fps como mucho.
+  variant_of: instagram_reels
+  aspect: "9:16"
+  resolution: [1080, 1920]
+  fps: [23.976, 24, 25, 29.97, 30]
+  fps_policy: source
+  max_duration_s: 180
+  ideal_duration_s: [7, 30]
+  codec: h264
+  profile: high
+  bitrate_mbps: {30: 16}
+  min_bitrate_mbps: 10
+  max_bitrate_mbps: 25
+  audio_kbps: 320
+  loudness_lufs: -14
+  true_peak_dbtp: -1
+  safe_zone: {top_px: 220, bottom_px: 450, right_px: 120}
+archive_4k_vertical:
+  # Master de archivo (variante opcional): a la resolución de la base, hasta 4K, sin recomprimir de más.
+  # Solo se produce si se pide (pesa ~1 GB por 30 s) y si la base llega a esa resolución.
+  variant_of: archive
+  aspect: "9:16"
+  resolution: [2160, 3840]
+  fps: [23.976, 24, 25, 29.97, 30, 50, 59.94, 60]
+  fps_policy: source
+  codec: prores
+  container: mov
+  prores_profile: 3          # 422 HQ
+  audio_codec: pcm_s24le
+  loudness_lufs: -14
+  true_peak_dbtp: -1
+  requires_source_px: 2160   # sin base de 2160 de ancho no se fabrica (un archivo reescalado no aporta)
 youtube_shorts:
   min_bitrate_mbps: 10
   aspect: "9:16"

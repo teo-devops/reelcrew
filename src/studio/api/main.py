@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Any
 
 import uvicorn
@@ -69,13 +71,72 @@ async def links() -> dict:
     s = get_settings()
     return {"temporal": s.temporal_ui_url, "lakefs": s.lakefs_ui_url,
             "langfuse": s.langfuse_url if telemetry.enabled(s) else "",
-            "kitsu": s.kitsu_public_url if s.kitsu_url else ""}
+            "kitsu": s.kitsu_public_url if s.kitsu_url else "",
+            "api_docs": f"{s.api_public_url.rstrip('/')}/docs", "comfyui": s.comfyui_ui_url}
+
+
+@app.get("/services")
+async def services() -> dict:
+    """Servicios de la plataforma (qué es cada uno, para qué, dónde abrirlo y qué comprobaciones de /ops/health
+    dicen si funciona) y dónde vive el material. Fuente de la página Sistema → Servicios."""
+    from studio.medallion.layers import Layer
+    s = get_settings()
+    lakefs_repo_ui = f"{s.lakefs_ui_url.rstrip('/')}/repositories/{s.lakefs_repo}"
+    items = [
+        {"id": "web", "name": "Web de producción", "url": s.web_origins.split(",")[0].strip(),
+         "purpose": "Lanzar campañas, aprobar gates y ver resultados.", "checks": []},
+        {"id": "api", "name": "API (documentación)", "url": f"{s.api_public_url.rstrip('/')}/docs",
+         "purpose": "La API que usan la web, los MCP y los agentes. /docs es su referencia interactiva.",
+         "checks": ["config.load"]},
+        {"id": "temporal", "name": "Temporal", "url": s.temporal_ui_url,
+         "purpose": "Orquestador: cada campaña, entregable y job es un workflow durable con su historial.",
+         "checks": ["temporal.connect", "workers.studio-agents", "workers.studio-media"]},
+        {"id": "lakefs", "name": "lakeFS (lago de media)", "url": lakefs_repo_ui,
+         "purpose": "El material: capas bronze/silver/gold con historial tipo git y una rama por campaña.",
+         "checks": ["storage.lakefs", "storage.lakefs_repo"]},
+        {"id": "s3", "name": "Almacenamiento S3", "url": "",
+         "purpose": f"Donde lakeFS guarda los ficheros (bucket {s.lakefs_bucket}). Sin interfaz propia: "
+                    "se navega desde lakeFS.", "endpoint": s.s3_endpoint, "checks": ["storage.s3"]},
+        {"id": "postgres", "name": "Postgres", "url": "",
+         "purpose": "Catálogo de campañas y actividad en vivo de los agentes.", "checks": ["database.postgres"]},
+        {"id": "comfyui", "name": "ComfyUI (GPU)", "url": s.comfyui_ui_url,
+         "purpose": "Generación de imagen, vídeo y voz en la GPU propia.",
+         "checks": ["workers.comfy-image", "workers.comfy-video", "workers.comfy-voice"]},
+        {"id": "resolve", "name": "DaVinci Resolve", "url": "",
+         "purpose": "Acabado en la NLE (opcional). Sin él, el acabado es ffmpeg en el clúster.",
+         "checks": ["workers.resolve-edge"], "enabled": s.resolve_enabled or s.resolve_session_enabled,
+         "session": s.resolve_session_enabled},
+        {"id": "langfuse", "name": "Langfuse", "url": s.langfuse_url if telemetry.enabled(s) else "",
+         "purpose": "Trazas de cada agente (prompts, herramientas, coste).", "checks": ["observability.otel"],
+         "enabled": telemetry.enabled(s)},
+        {"id": "kitsu", "name": "Kitsu", "url": s.kitsu_public_url if s.kitsu_url else "",
+         "purpose": "Revisión de media con el equipo (si está configurado; si no, los gates se revisan en la web).",
+         "checks": [], "enabled": bool(s.kitsu_url)},
+    ]
+    layers = [
+        {"layer": Layer.BRONZE.value, "branch": s.lakefs_main_branch,
+         "pattern": "bronze/{proyecto}/{aaaa-mm-dd}/{dispositivo}/{fichero}",
+         "what": "El material original, tal como llega. Inmutable."},
+        {"layer": Layer.SILVER.value, "branch": "campaign-<id>",
+         "pattern": "silver/{campaña}/{video_id}/{entregable}/…",
+         "what": "El trabajo de cada campaña: proxies, transcripciones, montajes, looks, mezclas y masters."},
+        {"layer": Layer.GOLD.value, "branch": s.lakefs_main_branch,
+         "pattern": "gold/{campaña}/{entregable}/v{n}/manifest.json",
+         "what": "Lo aprobado (QA + revisión humana): el manifiesto apunta al master, subtítulos y copy."},
+    ]
+    for layer in layers:   # silver vive en cada rama de campaña; tras aprobar también llega a main
+        layer["url"] = f"{lakefs_repo_ui}/objects?ref={s.lakefs_main_branch}&path={layer['layer']}%2F"
+    return {"services": [i for i in items if i.get("enabled", True) or i["checks"]],
+            "storage": {"repo": s.lakefs_repo, "bucket": s.lakefs_bucket, "lakefs_url": lakefs_repo_ui,
+                        "main_branch": s.lakefs_main_branch, "campaign_branch": "campaign-<id>",
+                        "persistent": s.storage_persistent, "data_dir": s.storage_data_dir, "layers": layers}}
 
 
 @app.get("/platforms")
 async def list_platforms() -> list[dict]:
-    return [{"id": k, "aspect": v.get("aspect"), "resolution": v.get("resolution"),
-             "ideal_duration_s": v.get("ideal_duration_s")} for k, v in sorted(platforms().items())]
+    from studio.platforms import target_platforms
+    return [{"id": k, "aspect": platforms()[k].get("aspect"), "resolution": platforms()[k].get("resolution"),
+             "ideal_duration_s": platforms()[k].get("ideal_duration_s")} for k in target_platforms()]
 
 
 LAYERS = ("bronze/", "silver/", "gold/")
@@ -84,8 +145,11 @@ LAYERS = ("bronze/", "silver/", "gold/")
 @app.get("/assets")
 async def list_assets(prefix: str = Query("bronze/", description="prefijo: bronze/, silver/ o gold/…"),
                       branch: str = Query("", description="rama de lakeFS (por defecto main)"),
-                      limit: int = Query(200, le=1000)) -> list[dict]:
-    """Material del lago por capa. Bronze y gold se leen en main; silver, en la rama de la campaña."""
+                      limit: int = Query(200, le=1000),
+                      previews: bool = Query(False, description="añade la URL firmada de cada fichero (miniaturas)"),
+                      ) -> list[dict]:
+    """Material del lago por capa. Bronze y gold se leen en main; silver, en la rama de la campaña. Con
+    `previews`, solo vídeos e imágenes y cada fila lleva `url` (firmada, para la miniatura en el navegador)."""
     if not prefix.startswith(LAYERS) or ".." in prefix:
         raise HTTPException(400, "El prefijo debe empezar por bronze/, silver/ o gold/")
     if branch and not (branch == get_settings().lakefs_main_branch or branch.startswith("campaign-")):
@@ -100,7 +164,11 @@ async def list_assets(prefix: str = Query("bronze/", description="prefijo: bronz
     internal = prefix.split("/")[1:2] and prefix.split("/")[1].startswith("_")
     paths = [p for p in paths if not p.endswith(".probe.json")
              and (internal or not (p.count("/") >= 2 and p.split("/")[1].startswith("_")))]
-    return [{"path": p, "kind": _kind(p), "layer": p.split("/", 1)[0], "branch": ref} for p in paths]
+    rows = [{"path": p, "kind": _kind(p), "layer": p.split("/", 1)[0], "branch": ref} for p in paths]
+    if not previews:
+        return rows
+    rows = [r for r in rows if r["kind"] in ("video", "image")]
+    return await asyncio.to_thread(_with_preview_urls, rows)
 
 
 
@@ -240,7 +308,8 @@ async def list_campaigns(limit: int = Query(50, le=200)) -> list[dict]:
 @app.post("/campaigns")
 async def submit(brief: Brief) -> dict:
     for v in brief.effective_videos():
-        unknown = set(v.platforms) - set(platforms())
+        from studio.platforms import target_platforms
+        unknown = set(v.platforms) - set(target_platforms())
         if unknown:
             raise HTTPException(422, f"Vídeo '{v.title}': plataformas desconocidas {sorted(unknown)}")
     caps = capabilities()
@@ -279,6 +348,64 @@ async def status(campaign_id: str) -> dict:
         if _not_found(e):
             raise HTTPException(404, f"Campaña no encontrada: {campaign_id}") from e
         raise HTTPException(503, f"No se pudo consultar la campaña: {e}") from e
+
+
+def _final_pieces(outputs: list[dict]) -> dict:
+    """De todas las salidas de un entregable, las que se publican: el master (vídeo master_*), los subtítulos
+    (.srt) y el copy (copy*.json). Si hay varias versiones, la más alta (v3 > v2 > v1)."""
+    def last(pred: Any) -> dict | None:
+        hits = [o for o in outputs if pred(o["path"].rsplit("/", 1)[-1].lower())]
+        return sorted(hits, key=lambda o: o["path"])[-1] if hits else None
+    return {"master": last(lambda n: n.startswith("master") and n.endswith((".mp4", ".mov"))),
+            "captions": last(lambda n: n.endswith((".srt", ".vtt"))),
+            "copy": last(lambda n: n.startswith("copy") and n.endswith(".json"))}
+
+
+def _publish_package(s: Any, outputs: list[dict]) -> dict | None:
+    """publish.json del entregable (fase 5) con cada variante como fichero del lago (para firmar su URL)."""
+    from studio.models import AssetRef
+
+    ref = next((o for o in reversed(outputs) if o["path"].endswith("publish/publish.json")), None)
+    if not ref:
+        return None
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = json.loads(s.get_file(AssetRef.model_validate(ref), Path(tmp) / "p.json").read_text("utf-8"))
+    except Exception:  # noqa: BLE001 - sin el paquete se muestran las piezas finales de siempre
+        return None
+    for v in pkg.get("variants", []):
+        if v.get("path"):
+            v["file"] = {"layer": v["path"].split("/", 1)[0], "path": v["path"], "branch": ref.get("branch", "main"),
+                         "kind": "video"}
+    return pkg
+
+
+@app.get("/campaigns/{campaign_id}/results")
+async def campaign_results(campaign_id: str) -> dict:
+    """Entregables promovidos a gold: manifiesto (QA y salidas) y las piezas finales con URL para ver o descargar."""
+    from studio.medallion.layers import Layer, slug
+
+    def read() -> list[dict]:
+        from studio.api.deps import store
+        s = store()
+        main = get_settings().lakefs_main_branch
+        out = []
+        for p in sorted(s.list(f"{Layer.GOLD}/{slug(campaign_id)}/", main, 500)):
+            if not p.endswith("/manifest.json"):
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                from studio.models import AssetRef
+                f = s.get_file(AssetRef(layer=Layer.GOLD, path=p, branch=main), Path(tmp) / "m.json")
+                m = json.loads(f.read_text(encoding="utf-8"))
+            out.append({**m, "manifest_path": p, "final": _final_pieces(m.get("outputs", [])),
+                        "publish": _publish_package(s, m.get("outputs", []))})
+        return out
+
+    try:
+        items = await asyncio.to_thread(read)
+    except Exception as e:  # noqa: BLE001 - lakeFS caído: la página sigue sin resultados
+        raise HTTPException(503, f"No se pudieron leer los resultados aprobados de la campaña: {e}") from e
+    return {"results": await asyncio.to_thread(_with_preview_urls, items)}
 
 
 @app.get("/campaigns/{campaign_id}/gates")

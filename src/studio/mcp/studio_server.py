@@ -14,7 +14,7 @@ from mcp.server.mcpserver import MCPServer
 
 from studio.models import AssetRef, Brief, VideoTopic
 from studio.orchestrator.client import Studio
-from studio.platforms import platforms
+from studio.platforms import target_platforms
 
 server = MCPServer("studio", instructions=(
     "Cabina de control de la plataforma de producción. Lanza campañas desde briefs, consulta su "
@@ -41,7 +41,7 @@ async def gate_detail(gate_id: str) -> dict[str, Any] | None:
 @server.tool()
 def list_platforms() -> list[str]:
     """Plataformas configuradas (claves válidas para Brief.platforms)."""
-    return sorted(platforms())
+    return target_platforms()
 
 
 @server.tool()
@@ -55,13 +55,18 @@ async def submit_brief(title: str, objective: str, platforms: list[str], audienc
 
     videos: una campaña puede tener varios vídeos, cada uno con su temática, p.ej.
     [{"title": "Ep. 1", "topic": "Cómo elegir zapatilla", "source_asset_paths": ["bronze/..."],
-      "platforms": ["tiktok"], "language": "en", "voice_id": "john-uk"}].
+      "platforms": ["tiktok"], "language": "en", "voice_id": "john-uk",
+      "treatments": {"edit": "new_edit", "captions": true, "motion": true, "voiceover": true,
+                     "intensity": "medium"}}].
+    treatments (qué hacer con el vídeo; lo marcado es obligatorio, lo demás lo decide la IA):
+    edit auto | new_edit (montaje nuevo con cortes) | keep_edit (mantener el montaje subido y trabajar
+    encima); captions, motion, voiceover, genai, images, grade_mix (bool); intensity light | medium | full.
     Sin videos, la campaña es un único vídeo con el objetivo como temática.
     language ("es" | "en") y voice_id son los de la campaña; cada vídeo puede fijar los suyos.
     """
     vids = [VideoTopic(title=v["title"], topic=v["topic"], notes=v.get("notes", ""),
                        platforms=v.get("platforms") or [], language=v.get("language") or None,
-                       voice_id=v.get("voice_id", ""),
+                       voice_id=v.get("voice_id", ""), treatments=v.get("treatments") or {},
                        source_assets=[AssetRef(layer="bronze", path=p)  # type: ignore[arg-type]
                                       for p in v.get("source_asset_paths", [])]) for v in (videos or [])]
     brief = Brief(title=title, objective=objective, platforms=platforms, audience=audience, tone=tone,

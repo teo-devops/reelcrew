@@ -242,3 +242,48 @@ async def test_bridge_reconcile_only_decides_kitsu_gates(monkeypatch):
     monkeypatch.setattr(kitsu_bridge, "_read_task", lambda tid: states[tid])
     assert await kitsu_bridge.reconcile(FakeStudio()) == 1
     assert sent == [("c--v--d:edit:0", False, "[Kitsu] más corto", "Ana")]
+
+
+# ---------------------------------------------------------------- tratamientos por vídeo (ADR-0009)
+def _vid(**treatments) -> VideoTopic:
+    return VideoTopic(id="v1", title="a", topic="x", treatments=treatments,
+                      source_assets=[AssetRef(layer="bronze", path="bronze/p/2026-11-25/movil/a.mp4", kind="video")])
+
+
+def test_apply_treatments_forces_what_was_asked():
+    from studio.orchestrator.treatments import apply_treatments
+    p = apply_treatments(_plan("v1"), [_vid(edit="new_edit", captions=True, voiceover=True, grade_mix=True,
+                                            images=True, intensity="full")])
+    d = p.deliverables[0]
+    assert (d.edit_mode, d.needs_captions, d.needs_voiceover, d.needs_grade_mix, d.needs_thumbnail, d.intensity) == \
+        ("full_edit", True, True, True, True, "full")
+    assert d.needs_genai is False                     # no marcado: lo decide la IA (aquí no lo puso)
+
+
+def test_keep_edit_uses_the_uploaded_video_as_base_and_skips_grade():
+    from studio.orchestrator.treatments import apply_treatments
+    d = apply_treatments(_plan("v1"), [_vid(edit="keep_edit", motion=True, grade_mix=True)]).deliverables[0]
+    assert d.edit_mode == "overlay_on_base" and d.base_asset.endswith("a.mp4")
+    assert d.needs_motion and not d.needs_grade_mix   # la base no se toca
+
+
+def test_keep_edit_without_video_material_is_rejected():
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError, match="Mantener mi montaje"):
+        VideoTopic(title="a", topic="x", treatments={"edit": "keep_edit"})
+
+
+def test_production_must_honour_treatments():
+    from studio.models import ProductionPlan, Role, TaskGraph, TaskSpec
+    from studio.orchestrator.treatments import apply_treatments
+    plan = apply_treatments(_plan("v1"), [_vid(voiceover=True)])
+    only_edit = TaskGraph(deliverable_id="d0", tasks=[TaskSpec(id="edit", role=Role.STORY_EDITOR, objective="o")])
+    with pytest.raises(ValueError, match="voz en off"):
+        check_production(plan, ProductionPlan(brief_id="b", graphs=[only_edit]))
+    ok = TaskGraph(deliverable_id="d0", tasks=[TaskSpec(id="vo", role=Role.VOICE_ARTIST, objective="o"),
+                                                TaskSpec(id="edit", role=Role.STORY_EDITOR, objective="o",
+                                                         depends_on=["vo"])])
+    check_production(plan, ProductionPlan(brief_id="b", graphs=[ok]))
+    keep = apply_treatments(_plan("v1"), [_vid(edit="keep_edit")])
+    with pytest.raises(ValueError, match="overlay_on_base"):
+        check_production(keep, ProductionPlan(brief_id="b", graphs=[only_edit]))

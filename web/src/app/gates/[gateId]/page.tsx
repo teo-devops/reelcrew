@@ -4,18 +4,34 @@ import { useRouter } from "next/navigation";
 import { use } from "react";
 import { AppShell } from "@/components/studio/app-shell";
 import { GateDecision } from "@/components/studio/gate-decision";
+import { Tag } from "@/components/studio/layer-badge";
 import { MediaPreview } from "@/components/studio/media-preview";
+import { PageHeader } from "@/components/studio/page-header";
+import { PhoneMockup } from "@/components/studio/phone-mockup";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
+import { StyleMatch } from "@/components/studio/style-match";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
-import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, revisionLabel, usd } from "@/lib/format";
+import {
+  ago,
+  dateTime,
+  deliverableLabel,
+  deliverableWork,
+  GATE_KIND_LABEL,
+  kitsuProjectUrl,
+  platformLabel,
+  revisionLabel,
+  treatmentsLine,
+  usd,
+} from "@/lib/format";
 import type { AssetRef, CampaignStatus, CreativePlan, DeliverableSpec, Gate, QAReport, VideoTopic } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { Criteria, DecideBar, GATE_PURPOSE, WhatToCheck } from "./review-guide";
 
 const DECISION_LABEL: Record<string, string> = {
   approved: "aprobado",
-  rejected: "rechazado",
+  rejected: "con cambios pedidos",
   timeout: "caducado sin respuesta",
   pending: "pendiente",
 };
@@ -56,13 +72,23 @@ function PlanReview({ plan, videos }: { plan: CreativePlan; videos: VideoTopic[]
       {videos.map((v) => (
         <div key={v.id} className="flex flex-col gap-2">
           <h3 className="text-lead font-medium">{v.topic}</h3>
+          {v.treatments && <p className="text-caption text-text-muted">{treatmentsLine(v.treatments)}</p>}
           <ul className="flex flex-col gap-2">
             {plan.deliverables
               .filter((d) => (videos.some((x) => x.id === d.video_id) ? d.video_id : videos[0]?.id) === v.id)
               .map((d) => (
-                <li key={d.id}>
-                  <span className="font-medium">{deliverableLabel(d)}</span>
-                  {d.hook && <span className="text-text-muted"> — hook: {d.hook}</span>}
+                <li key={d.id} className="flex flex-col gap-1">
+                  <div>
+                    <span className="font-medium">{deliverableLabel(d)}</span>
+                    {d.hook && <span className="text-text-muted"> — hook: {d.hook}</span>}
+                  </div>
+                  <ul className="flex flex-wrap gap-1" aria-label="Qué lleva este entregable">
+                    {deliverableWork(d).map((w) => (
+                      <li key={w}>
+                        <Tag>{w}</Tag>
+                      </li>
+                    ))}
+                  </ul>
                 </li>
               ))}
           </ul>
@@ -96,7 +122,7 @@ function QaResult({ qa }: { qa: QAReport | null }) {
   if (!qa) return null;
   return (
     <div className="flex flex-col gap-1">
-      <p className="font-medium">{qa.passed ? "QA superado" : "QA no superado"}</p>
+      <p className="font-medium">{qa.passed ? "Control de calidad superado" : "Control de calidad no superado"}</p>
       {qa.blocking_issues.length > 0 && (
         <ul className="list-disc pl-6 text-text-muted">
           {qa.blocking_issues.map((b, i) => (
@@ -104,6 +130,7 @@ function QaResult({ qa }: { qa: QAReport | null }) {
           ))}
         </ul>
       )}
+      <StyleMatch qa={qa} />
     </div>
   );
 }
@@ -171,6 +198,26 @@ export default function GatePage({ params }: { params: Promise<{ gateId: string 
     [g?.campaign_id, g?.kind],
   );
 
+  // El vídeo que se revisa, en el marco de su red: la salida de la tarea o la última del primer entregable aprobado
+  const finalItems = (g?.kind === "final-review" ? ((g.payload.approved as FinalItem[] | undefined) ?? []) : []);
+  const preview: AssetRef | undefined =
+    g?.kind === "task"
+      ? ((g.payload.outputs as AssetRef[] | undefined) ?? []).find((o) => o.kind === "video" && o.url)
+      : finalItems.flatMap((d) => (d.outputs ?? []).slice(-1)).find((o) => o.kind === "video" && o.url);
+  const previewPlatform =
+    g?.kind === "final-review"
+      ? finalItems[0]?.platform
+      : Object.values(campaign.data?.children_status ?? {})
+          .flatMap((s) => ("deliverable" in s && s.deliverable ? [s.deliverable] : []))
+          .find((d) => d.id === g?.deliverable_id)?.platform;
+  // En las tareas la red sale de la campaña: se espera a tenerla para no pintar un marco y cambiarlo después
+  const platformKnown = g?.kind === "final-review" || campaign.data !== undefined || campaign.error !== undefined;
+  const platform = preview && platformKnown ? previewPlatform || "instagram_reels" : "";
+  const spec = useApi(() => (platform ? api.mockupSpec(platform) : Promise.resolve(undefined)), [platform], {
+    key: `mockup:${platform || "none"}`,
+    refetchOnFocus: false,
+  });
+
   if (gate.loading && !g) {
     return (
       <AppShell>
@@ -183,9 +230,9 @@ export default function GatePage({ params }: { params: Promise<{ gateId: string 
     return (
       <AppShell>
         {notFound ? (
-          <ErrorState title="Aprobación no encontrada" message={`No existe ninguna aprobación con id ${id}.`} />
+          <ErrorState title="Revisión no encontrada" message={`No hay ninguna revisión con id ${id}. Puede que ya esté resuelta.`} />
         ) : (
-          <ErrorState title="No se pudo cargar la aprobación" message={gate.error?.message} onRetry={gate.retry} />
+          <ErrorState title="No se pudo cargar la revisión" message={gate.error?.message} onRetry={gate.retry} />
         )}
       </AppShell>
     );
@@ -226,7 +273,7 @@ export default function GatePage({ params }: { params: Promise<{ gateId: string 
         </ol>
       </nav>
 
-      <h1 className="text-title font-medium">{gateTitle(g)}</h1>
+      <PageHeader eyebrow="Estudio" title={gateTitle(g)} description={GATE_PURPOSE[g.kind]} />
       {campaign.error && (
         <ErrorState
           title="No se pudieron cargar los datos de la campaña"
@@ -235,6 +282,18 @@ export default function GatePage({ params }: { params: Promise<{ gateId: string 
         />
       )}
 
+      <div className={preview && spec.data ? "grid gap-8 lg:grid-cols-[var(--layout-mockup)_minmax(0,1fr)]" : ""}>
+      {preview && spec.data && (
+        // El vídeo en el marco de la red, fijo mientras se lee lo demás: así se ve lo que tapa la interfaz.
+        // En pantallas pequeñas no hace falta: el vídeo ya está en «Qué revisar» y la pantalla es el móvil.
+        <div className="hidden lg:block">
+          <div className="sticky top-8">
+            <PhoneMockup spec={spec.data} base={preview} />
+          </div>
+        </div>
+      )}
+      <div className="flex min-w-0 flex-col gap-8">
+      <WhatToCheck kind={g.kind} hasCriteria={g.acceptance_criteria.length > 0} />
       <Card className="flex flex-col gap-4">
         <h2 className="text-section font-medium">Qué revisar</h2>
         {g.kind === "creative-plan" && g.payload.plan ? (
@@ -247,6 +306,37 @@ export default function GatePage({ params }: { params: Promise<{ gateId: string 
             specs={specs}
             kitsu={kitsuProjectUrl((campaignGates.data?.gates ?? []).map((x) => x.kitsu_url).filter(Boolean))}
           />
+        ) : g.kind === "resolve-session" ? (
+          <div className="flex flex-col gap-3">
+            <p>
+              El montaje está abierto en Resolve: proyecto <span className="font-mono">{String(g.payload.project ?? "—")}</span>,
+              timeline <span className="font-mono">{String(g.payload.timeline ?? "—")}</span>
+              {Array.isArray(g.payload.size) && g.payload.fps != null && ` (${(g.payload.size as number[]).join("×")} a ${g.payload.fps} fps)`}. Ajusta
+              color y mezcla con el agente en la estación con Resolve:
+            </p>
+            <pre className="overflow-x-auto rounded-md bg-surface-muted p-3 font-mono text-caption">{String(g.payload.command ?? "")}</pre>
+            <p className="text-text-muted">
+              Caduca {dateTime(g.payload.expires_at as string | undefined)} ({ago(g.payload.expires_at as string | undefined)}); después se entrega el
+              master sin Resolve, que ya existe. El grafismo se añade como capa al renderizar.
+            </p>
+            {Array.isArray(g.payload.notes) && g.payload.notes.length > 0 && (
+              <ul className="list-disc pl-6">
+                {(g.payload.notes as string[]).map((n, i) => (
+                  <li key={i}>{n}</li>
+                ))}
+              </ul>
+            )}
+            {Array.isArray(g.payload.problems) && g.payload.problems.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="font-medium">La revisión anterior no cumplió</p>
+                <ul className="list-disc pl-6 text-text-muted">
+                  {(g.payload.problems as string[]).map((p, i) => (
+                    <li key={i}>{p}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
         ) : g.kind === "budget" ? (
           <div className="flex flex-col gap-3">
             <p>
@@ -278,18 +368,7 @@ export default function GatePage({ params }: { params: Promise<{ gateId: string 
         )}
       </Card>
 
-      {g.acceptance_criteria.length > 0 && (
-        <section aria-labelledby="criteria-title" className="flex flex-col gap-2">
-          <h2 id="criteria-title" className="text-section font-medium">
-            Criterios de aceptación
-          </h2>
-          <ul className="list-disc pl-6">
-            {g.acceptance_criteria.map((a, i) => (
-              <li key={i}>{a}</li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <Criteria key={g.id} items={g.acceptance_criteria} />
 
       {g.history.length > 0 && (
         <section aria-labelledby="history-title" className="flex flex-col gap-2">
@@ -310,18 +389,21 @@ export default function GatePage({ params }: { params: Promise<{ gateId: string 
         </section>
       )}
 
-      <section aria-labelledby="decision-title" className="flex flex-col gap-4">
+      {g.status === "pending" && <DecideBar target="decidir" />}
+      <section id="decidir" aria-labelledby="decision-title" className="flex scroll-mt-8 flex-col gap-4">
         <h2 id="decision-title" className="text-section font-medium">
           Decisión
         </h2>
         {g.status !== "pending" ? (
           <p role="status" className="rounded-md border border-border bg-surface p-4">
-            Ya está {DECISION_LABEL[g.status] ?? g.status}
-            {g.decided_by && g.status !== "timeout" && ` por ${g.decided_by}`}.{g.notes && ` Notas: ${g.notes}`}
+            {g.status === "rejected"
+              ? `Se pidieron cambios${g.decided_by ? ` (${g.decided_by})` : ""}.`
+              : `Ya está ${DECISION_LABEL[g.status] ?? g.status}${g.decided_by && g.status !== "timeout" ? ` por ${g.decided_by}` : ""}.`}
+            {g.notes && ` Notas: ${g.notes}`}
           </p>
         ) : g.review_in === "kitsu" ? (
           <div className="flex flex-col gap-3 rounded-md border border-border bg-surface p-4">
-            <p>Se revisa en Kitsu: ahí puedes anotar el vídeo por fotograma. Done aprueba; Retake con comentario rechaza.</p>
+            <p>Se revisa en Kitsu: ahí puedes anotar el vídeo por fotograma. Done aprueba; Retake con un comentario pide cambios.</p>
             {g.kitsu_url && (
               <div>
                 <Button asChild>
@@ -344,6 +426,8 @@ export default function GatePage({ params }: { params: Promise<{ gateId: string 
           </Card>
         )}
       </section>
+      </div>
+      </div>
     </AppShell>
   );
 }

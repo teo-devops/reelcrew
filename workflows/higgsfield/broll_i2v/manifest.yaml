@@ -2,6 +2,7 @@
 # Higgsfield. Rellena `model` con la ruta del modelo que elija el equipo (console.higgsfield.ai) y
 # añade sus campos (duración, aspecto…) según su página de API. Hasta entonces la plantilla no se ofrece.
 family: video
+label: "Imagen → b-roll"          # nombre que ve la persona (web); el id es el de la carpeta
 description: "B-roll de unos segundos a partir de una imagen (input_asset_path) y una indicación de movimiento."
 model: "<ruta-del-modelo-de-video>"
 est_usd: 1.0

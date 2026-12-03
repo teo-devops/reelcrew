@@ -84,25 +84,75 @@ capabilities:
     providers:
       ffmpeg: {activity: conform_otio_ffmpeg, queue: studio-media}
 
+  # Acabado: sin NLE por defecto (ffmpeg en el cluster, ADR-0009). Resolve solo si STUDIO_RESOLVE_ENABLED=true
+  # y hay una workstation con su worker (cola resolve-edge).
   timeline.conform:
-    description: "Materializar un timeline OTIO dentro de la NLE para acabado (color, audio, gfx)"
-    default_provider: resolve
+    description: "Materializar un timeline OTIO para acabado: intermedio desde originales con el audio mezclado
+      (ffmpeg, sin NLE) o timeline en la NLE (resolve)"
+    default_provider: ffmpeg
     providers:
-      resolve: {activity: conform_otio_resolve, queue: resolve-edge}
+      ffmpeg:  {activity: conform_master_ffmpeg, queue: studio-media}
+      resolve: {activity: conform_otio_resolve, queue: resolve-jobs, requires: [resolve_enabled]}
 
   render.master:
     description: "Renderizar el master de una plataforma: desde la timeline de la NLE (resolve) o, en
       entregables overlay_on_base, componiendo la base intacta + overlays con alfa (ffmpeg, sin NLE)"
-    default_provider: resolve
+    default_provider: ffmpeg
     providers:
-      resolve: {activity: render_resolve, queue: resolve-edge}
+      resolve: {activity: render_resolve, queue: resolve-jobs, requires: [resolve_enabled]}
       ffmpeg:  {activity: render_master_ffmpeg, queue: studio-media}
+
+  media.frame:
+    description: "Fotogramas de un vídeo del material en los segundos pedidos (PNG en silver): imagen de partida
+      para rehacer un plano con una plantilla imagen -> vídeo, o para la portada"
+    default_provider: ffmpeg
+    providers:
+      ffmpeg: {activity: extract_frame_ffmpeg, queue: studio-media}
+
+  media.transcribe:
+    description: "Transcribir un vídeo o audio del material con timestamps por palabra (faster-whisper) y detectar
+      sus cortes de plano: transcript.json y scenes.json en silver, sin instalar nada en el agente"
+    default_provider: whisper
+    providers:
+      whisper: {activity: transcribe_whisper, queue: studio-media}
+
+  text.semantics:
+    description: "Estructurar lo que dice un vídeo desde su transcripción (sentences.json): capítulos con titular e
+      icono, términos por clase (técnico, jerga, énfasis, negativo, positivo), grafía canónica de nombres, ganchos
+      y CTA hablado, en semantics.json. Un análisis por transcripción (caché por hash); el código descarta lo que no
+      se dice (ADR-0011)"
+    default_provider: claude
+    providers:
+      claude: {activity: analyze_transcript_job, queue: studio-agents}
+
+  media.benchmark:
+    description: "Medir el estilo de un vídeo de referencia (ADR-0012): ritmo, habla, subtítulos y rótulos (OCR),
+      punch-ins y zooms, transiciones, color y audio, más hojas de fotogramas para la lectura de diseño"
+    default_provider: local
+    providers:
+      local: {activity: measure_reference_job, queue: studio-media}
+
+  text.style:
+    description: "Leer la línea de diseño y la línea gráfica de una referencia ya medida (hojas de fotogramas +
+      medidas + transcripción): style.json y STYLE.md. Las cifras salen de las medidas, nunca del modelo"
+    default_provider: claude
+    providers:
+      claude: {activity: style_profile_job, queue: studio-agents}
+
+  media.color:
+    description: "Medir el color de planos del material antes/después de un look (look_v{n}.json): luma, clipping,
+      saturación global y del magenta, tono de piel y continuidad entre planos (ΔE, stops), con stills en silver"
+    default_provider: ffmpeg
+    providers:
+      ffmpeg: {activity: color_check_ffmpeg, queue: studio-media}
 
   gfx.overlay:
     description: "Grafismo como capa: overlay con alfa sincronizado a la voz (o su hoja de contacto)
-      desde un plan de cues en silver. reelkit = motor vectorial determinista; hyperframes = HTML/GSAP"
+      desde un plan de cues en silver. reelkit = motor vectorial determinista; hyperframes = HTML/GSAP;
+      ass = subtítulo palabra a palabra + pastillas por capítulo como .ass (texto que el master quema con libass)"
     default_provider: reelkit
     providers:
       reelkit:     {activity: render_overlay_reelkit, queue: studio-media, templates: reelkit}
+      ass:         {activity: render_overlay_ass, queue: studio-media, templates: reelkit}
       hyperframes: {activity: render_overlay_hyperframes, queue: gfx-html, templates: hyperframes,
                     requires: [gfx_html_enabled]}

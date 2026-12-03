@@ -1,20 +1,24 @@
 "use client";
+import { Download } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { use, useCallback, useEffect, useRef } from "react";
 import { AgentActivity } from "@/components/studio/agent-activity";
 import { AppShell } from "@/components/studio/app-shell";
 import { PageHeader } from "@/components/studio/page-header";
+import { MediaPreview } from "@/components/studio/media-preview";
 import { EmptyState, ErrorState, LoadingState } from "@/components/studio/states";
-import { StageTrack } from "@/components/studio/stage-track";
+import { StyleMatch } from "@/components/studio/style-match";
+import { StatusBadge } from "@/components/studio/status-badge";
 import { TaskDag } from "@/components/studio/task-dag";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
-import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, stageLabel, usd } from "@/lib/format";
-import type { CampaignStatus, Gate, StatusView } from "@/lib/types";
+import { deliverableLabel, GATE_KIND_LABEL, kitsuProjectUrl, platformLabel, stageLabel, treatmentsLine, usd } from "@/lib/format";
+import type { AssetRef, CampaignResult, CampaignStatus, Gate, PublishPackage, StatusView } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { CampaignControl } from "./campaign-control";
+import { nowDoing, ProductionScene } from "./production-scene";
 
 const LANGUAGE_LABEL: Record<string, string> = { es: "Español", en: "English" };
 
@@ -30,12 +34,123 @@ function isView(s: StatusView | { error: string }): s is StatusView {
   return !("error" in s);
 }
 
+/** Paquete de publicación: una fila por variante (medidas, recomendada, descarga) y la guía de subida. */
+function PublishBlock({ pkg }: { pkg: PublishPackage }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="font-medium">Publicar en {pkg.network}</p>
+      <ul className="flex flex-col gap-3">
+        {pkg.variants.map((v) => (
+          <li key={v.id} className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium">{v.label || v.id}</span>
+              {!v.path ? (
+                <StatusBadge status="skipped" />
+              ) : (v.problems?.length ?? 0) > 0 ? (
+                <StatusBadge status="failed">Con problemas</StatusBadge>
+              ) : v.id === pkg.recommended ? (
+                <StatusBadge status="done">Recomendada</StatusBadge>
+              ) : null}
+            </div>
+            {v.why && <p className="text-text-muted">{v.why}</p>}
+            {v.path ? (
+              <>
+                <p className="text-caption text-text-muted tabular-nums">
+                  {v.width}×{v.height} · {v.fps} fps · {v.codec} · {v.video_mbps} Mb/s · {v.size_mb} MB
+                </p>
+                {(v.problems?.length ?? 0) > 0 && (
+                  <ul className="list-disc pl-6 text-text-muted">
+                    {v.problems!.map((p, i) => (
+                      <li key={i}>{p}</li>
+                    ))}
+                  </ul>
+                )}
+                {v.file?.url && (
+                  <a
+                    href={v.file.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex w-fit items-center gap-2 text-caption text-primary hover:underline"
+                  >
+                    <Download className="size-4" aria-hidden />
+                    Descargar {v.label || v.id}
+                    <span className="sr-only"> (se abre en otra pestaña)</span>
+                  </a>
+                )}
+              </>
+            ) : (
+              <p className="text-caption text-text-muted">{v.skipped}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {pkg.guide.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <p className="font-medium">Cómo subirlo</p>
+          <ol className="list-decimal pl-6 text-text-muted">
+            {pkg.guide.map((g, i) => (
+              <li key={i}>{g}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Lo que se publica de un entregable aprobado (gold): el master para ver y descargar, subtítulos y copy. */
+function DeliverableResult({ result }: { result: CampaignResult | null }) {
+  if (!result) return null;
+  const { master, captions, copy } = result.final;
+  const files = [captions, copy].filter((a): a is AssetRef => Boolean(a));
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="font-medium">Listo para publicar</p>
+      {master ? (
+        <div className="flex flex-col gap-2">
+          <MediaPreview asset={master} />
+          {!result.publish?.variants.some((v) => v.file?.url) && master.url && (
+            <a
+              href={master.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex w-fit items-center gap-2 text-caption text-primary hover:underline"
+            >
+              <Download className="size-4" aria-hidden />
+              Abrir el master para descargarlo
+              <span className="sr-only"> (se abre en otra pestaña)</span>
+            </a>
+          )}
+        </div>
+      ) : (
+        <p className="text-caption text-text-muted">El entregable está aprobado, pero entre sus ficheros no hay un master.</p>
+      )}
+      {result.publish && <PublishBlock pkg={result.publish} />}
+      {files.length > 0 && (
+        <ul className="flex flex-col gap-4">
+          {files.map((a) => (
+            <li key={a.path}>
+              <MediaPreview asset={a} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const decision = useSearchParams().get("decision"); // confirmación al volver de un gate
   const status = useApi(() => api.campaign(id), [id]);
   const gates = useApi(() => api.campaignGates(id), [id]);
+  const results = useApi(() => api.campaignResults(id), [id]); // entregables en gold: master, subtítulos y copy
   const voices = useApi(api.voices, [], { key: "voices", refetchOnFocus: false }); // nombre de la voz de cada vídeo (sin lakeFS se queda el id)
+  const firstPlatform = status.data?.videos[0]?.platforms?.[0] ?? "instagram_reels";
+  const spec = useApi(() => api.mockupSpec(firstPlatform), [firstPlatform], {
+    key: `mockup:${firstPlatform}`,
+    refetchOnFocus: false,
+  });
   const lastSnapshot = useRef(0);
   const voiceName = (vid: string) => voices.data?.find((x) => x.id === vid && !x.error)?.display_name || vid;
   const pendingKey = useRef("");
@@ -61,6 +176,15 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
     }
   }, [key, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Los resultados se promueven al final de la campaña: se vuelven a pedir solo cuando la etapa CAMBIA a "done"
+  // (al abrir una campaña ya terminada basta la petición inicial).
+  const stage = data?.stage;
+  const prevStage = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (stage === "done" && prevStage.current !== undefined && prevStage.current !== "done") void results.retry();
+    prevStage.current = stage;
+  }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const t = setInterval(() => {
       if (Date.now() - lastSnapshot.current > POLL_MS * 1.5) void status.retry();
@@ -80,7 +204,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
     return (
       <AppShell>
         {notFound ? (
-          <ErrorState title="Campaña no encontrada" message={`No existe ninguna campaña con id ${id}.`} />
+          <ErrorState title="No encontramos este vídeo" message={`No hay ningún vídeo con id ${id}. Puede que se haya borrado o que el enlace esté mal.`} />
         ) : (
           <ErrorState title="No se pudo cargar la campaña" message={status.error.message} onRetry={status.retry} />
         )}
@@ -96,54 +220,45 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   const brokenChildren = childEntries.filter(([, c]) => !isView(c)).map(([cid]) => cid);
   const kitsuProject = kitsuProjectUrl((gates.data?.gates ?? []).map((g) => g.kitsu_url).filter(Boolean));
   const deliverableOf = (dlvId: string) => children.find((c) => c.deliverable?.id === dlvId)?.deliverable ?? null;
+  const resultOf = (dlvId: string) => results.data?.results.find((r) => r.deliverable_id === dlvId) ?? null;
+  /** Qué vídeo y qué entregable es una revisión, en palabras (importa cuando la campaña tiene varios vídeos). */
+  const contextOf = (g: Gate) => {
+    const dlv = g.deliverable_id ? deliverableOf(g.deliverable_id) : null;
+    return [
+      g.video_id && (data.videos.find((v) => v.id === g.video_id)?.topic ?? g.video_id),
+      g.deliverable_id && (dlv ? deliverableLabel(dlv) : g.deliverable_id),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
 
   return (
     <AppShell aside={<AgentActivity campaignId={id} onSnapshot={onSnapshot} />}>
       <nav aria-label="Migas de pan" className="text-caption text-text-muted">
         <Link href="/campaigns" className="hover:text-text">
-          Campañas
+          Mis vídeos
         </Link>{" "}
         / <span className="font-mono">{id}</span>
       </nav>
       <PageHeader
-        eyebrow="Producción"
+        eyebrow="Estudio"
         title={data.title || id}
         description={
-          <>
-            {data.cancelled ? "Cancelada" : data.paused ? `En pausa · ${stageLabel(data.stage)}` : stageLabel(data.stage)}{" "}
-            · coste {usd(data.cost_usd)}
-            {data.budget_usd ? ` de ${usd(data.budget_usd)}` : ""}
-          </>
+          data.cancelled
+            ? "Cancelada"
+            : data.paused
+              ? `En pausa · ${stageLabel(data.stage)}`
+              : `${data.videos.length === 1 ? "1 vídeo" : `${data.videos.length} vídeos`} · ${stageLabel(data.stage)}`
         }
         actions={
           running && !data.cancelled ? (
             <CampaignControl campaignId={id} paused={Boolean(data.paused)} onChanged={() => void status.retry()} />
           ) : undefined
         }
-      >
-        <StageTrack stage={data.stage} />
-        <ul className="flex flex-wrap gap-4">
-          {TOOL_LINKS.filter((l) => data.links[l.key]).map((l) => (
-            <li key={l.key}>
-              <a href={data.links[l.key]} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                {l.label}
-                <span className="sr-only"> (se abre en otra pestaña)</span>
-              </a>
-            </li>
-          ))}
-          {kitsuProject && (
-            <li>
-              <a href={kitsuProject} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                Proyecto en Kitsu
-                <span className="sr-only"> (se abre en otra pestaña)</span>
-              </a>
-            </li>
-          )}
-        </ul>
-      </PageHeader>
+      />
       {decision && (
         <p role="status" className="rounded-md border border-border bg-surface p-4">
-          Decisión enviada: {decision}. El agente continúa con ella.
+          Decisión enviada: {decision}. El estudio sigue con ella.
         </p>
       )}
       {status.error && (
@@ -154,16 +269,26 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
         />
       )}
 
+      <ProductionScene
+        stage={data.stage}
+        running={running}
+        paused={Boolean(data.paused)}
+        cancelled={Boolean(data.cancelled)}
+        pending={pending}
+        pendingContext={pending[0] ? contextOf(pending[0]) : undefined}
+        loadingGates={gates.loading && !gates.data}
+        master={results.data?.results[0]?.final.master}
+        spec={spec.data}
+        doing={nowDoing(children, data.stage)}
+      />
+
+      {(pending.length > 1 || gates.error || pending.some((g) => g.review_in === "kitsu")) && (
       <section aria-labelledby="pending-title" className="flex flex-col gap-3">
         <h2 id="pending-title" className="text-section font-medium">
-          Pendiente de ti
+          Por revisar
         </h2>
-        {gates.loading && !gates.data ? (
-          <LoadingState rows={2} />
-        ) : gates.error ? (
-          <ErrorState title="No se pudieron cargar las aprobaciones" message={gates.error.message} onRetry={gates.retry} />
-        ) : pending.length === 0 ? (
-          <EmptyState message="Nada pendiente de aprobar ahora mismo." />
+        {gates.error ? (
+          <ErrorState title="No se pudieron cargar las revisiones" message={gates.error.message} onRetry={gates.retry} />
         ) : (
           <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
             {pending.map((g) => {
@@ -196,6 +321,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
           </ul>
         )}
       </section>
+      )}
 
       {data.creative_plan && (
         <Card className="flex flex-col gap-3">
@@ -216,6 +342,15 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
         </Card>
       )}
 
+      {data.stage === "done" && results.error && (
+        <ErrorState
+          title="No se pudieron cargar los resultados aprobados"
+          message={results.error.message}
+          onRetry={results.retry}
+        />
+      )}
+
+      <div id="resultado" className="flex scroll-mt-8 flex-col gap-8">
       {data.videos.map((v) => {
         const mine = children.filter((c) => c.video_id === v.id);
         const headingId = `video-${v.id}`;
@@ -241,6 +376,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
                   </>
                 )}
               </p>
+              {v.treatments && <p className="text-caption text-text-muted">{treatmentsLine(v.treatments)}</p>}
             </div>
             {brokenChildren.some((cid) => cid.includes(`--${v.id}--`)) && (
               <ErrorState
@@ -262,17 +398,24 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
                       </span>
                     </div>
                     {c.graph ? (
-                      <TaskDag
-                        tasks={c.graph.tasks}
-                        statuses={c.tasks}
-                        label={`Tareas de ${platformLabel(c.deliverable.platform)}`}
-                      />
+                      <details>
+                        <summary className="cursor-pointer text-primary">Ver las tareas ({c.graph.tasks.length})</summary>
+                        <div className="mt-4">
+                          <TaskDag
+                            tasks={c.graph.tasks}
+                            statuses={c.tasks}
+                            label={`Tareas de ${platformLabel(c.deliverable.platform)}`}
+                          />
+                        </div>
+                      </details>
                     ) : (
-                      <LoadingState rows={2} />
+                      <p className="text-caption text-text-muted">Las tareas aparecen cuando el plan de producción esté listo.</p>
                     )}
                     {c.qa && (
                       <div className="flex flex-col gap-1">
-                        <p className="font-medium">{c.qa.passed ? "QA superado" : "QA no superado"}</p>
+                        <p className="font-medium">
+                          {c.qa.passed ? "Control de calidad superado" : "Control de calidad no superado"}
+                        </p>
                         {c.qa.blocking_issues.length > 0 && (
                           <ul className="list-disc pl-6 text-text-muted">
                             {c.qa.blocking_issues.map((b, i) => (
@@ -280,8 +423,10 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
                             ))}
                           </ul>
                         )}
+                        <StyleMatch qa={c.qa} />
                       </div>
                     )}
+                    <DeliverableResult result={resultOf(c.deliverable.id)} />
                   </Card>
                 ) : null,
               )
@@ -289,6 +434,42 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
           </section>
         );
       })}
+      </div>
+
+      <details className="rounded-lg border border-border bg-surface p-4">
+        <summary className="cursor-pointer font-medium">Detalles técnicos</summary>
+        <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div>
+            <dt className="text-caption text-text-muted">Coste</dt>
+            <dd className="font-mono">
+              {usd(data.cost_usd)}
+              {data.budget_usd ? ` de ${usd(data.budget_usd)}` : ""}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-caption text-text-muted">Campaña</dt>
+            <dd className="font-mono">{id}</dd>
+          </div>
+        </dl>
+        <ul className="mt-4 flex flex-wrap gap-4">
+          {TOOL_LINKS.filter((l) => data.links[l.key]).map((l) => (
+            <li key={l.key}>
+              <a href={data.links[l.key]} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                {l.label}
+                <span className="sr-only"> (se abre en otra pestaña)</span>
+              </a>
+            </li>
+          ))}
+          {kitsuProject && (
+            <li>
+              <a href={kitsuProject} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                Proyecto en Kitsu
+                <span className="sr-only"> (se abre en otra pestaña)</span>
+              </a>
+            </li>
+          )}
+        </ul>
+      </details>
     </AppShell>
   );
 }

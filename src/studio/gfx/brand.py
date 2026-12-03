@@ -15,7 +15,14 @@ from typing import Any
 def parse_ref(ref: Any) -> tuple[str, int]:
     if isinstance(ref, dict):
         return str(ref.get("id") or "colombianizando"), int(ref.get("version") or 0)
-    s = str(ref or "colombianizando")
+    s = str(ref or "colombianizando").strip()
+    # tolera la ruta del fichero ("config/brand/colombianizando.yaml"): el id es el nombre del kit
+    s = s.split("/")[-1]
+    if s.endswith((".yaml", ".yml")) and "@" not in s:
+        s = s.rsplit(".", 1)[0]
+    elif "@" in s and s.split("@", 1)[0].endswith((".yaml", ".yml")):
+        base, v = s.split("@", 1)
+        s = base.rsplit(".", 1)[0] + "@" + v
     if "@" in s:
         kit_id, v = s.split("@", 1)
         return kit_id, int(v.lstrip("v") or 0)

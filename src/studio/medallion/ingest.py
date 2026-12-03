@@ -21,6 +21,7 @@ MEDIA_EXT = {".mov", ".mp4", ".mxf", ".braw", ".r3d", ".wav", ".mp3", ".jpg", ".
              ".webm", ".m4a", ".flac", ".webp", ".heic", ".jpeg"}
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".flac"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".dng", ".tif", ".webp", ".heic"}
+OVERLAY_EXT = {".ass", ".srt"}     # grafismo o subtítulos hechos fuera (ADR-0011): una capa sobre el vídeo
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,8 @@ class IngestResult:
 
 def kind_of_ext(suffix: str) -> str:
     s = suffix.lower()
-    return "audio" if s in AUDIO_EXT else "image" if s in IMAGE_EXT else "video"
+    return ("audio" if s in AUDIO_EXT else "image" if s in IMAGE_EXT else "overlay" if s in OVERLAY_EXT
+            else "video")
 
 
 def ingest_file(store: Any, local: Path, project: str, device: str, shoot_date: date, *, branch: str = "main",
@@ -45,7 +47,7 @@ def ingest_file(store: Any, local: Path, project: str, device: str, shoot_date: 
         return IngestResult(path=dst, kind=kind, skipped=True, probe={})
     checksum = media.sha256(local)
     try:
-        probe = media.probe(local)
+        probe = {} if kind == "overlay" else media.probe(local)
     except Exception as e:  # noqa: BLE001 - formatos RAW pueden no ser legibles por ffprobe
         probe = {"error": str(e)}
     store.put_file(local, dst, branch, kind, {"sha256": checksum})

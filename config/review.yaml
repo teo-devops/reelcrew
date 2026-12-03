@@ -6,6 +6,7 @@ default: web
 kinds:
   creative-plan: web
   final-review: web
+  resolve-session: web       # la sesión se hace en la estación con Resolve; el gate solo la abre y la cierra
 roles:
   story-editor: kitsu        # picture lock (edit-otio)
   colorist: kitsu            # look de color

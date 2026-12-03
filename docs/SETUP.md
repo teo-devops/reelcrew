@@ -32,24 +32,35 @@ Notas:
 
 ## 1b. Kubernetes local (kind)
 ```bash
-make kind-up      # clúster kind `studio`: construye imágenes, aplica infra/k8s/overlays/kind y verifica
+make kind-up      # clúster kind `studio` + GPU local si hay NVIDIA (pesos, ComfyUI y sus workers) y verifica.
+                  # Solo reconstruye/recarga/reinicia las imágenes cuyo contenido cambió (FORCE_BUILD=1 fuerza).
+                  # Primera vez: ~18 GB de pesos + imagen de ComfyUI (30-40 min); después, 1-2 min.
 make kind-down    # lo borra
 ```
 Mismas URLs que compose (web :3001, API :8080, Temporal UI :8233, lakeFS :8000). No pueden estar los dos
 a la vez: comparten puertos. Sin GPU dentro: las colas `comfy-*` necesitan `infra/gpu-box`.
 
 ## 2. Workstation de edición (DaVinci Resolve Studio)
-1. Instala Resolve Studio y abre un proyecto. `Preferences > General > External scripting using: Local`.
-2. Instala el MCP de Resolve (recomendado: `samuelgursky/davinci-resolve-mcp`, modo compound por
-   defecto, con modo `--full` si necesitas un tool por método de la API).
-3. Clona este repo, `uv sync`, y en `.env`:
-   `STUDIO_RESOLVE_MCP_COMMAND` y `STUDIO_RESOLVE_MCP_ARGS` apuntando a ese server,
-   `STUDIO_TEMPORAL_ADDRESS` al frontend de Temporal (vía VPN/Tailscale o ingress gRPC con mTLS).
-4. Crea los presets de render `SOCIAL_<plataforma>` (skill `tool-davinci-resolve`).
-5. `make resolve-edge`. La estación recibe conform/render y las tareas de acabado
-   (finishing-editor, colorist, sound-designer, motion-designer). El montaje (story-editor) NO
+Hace falta **Resolve Studio 21.1+**. La versión gratuita no tiene scripting externo ni MCP, y con ella nada de
+esta sección funciona. Para comprobarlo: el menú de aplicaciones dice «DaVinci Resolve Studio» y existe
+`/opt/resolve/bin/ResolveMCP` (Linux).
+1. Abre Resolve Studio y pon `Preferences > System > General > External scripting using: Local`.
+2. MCP oficial: `File › Setup AI Assistants`. Lo instala junto al binario; solo funciona en local. Si queda en
+   otra ruta, fija `STUDIO_RESOLVE_MCP_COMMAND`.
+3. Clona este repo, haz `uv sync` y pon en `.env` `STUDIO_TEMPORAL_ADDRESS` apuntando al frontend de Temporal
+   (`localhost:7233` con kind en el mismo PC; si no, por VPN/Tailscale o por un ingress gRPC con mTLS).
+4. `make resolve-jobs`: atiende el conform, el render y la **sesión interactiva** (ADR-0010), uno a la vez. No
+   hacen falta presets: Resolve renderiza un intermedio con un códec validado y el master sale de ffmpeg.
+5. Opcional: `make resolve-edge` para agentes de acabado que conducen Resolve por MCP (finishing-editor,
+   colorist, sound-designer). Va en una cola aparte y no bloquea los jobs. El montaje (story-editor) no
    necesita la estación: trabaja en OTIO en el cluster.
-6. Asegura que la estación ve el almacenamiento de media (NAS/SAN) o usa `medallion.download_to_local`.
+6. Habilita la sesión en la instalación con `STUDIO_RESOLVE_SESSION_ENABLED=true` (ConfigMap o `.env`). A
+   partir de ahí, el brief ofrece «Terminar en Resolve conmigo» por vídeo.
+7. Cuando un entregable llegue a la sesión, la web muestra el gate con su comando:
+   `make resolve-session CAMPAIGN=… DELIVERABLE=…` abre el proyecto en Resolve (página Color) y Claude Code con
+   el agente `interactive-finisher`. Al decir «listo» se renderiza; «Seguir sin Resolve» entrega el master sin
+   NLE.
+8. Asegura que la estación ve el almacenamiento de media (NAS/SAN) o usa `medallion.download_to_local`.
 
 ## 3. Equipo creativo (cabina de dirección)
 Abre el repo en Claude Code o añade los MCP de `.mcp.json` a Claude Desktop. Ejemplos:

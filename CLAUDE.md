@@ -21,8 +21,10 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
   gates de fallo y presupuesto, pausa/cancelación y guardrails deterministas (`guardrails.py`). Ver ADR-0007.
 - `src/studio/medallion/` → capas bronze/silver/gold sobre lakeFS + S3.
 - `src/studio/timeline/` → OTIO como contrato del montaje (+ adaptador ffmpeg).
-- `src/studio/edge/` → workers junto a las herramientas (Resolve, GPUs con ComfyUI), `gen-cloud`
-  (Higgsfield, RunPod) y puente Kitsu.
+- `src/studio/benchmark/` → estilo de vídeos de referencia: medir, leer el diseño, aplicar a una campaña y
+  comparar (ADR-0012; Biblioteca → Referencias).
+- `src/studio/edge/` → workers junto a las herramientas (Resolve: `resolve-jobs` y sesión interactiva ADR-0010;
+  GPUs con ComfyUI), `gen-cloud` (Higgsfield, RunPod) y puente Kitsu.
 - `src/studio/llm.py` → Claude vía API de Anthropic, Bedrock o Vertex. `docs/DEPLOYMENT.md` → cloud,
   servidores propios o híbrido.
 - `src/studio/ops/` → diagnóstico de la instalación (una fuente): CLI `studio-doctor`, API `/ops/*`, MCP
@@ -39,7 +41,9 @@ Claude Code / Claude Desktop con los MCP de `.mcp.json`.
 4. Cita siempre assets por ruta lakeFS y timecode en segundos.
 5. Ni roles ni skills de oficio nombran aplicaciones: piden capacidades. Lo específico vive en `tool-*`
    (y la operación de la plataforma, en `ops-*`).
-6. El montaje se entrega como OTIO; la NLE solo entra en el acabado.
+6. El montaje se entrega como OTIO; el acabado es sin NLE (ffmpeg en el cluster) salvo que la instalación
+   habilite Resolve (`STUDIO_RESOLVE_ENABLED`). Lo que la persona marca en cada vídeo (`treatments`) se cumple
+   siempre (ADR-0009).
 7. Idioma de trabajo: español. Locución, copy y subtítulos van en el idioma de cada vídeo del brief (es / en).
 8. Una campaña puede tener varios vídeos (`Brief.videos`, cada uno con su temática): todo entregable
    lleva el `video_id` de su vídeo.

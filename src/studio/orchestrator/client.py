@@ -154,7 +154,8 @@ class Studio:
                      action: str = "") -> None:
         """Decisión de una persona desde la web o el MCP, con las mismas comprobaciones en las dos puertas.
 
-        `action` solo vale en gates de fallo: retry | skip | abort (vacío = approved decide)."""
+        `action` vale en gates de fallo (retry | skip | abort) y en la sesión de Resolve (skip = seguir sin
+        Resolve, con el master ffmpeg). Vacío = approved decide."""
         if action and action not in ("retry", "skip", "abort"):
             raise GateError(422, f"Acción desconocida '{action}': retry, skip o abort")
         if not approved and not action and not notes.strip():
@@ -166,9 +167,13 @@ class Studio:
             raise GateError(409, f"Este gate ya está resuelto ({g['status']} por {g['decided_by']})")
         if g["review_in"] == "kitsu":
             raise GateError(409, "Este gate se revisa en Kitsu")
-        if action and g["kind"] != "task-failed":
+        if action and g["kind"] == "resolve-session":
+            if action != "skip":
+                raise GateError(422, "En la sesión de Resolve solo vale 'skip' (seguir sin Resolve)")
+            approved = False
+        elif action and g["kind"] != "task-failed":
             raise GateError(422, "Las acciones retry/skip/abort solo valen en gates de fallo")
-        if action == "skip" and not g.get("payload", {}).get("can_skip"):
+        elif action == "skip" and not g.get("payload", {}).get("can_skip"):
             raise GateError(409, "No se puede saltar: otras tareas dependen de esta")
         await self.approve(gate_id, approved, notes, by, action)
 
@@ -230,7 +235,12 @@ class Studio:
             res: CapabilityResult = await asyncio.wait_for(h.result(), timeout=max(wait_s, 0.1))
             return {"job": job_wid, "status": "COMPLETED", "result": res.model_dump(mode="json")}
         except WorkflowFailureError as e:
-            return {"job": job_wid, "status": "FAILED", "error": str(e.cause or e)}
+            # WorkflowFailure -> ActivityError ("Activity task failed") -> la causa real del adaptador
+            chain, err = [], e.cause or e
+            while err is not None and len(chain) < 6:
+                chain.append(str(err))
+                err = getattr(err, "cause", None)
+            return {"job": job_wid, "status": "FAILED", "error": chain[-1], "error_chain": chain}
         except TimeoutError:
             desc = await h.describe()
             return {"job": job_wid, "status": WorkflowExecutionStatus(desc.status).name,

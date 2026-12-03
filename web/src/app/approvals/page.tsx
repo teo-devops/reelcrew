@@ -35,13 +35,13 @@ export default function ApprovalsPage() {
   return (
     <AppShell>
       <PageHeader
-        eyebrow="Producción"
-        title="Aprobaciones"
-        description="Los gates humanos de todas las campañas en marcha: planes creativos, tareas con revisión y revisiones finales."
+        eyebrow="Estudio"
+        title="Por revisar"
+        description="Donde el estudio espera tu visto bueno: el plan creativo, las piezas que piden revisión y la versión final de cada vídeo."
       />
       <div className="flex flex-wrap items-center gap-3">
         <FilterTabs
-          label="Estado de los gates"
+          label="Estado de las revisiones"
           value={view}
           onChange={setView}
           options={[
@@ -50,7 +50,7 @@ export default function ApprovalsPage() {
           ]}
         />
         <FilterTabs
-          label="Tipo de gate"
+          label="Tipo de revisión"
           value={kind}
           onChange={setKind}
           options={[
@@ -69,7 +69,7 @@ export default function ApprovalsPage() {
       ) : error && !data ? (
         <ErrorState title="No se pudieron cargar las aprobaciones" message={error.message} onRetry={retry} />
       ) : groups.length === 0 ? (
-        <EmptyState message={view === "pending" ? "Nada pendiente de aprobar ahora mismo." : "No hay gates en las campañas en marcha."} />
+        <EmptyState message={view === "pending" ? "Nada pendiente de revisar ahora mismo." : "No hay revisiones en los vídeos en marcha."} />
       ) : (
         groups.map(([cid, gs]) => (
           <Section

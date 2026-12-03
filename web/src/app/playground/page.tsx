@@ -23,7 +23,7 @@ export default function PlaygroundPage() {
   return (
     <AppShell>
       <PageHeader
-        eyebrow="Producción"
+        eyebrow="Estudio"
         title="Playground"
         description="Prueba plantillas aprobadas de imagen, vídeo y voz, compara variantes, mira cómo quedan en el marco de cada red y promueve lo que valga a una campaña. Todo ocurre en tu rama de playground."
         actions={<NewSessionDialog />}
