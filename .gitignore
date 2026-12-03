@@ -1,4 +1,7 @@
+# secretos locales: .env, .env.local, web/.env.local… (solo .env.example va al repo)
 .env
+.env.*
+!.env.example
 .venv/
 __pycache__/
 *.pyc
