@@ -131,13 +131,13 @@ def test_subscription_auth_checks_token_without_leaking_it(monkeypatch, code, st
     from studio.config import Settings
 
     async def fake_http(url, **kw):
-        assert kw["headers"]["authorization"] == "Bearer sk-ant-oat01-secreto"
+        assert kw["headers"]["authorization"] == "Bearer token-de-prueba-secreto"
         assert "x-api-key" not in kw["headers"]
         return _Resp(code)
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-otra")
     monkeypatch.setattr(checks, "_http", fake_http)
-    s = Settings(llm_provider="subscription", claude_oauth_token="sk-ant-oat01-secreto")
+    s = Settings(llm_provider="subscription", claude_oauth_token="token-de-prueba-secreto")
     [c] = asyncio.run(checks.check_llm_auth(s))
     assert c.status == status and "secreto" not in c.model_dump_json()
     [cfg] = checks.check_llm(s)
