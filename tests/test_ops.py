@@ -126,6 +126,24 @@ def test_llm_auth_checks_key_without_leaking_it(monkeypatch, code, status):
     assert c.status == status and "secreta" not in c.model_dump_json()
 
 
+@pytest.mark.parametrize(("code", "status"), [(200, "ok"), (401, "fail")])
+def test_subscription_auth_checks_token_without_leaking_it(monkeypatch, code, status):
+    from studio.config import Settings
+
+    async def fake_http(url, **kw):
+        assert kw["headers"]["authorization"] == "Bearer sk-ant-oat01-secreto"
+        assert "x-api-key" not in kw["headers"]
+        return _Resp(code)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-otra")
+    monkeypatch.setattr(checks, "_http", fake_http)
+    s = Settings(llm_provider="subscription", claude_oauth_token="sk-ant-oat01-secreto")
+    [c] = asyncio.run(checks.check_llm_auth(s))
+    assert c.status == status and "secreto" not in c.model_dump_json()
+    [cfg] = checks.check_llm(s)
+    assert cfg.status == "ok" and "secreto" not in cfg.model_dump_json()
+
+
 def test_llm_auth_skipped_without_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     [c] = asyncio.run(checks.check_llm_auth(get_settings()))

@@ -415,3 +415,23 @@ def test_litellm_is_its_own_provider_and_never_sends_the_anthropic_key(monkeypat
     assert any(i.startswith("ERROR") for i in llm.check(Settings(llm_provider="litellm")))
     assert any("presupuesto" in i for i in llm.check(s.model_copy(update={"default_model": "mi-alias"})))
     assert llm.llm_env(Settings(llm_provider="anthropic", litellm_api_key="sk-proxy")) == {}   # no se mezclan
+
+
+def test_subscription_uses_the_oauth_token_and_never_the_api_key(monkeypatch):
+    from studio import llm
+    from studio.agents.registry import get_role
+    from studio.agents.runtime import build_options
+    from studio.config import Settings
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-real")
+    env = llm.llm_env(Settings(llm_provider="subscription", claude_oauth_token="sk-ant-oat01-x"))
+    # La clave de API se vacía: Claude Code la usaría antes que el token y cobraría por API
+    assert env == {"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-x", "ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": ""}
+    assert any(i.startswith("ERROR") for i in llm.check(Settings(llm_provider="subscription")))
+    assert not llm.check(Settings(llm_provider="subscription", claude_oauth_token="t"))
+    # Las dos credenciales conviven: con anthropic el token no llega al agente
+    assert llm.llm_env(Settings(llm_provider="anthropic", claude_oauth_token="t")) == {}
+    s = get_settings()
+    monkeypatch.setattr(s, "llm_provider", "subscription")
+    monkeypatch.setattr(s, "claude_oauth_token", "sk-ant-oat01-x")
+    opts = build_options(get_role("colorist"), None).env
+    assert opts["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-x" and opts["ANTHROPIC_API_KEY"] == ""

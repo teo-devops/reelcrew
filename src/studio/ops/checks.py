@@ -154,6 +154,7 @@ def check_llm(s: Settings) -> list[Check]:
     issues = llm.check(s)
     creds = {
         "anthropic": bool(os.environ.get("ANTHROPIC_API_KEY")),
+        "subscription": bool(s.claude_oauth_token),
         "bedrock": bool(
             os.environ.get("AWS_ACCESS_KEY_ID")
             or os.environ.get("AWS_PROFILE")
@@ -171,6 +172,7 @@ def check_llm(s: Settings) -> list[Check]:
     elif not creds:
         hint = {
             "anthropic": "Define ANTHROPIC_API_KEY en los workers que ejecutan agentes",
+            "subscription": "Define STUDIO_CLAUDE_OAUTH_TOKEN (claude setup-token) en los workers que ejecutan agentes",
             "bedrock": "Da credenciales de AWS al worker (rol IRSA/Pod Identity o AWS_PROFILE)",
             "vertex": "Da credenciales de GCP (Workload Identity o GOOGLE_APPLICATION_CREDENTIALS)",
             "litellm": "Define STUDIO_LITELLM_API_KEY (clave virtual del proxy) en los workers que ejecutan agentes",
@@ -353,11 +355,37 @@ async def check_litellm_auth(s: Settings) -> list[Check]:
                   detail={"base_url": base})]
 
 
+async def check_subscription_auth(s: Settings) -> list[Check]:
+    """¿Acepta Anthropic el token de la suscripción? Misma petición barata que con la clave (listar modelos), con el
+    token OAuth como Bearer. No dice cuánta cuota queda: eso solo se ve al trabajar (y en claude.ai)."""
+    token = s.claude_oauth_token
+    if not token:
+        return [Check(id="llm.auth", area="llm", status="skip",
+                      summary="Token de la suscripción no comprobado (vacío)")]
+    try:
+        r = await _http("https://api.anthropic.com/v1/models",
+                        headers={"authorization": f"Bearer {token}", "anthropic-version": "2023-06-01",
+                                 "anthropic-beta": "oauth-2025-04-20"})
+    except Exception as e:  # noqa: BLE001
+        return [Check(id="llm.auth", area="llm", status="warn", summary="No se pudo contactar con la API de Anthropic",
+                      detail={"error": str(e) or type(e).__name__},
+                      hint="Revisa la salida a internet / DNS de este proceso (en kind: KIND_DNS)")]
+    if r.status_code == 200:
+        return [Check(id="llm.auth", area="llm", status="ok", summary="Anthropic acepta el token de la suscripción")]
+    return [Check(id="llm.auth", area="llm", status="fail",
+                  summary=f"Anthropic rechaza el token de la suscripción (HTTP {r.status_code})",
+                  detail={"http": r.status_code, "token_length": len(token)},
+                  hint="Genera otro con `claude setup-token` y ponlo en STUDIO_CLAUDE_OAUTH_TOKEN (en kind: en .env "
+                  "y vuelve a ejecutar make kind-up)")]
+
+
 async def check_llm_auth(s: Settings) -> list[Check]:
     """¿Acepta Anthropic la clave de este proceso? Una petición barata (listar modelos), sin generar nada.
     Con LiteLLM se comprueba el proxy; en Bedrock/Vertex la credencial la da la identidad de la nube."""
     if s.llm_provider == "litellm":
         return await check_litellm_auth(s)
+    if s.llm_provider == "subscription":
+        return await check_subscription_auth(s)
     key = os.environ.get("ANTHROPIC_API_KEY", "")
     if s.llm_provider != "anthropic" or not key:
         return [

@@ -12,7 +12,8 @@
 #       red corporativa): usa esos servidores SOLO en lo que crea este script (builder de imágenes y nodo
 #       kind). No toca la configuración de Docker ni del host.
 # Requisitos: docker, kind, kubectl, uv y un .env (cp .env.example .env) con la credencial de Claude
-# (ANTHROPIC_API_KEY, o STUDIO_LLM_PROVIDER=litellm con STUDIO_LITELLM_BASE_URL y STUDIO_LITELLM_API_KEY).
+# (ANTHROPIC_API_KEY; o STUDIO_LLM_PROVIDER=subscription con STUDIO_CLAUDE_OAUTH_TOKEN de `claude setup-token`;
+# o STUDIO_LLM_PROVIDER=litellm con STUDIO_LITELLM_BASE_URL y STUDIO_LITELLM_API_KEY).
 # Todo kubectl va con --context kind-studio: nunca toca otro clúster.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -25,7 +26,7 @@ k() { kubectl --context "$CTX" -n "$NS" "$@"; }
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
 for bin in docker kind kubectl uv; do command -v "$bin" >/dev/null || { echo "Falta $bin" >&2; exit 1; }; done
-[[ -f .env ]] || { echo "Falta .env (cp .env.example .env y pon ANTHROPIC_API_KEY o las variables de LiteLLM)" >&2; exit 1; }
+[[ -f .env ]] || { echo "Falta .env (cp .env.example .env y pon ANTHROPIC_API_KEY, STUDIO_CLAUDE_OAUTH_TOKEN o las variables de LiteLLM)" >&2; exit 1; }
 envval() { { grep -E "^$1=" .env || true; } | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
 # shellcheck source=scripts/lib/build-cache.sh
 source scripts/lib/build-cache.sh
@@ -134,9 +135,9 @@ kubectl --context "$CTX" get ns "$NS" >/dev/null 2>&1 || kubectl --context "$CTX
 LAKEFS_AK=$(envval STUDIO_LAKEFS_ACCESS_KEY); LAKEFS_AK=${LAKEFS_AK:-AKIAIOSFOLQUICKSTART}
 LAKEFS_SK=$(envval STUDIO_LAKEFS_SECRET_KEY); LAKEFS_SK=${LAKEFS_SK:-wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY}
 # Proveedor de Claude y sus credenciales, si .env los fija (el secreto manda sobre el ConfigMap):
-# anthropic (ANTHROPIC_API_KEY) o litellm (STUDIO_LITELLM_BASE_URL + STUDIO_LITELLM_API_KEY).
+# anthropic (ANTHROPIC_API_KEY), subscription (STUDIO_CLAUDE_OAUTH_TOKEN) o litellm (STUDIO_LITELLM_BASE_URL + STUDIO_LITELLM_API_KEY).
 LLM_OPTS=()
-for v in STUDIO_LLM_PROVIDER STUDIO_LITELLM_BASE_URL STUDIO_LITELLM_API_KEY STUDIO_DEFAULT_MODEL STUDIO_PLANNING_MODEL; do
+for v in STUDIO_LLM_PROVIDER STUDIO_CLAUDE_OAUTH_TOKEN STUDIO_LITELLM_BASE_URL STUDIO_LITELLM_API_KEY STUDIO_DEFAULT_MODEL STUDIO_PLANNING_MODEL; do
   val=$(envval "$v"); [[ -n "$val" ]] && LLM_OPTS+=(--from-literal="$v=$val")
 done
 k create secret generic studio-secrets \
@@ -265,5 +266,5 @@ Listo.
 EOF
 if [[ -n "$LLM_PROBLEM" ]]; then
   printf '\n\033[1;33m%s\033[0m\n%s\n' "OJO: la plataforma está arriba, pero los agentes no pueden trabajar (credencial de Claude):" "$LLM_PROBLEM"
-  echo "Pon una ANTHROPIC_API_KEY válida o las variables de LiteLLM en .env y vuelve a ejecutar make kind-up."
+  echo "Pon una ANTHROPIC_API_KEY válida, STUDIO_CLAUDE_OAUTH_TOKEN o las variables de LiteLLM en .env y vuelve a ejecutar make kind-up."
 fi

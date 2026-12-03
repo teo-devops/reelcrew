@@ -125,17 +125,24 @@ cola `studio-media` del cluster: no hace falta ninguna workstation. Si el estudi
 DaVinci Resolve Studio y quiere acabar ahí, pon `STUDIO_RESOLVE_ENABLED: "true"` en el ConfigMap y arranca
 su worker (`make resolve-edge`); colorista, sonido y acabado pasan entonces a la cola `resolve-edge`.
 
-## Claude: API de Anthropic, Bedrock, Vertex o LiteLLM
+## Claude: API de Anthropic, suscripción de Claude, Bedrock, Vertex o LiteLLM
 
 | | `STUDIO_LLM_PROVIDER` | Credenciales | Ids de modelo (`STUDIO_DEFAULT_MODEL` / `_PLANNING_MODEL`) |
 |---|---|---|---|
 | API de Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5`, `claude-opus-5-5` |
+| Suscripción de Claude (Pro/Max) | `subscription` | `STUDIO_CLAUDE_OAUTH_TOKEN` (de `claude setup-token`) | `claude-sonnet-5-5`, `claude-opus-5-5` |
 | Amazon Bedrock | `bedrock` (+ `STUDIO_AWS_REGION`) | rol del pod (IRSA), perfil o `AWS_BEARER_TOKEN_BEDROCK` | perfiles de inferencia, p. ej. `eu.anthropic.claude-opus-5-5` |
 | Google Cloud (Vertex) | `vertex` (+ `STUDIO_VERTEX_PROJECT_ID`, `STUDIO_VERTEX_REGION`) | Workload Identity / ADC | `claude-opus-5-5` |
 | Pasarela LiteLLM | `litellm` (+ `STUDIO_LITELLM_BASE_URL`) | `STUDIO_LITELLM_API_KEY` (clave virtual) | los que exponga el proxy; mejor los oficiales |
 
 - **Cada proveedor tiene sus propias credenciales**: cambiar `STUDIO_LLM_PROVIDER` no toca las de los demás,
   así que puedes tener la clave de Anthropic y la de LiteLLM a la vez y usar la que te convenga.
+- **Suscripción**: `claude setup-token` (con tu sesión de Claude Code) da un token de un año. Los agentes gastan
+  la cuota de la suscripción, la misma que tu Claude Code: una campaña con varios agentes puede agotar el límite
+  de 5 horas. Es para uso personal; para un equipo o producción, clave de API o LiteLLM. Con este proveedor la
+  `ANTHROPIC_API_KEY` no llega al agente (si llegara, Claude Code la usaría antes que el token). El tope de
+  presupuesto por tarea sigue aplicándose sobre el coste estimado. Salud comprueba que el token se acepta, no
+  cuánta cuota queda.
 - **LiteLLM**: el agente habla con el proxy (`ANTHROPIC_BASE_URL` + la clave del proxy); tu
   `ANTHROPIC_API_KEY` nunca se envía al proxy. Salud comprueba la clave y que el proxy exponga los dos
   modelos configurados. El coste de cada tarea se estima por el nombre del modelo: con nombres oficiales
