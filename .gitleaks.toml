@@ -1,0 +1,15 @@
+# gitleaks: reglas por defecto + falsos positivos revisados a mano (2026-12-14).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Valores públicos de ejemplo, no credenciales"
+regexes = [
+  # Claves de demostración documentadas de lakeFS quickstart / AWS (.env.example, kind-up, bootstrap)
+  '''AKIAIOSFOLQUICKSTART''',
+  '''wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY''',
+]
+paths = [
+  # Skills de HyperFrames vendorizadas tal cual (Apache-2.0): clave pública de PostHog y client id OAuth públicos
+  '''\.claude/skills/tool-hyperframes/vendor/''',
+]
