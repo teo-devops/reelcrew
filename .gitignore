@@ -19,6 +19,14 @@ media/
 *.mxf
 *.wav
 .claude/settings.local.json
+# credenciales sueltas: claves, certificados, kubeconfigs, direnv
+*.pem
+*.key
+*.p12
+*.pfx
+.envrc
+kubeconfig*
+*.kubeconfig
 
 # local
 .idea/
