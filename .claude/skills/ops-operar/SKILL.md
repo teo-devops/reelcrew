@@ -69,7 +69,7 @@ web (Next.js) ──► API (FastAPI) ──► Temporal ◄── workers por c
 | `llm.config` warn/fail | `issues` | Falta credencial o el id de modelo no casa con la plataforma (Bedrock/Vertex) → ver docs/DEPLOYMENT.md |
 | `config.references` fail | `problems` | Nombre mal escrito entre `capabilities.yaml`, `routing.yaml` y `.claude/agents/` |
 | Pod `CrashLoopBackOff` | `k8s_logs previous=true` | Config o secreto ausente (ExternalSecret no sincronizado), migración, imagen |
-| Pod `ImagePullBackOff` | `k8s_events` | Imagen/etiqueta inexistente o registro privado sin credenciales (ghcr.io/teo-devops) |
+| Pod `ImagePullBackOff` | `k8s_events` | Imagen/etiqueta inexistente o registro privado sin credenciales (las de ghcr.io/teo-devops/reelcrew* son públicas) |
 | Campaña "parada" sin fallos | `pending_gates` | Espera a una persona: dilo y enlaza /approvals. No es un incidente |
 | Campaña "parada" con `paused: true` | `campaign_status` | Alguien la pausó: no se lanza trabajo nuevo hasta reanudarla (`control_campaign … resume`, botón en la web). No es un incidente |
 | Gate `task-failed` pendiente | `gate_detail`, `payload.summary` | Una tarea agotó sus reintentos (o no pasó los guardrails dos veces): la persona elige reintentar, seguir sin ella (si nada depende) o abortar. Antes, mira el motivo en el resumen |

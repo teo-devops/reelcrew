@@ -28,7 +28,9 @@ Fecha: 2026-12-14 · Estado: aceptado
 ## Consecuencias
 - Un tercero puede ofrecer ReelCrew como servicio; no puede llamarlo ReelCrew. Se acepta: el foso es la
   operación, el contenido y la marca.
-- Las imágenes siguen publicándose como `ghcr.io/teo-devops/studio-agents*` hasta que un ADR posterior
-  decida migrarlas con alias.
+- Las imágenes se publican (públicas) como `ghcr.io/teo-devops/reelcrew`, `reelcrew-gfx-html` y `reelcrew-web`
+  desde el 2026-12-14. Dentro de los manifiestos siguen con su nombre corto (`studio-agents`, `studio-web`…)
+  y cada overlay las mapea en su `images:`; kind sigue construyendo `studio-*:kind` en local. Las antiguas
+  `ghcr.io/teo-devops/studio-*` se quedan como están (públicas, sin nuevas versiones).
 - Cambiar de opinión hacia una licencia más restrictiva sigue siendo posible solo para versiones futuras
   y mientras todas las contribuciones lo permitan; con DCO y Apache-2.0 eso exige el acuerdo de cada autor.

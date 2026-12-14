@@ -84,7 +84,7 @@ Bedrock/Vertex: [DEPLOYMENT.md](DEPLOYMENT.md).**
 Ver `infra/k8s/platform/README.md`: Argo CD instala operadores, Postgres (CNPG), Temporal, lakeFS,
 Langfuse y el overlay `prod` (API, workers, web, puente de Kitsu). Registra una vez los search
 attributes de Temporal (ahí está el comando). Kitsu va aparte (VM o Kitsu cloud). Construye y publica
-las imágenes `studio-agents` y `studio-web` con CI.
+las imágenes `ghcr.io/teo-devops/reelcrew`, `reelcrew-gfx-html` y `reelcrew-web` con CI (públicas).
 
 ## 5. ComfyUI (máquina GPU dedicada, por defecto)
 Ver `infra/gpu-box/README.md`. Resumen: modelos en NVMe local, ComfyUI escuchando solo en 127.0.0.1,
