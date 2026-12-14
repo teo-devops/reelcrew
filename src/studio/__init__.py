@@ -1,3 +1,5 @@
-"""Studio Agents: orquestación multi-agente para producción de vídeo y contenido social."""
+"""ReelCrew: plataforma agéntica end-to-end para producir vídeo para redes sociales.
+
+El módulo Python conserva el nombre `studio` (ADR-0013)."""
 
 __version__ = "0.1.0"

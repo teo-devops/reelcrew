@@ -18,7 +18,7 @@ from studio.ops import k8s
 server = MCPServer(
     "studio-ops",
     instructions=(
-        "Diagnóstico de la plataforma studio-agents, solo lectura. Empieza siempre por `doctor`; sigue con "
+        "Diagnóstico de la plataforma ReelCrew, solo lectura. Empieza siempre por `doctor`; sigue con "
         "`stuck` o `explain_workflow` si hay trabajo que no avanza, y con `k8s_pods`/`k8s_logs`/`k8s_events` "
         "si está en Kubernetes. Cita lo medido (check id, cola, workflow id) y propone el arreglo a la persona: "
         "este servidor no cambia nada. Sigue la skill `ops-operar` para el árbol de diagnóstico."

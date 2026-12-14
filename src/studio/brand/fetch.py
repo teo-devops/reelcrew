@@ -21,7 +21,7 @@ from studio.config import get_settings
 
 MAX_REDIRECTS = 3
 TIMEOUT_S = 10.0
-USER_AGENT = "studio-agents-brand-import/1.0"
+USER_AGENT = "reelcrew-brand-import/1.0"
 
 
 class FetchError(ValueError):

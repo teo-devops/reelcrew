@@ -1,0 +1,14 @@
+name: Algo no funciona
+description: Un fallo en la plataforma, la web, un agente o un despliegue
+labels: [bug]
+body:
+  - type: textarea
+    attributes: {label: Qué pasó y qué esperabas}
+    validations: {required: true}
+  - type: textarea
+    attributes:
+      label: Diagnóstico
+      description: Salida de `studio-doctor` (o Sistema → Salud), id del workflow y cola afectada. Sin secretos.
+      render: text
+  - type: input
+    attributes: {label: Modo de despliegue, description: "compose, kind, cloud, onprem o híbrido"}

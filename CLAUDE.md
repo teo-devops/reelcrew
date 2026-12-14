@@ -1,4 +1,9 @@
-# Studio Agents — instrucciones de proyecto
+# ReelCrew — instrucciones de proyecto
+
+ReelCrew es una plataforma agéntica end-to-end y open source (Apache-2.0) para producir vídeo para redes
+sociales: entra un brief y un equipo de agentes lo convierte en masters por red, con personas aprobando
+cada hito. Los identificadores técnicos (módulo `studio`, colas `studio-*`, variables `STUDIO_*`, MCP
+`studio`) conservan el nombre anterior a propósito (ADR-0013).
 
 Este repo es una plataforma de producción audiovisual multi-agente. Lo leen tanto los agentes
 autónomos (Claude Agent SDK, `setting_sources=["project"]`) como las personas del equipo que usan

@@ -1,8 +1,8 @@
 ---
 name: ops-desplegar
-description: Desplegar studio-agents en la infraestructura de quien lo descarga - elegir modo (compose local, kind, cloud, servidores propios o híbrido), preparar secretos, identidad, GPU y LLM, aplicar y verificar con el diagnóstico. Úsala para "instálalo", "despliégalo en mi clúster", "levántalo en kind", "pásalo a producción" o al cambiar de modo. Para diagnosticar una instalación que ya existe usa ops-operar.
+description: Desplegar ReelCrew en la infraestructura de quien lo descarga - elegir modo (compose local, kind, cloud, servidores propios o híbrido), preparar secretos, identidad, GPU y LLM, aplicar y verificar con el diagnóstico. Úsala para "instálalo", "despliégalo en mi clúster", "levántalo en kind", "pásalo a producción" o al cambiar de modo. Para diagnosticar una instalación que ya existe usa ops-operar.
 ---
-# Desplegar studio-agents
+# Desplegar ReelCrew
 
 Guías completas: `docs/SETUP.md` (local), `docs/DEPLOYMENT.md` (cloud / on-prem / híbrido),
 `infra/k8s/platform/README.md` (operadores y servicios base con Argo CD). Esta skill es el camino y

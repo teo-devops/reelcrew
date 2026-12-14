@@ -43,7 +43,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Studio Agents API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="ReelCrew API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in get_settings().web_origins.split(",") if o],
                    allow_methods=["*"], allow_headers=["*"])
 

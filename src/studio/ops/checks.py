@@ -1,4 +1,4 @@
-"""Comprobaciones de salud de una instalación de studio-agents.
+"""Comprobaciones de salud de una instalación de ReelCrew.
 
 Cada comprobación devuelve uno o varios `Check` con estado ok | warn | fail | skip, un resumen, el
 detalle medido y una pista (`hint`) de cómo arreglarlo. Nunca lanzan: un fallo de red es un `fail`.

@@ -3,8 +3,8 @@ import "./globals.css";
 import { THEME_SCRIPT } from "@/lib/theme";
 
 export const metadata: Metadata = {
-  title: "Studio · Producción",
-  description: "Plataforma de producción de studio-agents: campañas, aprobaciones, jobs, biblioteca y sistema",
+  title: "ReelCrew · Producción",
+  description: "ReelCrew, vídeo para redes con agentes: campañas, aprobaciones, jobs, biblioteca y sistema",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

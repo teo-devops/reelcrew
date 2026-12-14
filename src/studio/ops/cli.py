@@ -53,7 +53,7 @@ async def _workflows(cmd: str, wid: str | None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="studio-doctor", description="Diagnóstico de studio-agents")
+    ap = argparse.ArgumentParser(prog="studio-doctor", description="Diagnóstico de ReelCrew")
     ap.add_argument("cmd", nargs="?", default="check", choices=["check", "stuck", "explain"])
     ap.add_argument("workflow_id", nargs="?")
     ap.add_argument("--area", action="append", help="limita a un área (repetible)")
