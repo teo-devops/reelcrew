@@ -18,7 +18,7 @@ def _ident(s: str) -> str:
 
 
 def brand_css(kit: BrandKit, font_url: str = "fonts/{file}") -> str:
-    lines = [f"/* {kit.name} · {kit.id} v{kit.version} · generado por studio-agents */"]
+    lines = [f"/* {kit.name} · {kit.id} v{kit.version} · generado por ReelCrew */"]
     for f in kit.font_files:
         if not f.file:
             continue

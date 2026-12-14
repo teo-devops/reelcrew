@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Vulnerabilidad de seguridad
+    url: https://github.com/teo-devops/reelcrew/security/advisories/new
+    about: Infórmala en privado, no en una issue pública (ver SECURITY.md).

@@ -195,7 +195,7 @@ def _is_color(value: Any) -> bool:
 def to_dtcg(kit: BrandKit) -> dict[str, Any]:
     """El kit como documento DTCG (lo leen Style Dictionary v4, Tokens Studio y los plugins de Figma)."""
     doc: dict[str, Any] = {
-        "$description": f"{kit.name} · v{kit.version} · exportado de studio-agents",
+        "$description": f"{kit.name} · v{kit.version} · exportado de ReelCrew",
         "color": {"$type": "color", **{r: _color_token(r, c) for r, c in kit.colors.items()}},
         "font": {"family": {"$type": "fontFamily", **{r: {"$value": f} for r, f in kit.fonts.items()}}},
     }

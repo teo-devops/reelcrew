@@ -1,0 +1,17 @@
+ReelCrew
+Copyright 2026 Mateo Gil
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software developed by third parties under the MIT
+License, with their notices preserved in each file header:
+
+- openreel-video   (c) 2024-2026 Augustus Otu and Contributors
+- pireel packages/ui  (c) pireel contributors
+- pixel-agents     (c) 2026 Pablo De Lucca
+
+Character art derives from the Metro City pack by JIK-A-4 (CC0 1.0).
+See THIRD_PARTY_NOTICES.md for commits, paths and the MIT license text.
+
+"ReelCrew" and its logo are trademarks of Mateo Gil. The Apache License does
+not grant permission to use them (section 6); see TRADEMARKS.md.

@@ -1,0 +1,9 @@
+name: Propuesta
+description: Un rol, una capacidad, un proveedor, una red o una mejora
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes: {label: Qué problema de producción resuelve}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: Cómo lo harías, description: "Si es grande, se acompaña de un ADR en docs/adr/."}

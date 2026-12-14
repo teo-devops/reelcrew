@@ -1,9 +1,9 @@
 {
-  "name": "studio-web",
+  "name": "reelcrew-web",
   "version": "0.1.0",
   "private": true,
-  "license": "MIT",
-  "description": "Web de revisión de studio-agents: campañas, gates y agentes en vivo",
+  "license": "Apache-2.0",
+  "description": "Web de producción de ReelCrew: campañas, gates y agentes en vivo",
   "scripts": {
     "dev": "next dev -p 3001",
     "build": "next build",

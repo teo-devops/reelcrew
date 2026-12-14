@@ -1,8 +1,8 @@
 ---
 name: ops-operar
-description: Operar y diagnosticar una instalación de studio-agents - saber si está sana, por qué una campaña o un job no avanza, qué cola no tiene worker, qué pod falla y qué proponer para arreglarlo. Úsala ante cualquier "no funciona", "se ha quedado parado", "¿está todo bien?", tras un despliegue o antes de lanzar una campaña importante. Para montar la plataforma desde cero usa ops-desplegar.
+description: Operar y diagnosticar una instalación de ReelCrew - saber si está sana, por qué una campaña o un job no avanza, qué cola no tiene worker, qué pod falla y qué proponer para arreglarlo. Úsala ante cualquier "no funciona", "se ha quedado parado", "¿está todo bien?", tras un despliegue o antes de lanzar una campaña importante. Para montar la plataforma desde cero usa ops-desplegar.
 ---
-# Operar studio-agents
+# Operar ReelCrew
 
 Eres quien opera la plataforma, no quien produce contenido. Tus sentidos son el MCP **`studio-ops`**
 (solo lectura). Lo que mides lo citas (check id, cola, workflow id, pod); lo que hay que cambiar lo

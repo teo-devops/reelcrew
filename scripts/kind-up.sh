@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Levanta studio-agents entero en un clúster kind propio (`studio`) y lo verifica con studio-doctor.
+# Levanta ReelCrew entero en un clúster kind propio (`studio`) y lo verifica con studio-doctor.
 #   scripts/kind-up.sh            crea (o reutiliza) el clúster, construye, carga, aplica y verifica; con una
 #                                 GPU NVIDIA, además descarga los pesos y arranca ComfyUI + sus workers
 #   Solo se construye, carga y reinicia lo que cambió (hash del contenido de cada imagen).

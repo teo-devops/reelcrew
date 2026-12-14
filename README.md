@@ -1,14 +1,24 @@
-# 🎬 Studio Agents
+# 🎬 ReelCrew
 
-Plataforma multi-agente para **dirección, control y edición de vídeo** y contenido para redes sociales.
-Un brief entra; un equipo de agentes especializados (dirección, producción, montaje, color, sonido,
-grafismo, IA generativa, copy y QA) lo convierte en entregables por plataforma, con humanos aprobando
-los hitos creativos y toda la media versionada en capas **bronze → silver → gold**.
+**Plataforma agéntica end-to-end y open source para producir vídeo para redes sociales.**
+Entra un brief; sale un master por red (Instagram, TikTok, YouTube, LinkedIn…) listo para publicar.
+
+[![CI](https://github.com/teo-devops/reelcrew/actions/workflows/ci.yml/badge.svg)](https://github.com/teo-devops/reelcrew/actions/workflows/ci.yml)
+[![Licencia: Apache-2.0](https://img.shields.io/badge/licencia-Apache--2.0-blue.svg)](LICENSE)
+![IA agéntica](https://img.shields.io/badge/IA-ag%C3%A9ntica-8A2BE2)
+
+Un equipo de agentes especializados (dirección, producción, montaje, color, sonido, grafismo, voz,
+IA generativa, copy y QA) convierte el brief en entregables por plataforma, con **personas aprobando los
+hitos creativos** y toda la media versionada en capas **bronze → silver → gold**. El montaje es un dato
+(OpenTimelineIO), el acabado no necesita NLE y la generación corre por defecto en tu propia GPU.
 
 ```
 Brief ─▶ Dirección ─▶ Producción (N grafos) ─▶ ⇉ equipos en paralelo ⇉ ─▶ QA ─▶ ✅ Gold
               ▲ gate humano          ▲ gates: picture lock · look · final
 ```
+
+**Para quién:** agencias y productoras de contenido social, equipos de marca in-house, creadores y
+estudios que quieren su propia infraestructura. Modelo de negocio y ediciones: [docs/BUSINESS.md](docs/BUSINESS.md).
 
 ## Stack
 | Capa | Tecnología |
@@ -70,3 +80,9 @@ Guía de instalación: [docs/SETUP.md](docs/SETUP.md) · Producción (cloud / pr
 ## Añadir o cambiar una herramienta
 Nuevo proveedor en `config/capabilities.yaml` + adaptador (activity) + worker edge en su máquina.
 Agentes, skills de oficio y workflows no cambian. Ver [ADR-0002](docs/adr/0002-gpu-y-desacople.md).
+
+## Licencia y comunidad
+- Código bajo **[Apache-2.0](LICENSE)** · avisos en [NOTICE](NOTICE) y [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md).
+- El nombre y el logo son marca: ver [TRADEMARKS](TRADEMARKS.md).
+- [Contribuir](CONTRIBUTING.md) (DCO, sin CLA) · [Código de conducta](CODE_OF_CONDUCT.md) · [Seguridad](SECURITY.md).
+- Nombre e identificadores técnicos (`studio`, colas `studio-*`): [ADR-0013](docs/adr/0013-reelcrew-nombre-licencia-y-modelo.md).

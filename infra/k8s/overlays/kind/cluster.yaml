@@ -1,4 +1,4 @@
-# Clúster kind de desarrollo para studio-agents: `scripts/kind-up.sh` (o `make kind-up`).
+# Clúster kind de desarrollo para ReelCrew: `scripts/kind-up.sh` (o `make kind-up`).
 # Expone en 127.0.0.1 los mismos puertos que compose, así `studio-doctor`, la web y las UIs funcionan
 # desde el portátil con los valores por defecto de .env.
 kind: Cluster

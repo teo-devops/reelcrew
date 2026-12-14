@@ -1,10 +1,12 @@
 [project]
-name = "studio-agents"
+name = "reelcrew"
 version = "0.1.0"
-description = "Plataforma multi-agente para dirección, control y edición de vídeo y contenido social"
+description = "Plataforma agéntica end-to-end, open source, para producir vídeo para redes sociales: del brief al master por red"
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"]
+authors = [{name = "Mateo Gil"}]
+keywords = ["agentic-ai", "multi-agent", "video-generation", "social-media", "claude-agent-sdk", "mcp", "temporal", "comfyui", "opentimelineio"]
 requires-python = ">=3.12"
 dependencies = [
   "claude-agent-sdk>=0.2",
@@ -35,6 +37,10 @@ enrich = [
 gfx = ["pycairo>=1.25", "numpy>=1.26", "pillow>=10"]     # grafismo reelkit (cola studio-media)
 kitsu = ["gazu>=1.0"]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13"]
+
+[project.urls]
+Homepage = "https://github.com/teo-devops/reelcrew"
+Issues = "https://github.com/teo-devops/reelcrew/issues"
 
 [project.scripts]
 studio-api = "studio.api.main:run"

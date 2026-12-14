@@ -39,7 +39,7 @@ kind: Application
 metadata: {name: studio-postgres, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "1"}}
 spec:
   project: default
-  source: {repoURL: https://github.com/your-org/studio-agents, path: infra/k8s/platform/postgres, targetRevision: main}
+  source: {repoURL: https://github.com/your-org/reelcrew, path: infra/k8s/platform/postgres, targetRevision: main}
   destination: {server: https://kubernetes.default.svc, namespace: data}
   syncPolicy: {automated: {prune: false, selfHeal: true}, syncOptions: [CreateNamespace=true]}
 ---
@@ -53,7 +53,7 @@ spec:
       chart: temporal
       targetRevision: "<PIN>"
       helm: {valueFiles: [$values/infra/k8s/platform/values/temporal.yaml]}
-    - {repoURL: https://github.com/your-org/studio-agents, targetRevision: main, ref: values}
+    - {repoURL: https://github.com/your-org/reelcrew, targetRevision: main, ref: values}
   destination: {server: https://kubernetes.default.svc, namespace: temporal}
   syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true]}
 ---
@@ -67,7 +67,7 @@ spec:
       chart: lakefs
       targetRevision: "<PIN>"
       helm: {valueFiles: [$values/infra/k8s/platform/values/lakefs.yaml]}
-    - {repoURL: https://github.com/your-org/studio-agents, targetRevision: main, ref: values}
+    - {repoURL: https://github.com/your-org/reelcrew, targetRevision: main, ref: values}
   destination: {server: https://kubernetes.default.svc, namespace: lakefs}
   syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true]}
 ---
@@ -81,7 +81,7 @@ spec:
       chart: langfuse
       targetRevision: "<PIN>"
       helm: {valueFiles: [$values/infra/k8s/platform/values/langfuse.yaml]}
-    - {repoURL: https://github.com/your-org/studio-agents, targetRevision: main, ref: values}
+    - {repoURL: https://github.com/your-org/reelcrew, targetRevision: main, ref: values}
   destination: {server: https://kubernetes.default.svc, namespace: langfuse}
   syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true]}
 ---
@@ -90,6 +90,6 @@ kind: Application
 metadata: {name: studio, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "3"}}
 spec:
   project: default
-  source: {repoURL: https://github.com/your-org/studio-agents, path: infra/k8s/overlays/prod, targetRevision: main}
+  source: {repoURL: https://github.com/your-org/reelcrew, path: infra/k8s/overlays/prod, targetRevision: main}
   destination: {server: https://kubernetes.default.svc, namespace: studio}
   syncPolicy: {automated: {prune: true, selfHeal: true}, syncOptions: [CreateNamespace=true]}

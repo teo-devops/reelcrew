@@ -136,7 +136,7 @@ function Brand() {
     <Link href="/" className="inline-flex items-center gap-2 text-text">
       <span aria-hidden className="size-2 rounded-full bg-primary" />
       <span className="font-narrow text-lead font-semibold uppercase">
-        Studio
+        ReelCrew
       </span>
     </Link>
   );
