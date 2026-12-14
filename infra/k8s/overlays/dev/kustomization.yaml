@@ -9,6 +9,6 @@ patches:
 # Imágenes que publica el CI (.github/workflows/ci.yml): <sha>, latest (main) y vX.Y.Z (etiqueta git).
 # latest sin imagePullPolicy => Always: cada despliegue baja lo último de main
 images:
-  - {name: studio-agents, newName: ghcr.io/teo-devops/studio-agents, newTag: latest}
-  - {name: studio-agents-gfx-html, newName: ghcr.io/teo-devops/studio-agents-gfx-html, newTag: latest}
-  - {name: studio-web, newName: ghcr.io/teo-devops/studio-web, newTag: latest}
+  - {name: studio-agents, newName: ghcr.io/teo-devops/reelcrew, newTag: latest}
+  - {name: studio-agents-gfx-html, newName: ghcr.io/teo-devops/reelcrew-gfx-html, newTag: latest}
+  - {name: studio-web, newName: ghcr.io/teo-devops/reelcrew-web, newTag: latest}
