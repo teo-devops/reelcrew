@@ -1,6 +1,6 @@
 [project]
 name = "reelcrew"
-version = "0.1.0"
+version = "0.2.0"
 description = "Plataforma agéntica end-to-end, open source, para producir vídeo para redes sociales: del brief al master por red"
 readme = "README.md"
 license = "Apache-2.0"

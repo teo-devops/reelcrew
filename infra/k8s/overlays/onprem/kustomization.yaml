@@ -10,6 +10,6 @@ components:
 # Imágenes que publica el CI (.github/workflows/ci.yml): <sha>, latest (main) y vX.Y.Z (etiqueta git).
 # Réplica en el registry interno de las imágenes de ghcr.io/teo-devops
 images:
-  - {name: studio-agents, newName: registry.studio.internal/reelcrew, newTag: v0.1.0}
-  - {name: studio-agents-gfx-html, newName: registry.studio.internal/reelcrew-gfx-html, newTag: v0.1.0}
-  - {name: studio-web, newName: registry.studio.internal/reelcrew-web, newTag: v0.1.0}
+  - {name: studio-agents, newName: registry.studio.internal/reelcrew, newTag: v0.2.0}
+  - {name: studio-agents-gfx-html, newName: registry.studio.internal/reelcrew-gfx-html, newTag: v0.2.0}
+  - {name: studio-web, newName: registry.studio.internal/reelcrew-web, newTag: v0.2.0}
