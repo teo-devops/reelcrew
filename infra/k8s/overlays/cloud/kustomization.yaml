@@ -12,6 +12,6 @@ components:
                                            # tiene que ver los Deployments que añaden los demás
 # Imágenes que publica el CI (.github/workflows/ci.yml): <sha>, latest (main) y vX.Y.Z (etiqueta git).
 images:
-  - {name: studio-agents, newName: ghcr.io/teo-devops/reelcrew, newTag: v0.1.0}
-  - {name: studio-agents-gfx-html, newName: ghcr.io/teo-devops/reelcrew-gfx-html, newTag: v0.1.0}
-  - {name: studio-web, newName: ghcr.io/teo-devops/reelcrew-web, newTag: v0.1.0}
+  - {name: studio-agents, newName: ghcr.io/teo-devops/reelcrew, newTag: v0.2.0}
+  - {name: studio-agents-gfx-html, newName: ghcr.io/teo-devops/reelcrew-gfx-html, newTag: v0.2.0}
+  - {name: studio-web, newName: ghcr.io/teo-devops/reelcrew-web, newTag: v0.2.0}
